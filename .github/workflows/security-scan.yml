@@ -19,3 +19,23 @@ jobs:
 
       - name: Run AuthWarden Scan
         run: node bin/authwarden.js scan . --format markdown
+
+  # Runs the published GitHub Action from this checkout, the way users run it
+  action-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run the AuthWarden action (SARIF)
+        uses: ./
+        with:
+          path: test/benchmark
+          format: sarif
+          output: authwarden.sarif
+          fail-on: critical
+        continue-on-error: true
+
+      - name: Check the action produced a SARIF report
+        run: |
+          test -s authwarden.sarif
+          node -e "const s=require('./authwarden.sarif'); if (s.version !== '2.1.0' || !s.runs[0].tool.driver.name) process.exit(1); console.log('SARIF ok,', s.runs[0].results.length, 'results')"

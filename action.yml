@@ -1,5 +1,5 @@
 name: 'AuthWarden Security Scanner'
-description: 'Lightning-fast Static API & Authorization Vulnerability Scanner for Modern Web & Cloud'
+description: 'Find API routes with missing authorization (BOLA/IDOR) in Next.js, Express, FastAPI, Flask, ASP.NET Core and Spring'
 author: 'AuthWarden Contributors'
 branding:
   icon: 'shield'
@@ -40,5 +40,5 @@ inputs:
     default: 'false'
 
 runs:
-  using: 'node20'
+  using: 'node24'
   main: 'bin/authwarden.js'
