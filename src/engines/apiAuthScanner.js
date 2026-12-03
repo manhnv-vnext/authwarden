@@ -1,7 +1,7 @@
 import path from 'path';
 import { readText, getLines, getCode, getSkeleton, getCodeLines, isTestPath, lineAt, balancedRange, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
 import {
-  findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, pyHasAuth, pyOptionalSchemes, importedPyRouter, pyHookGuards,
+  findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, pyHasAuth, pyOptionalSchemes, pySchemeNames, pyHookGuard, pyFunctionBody, importedPyRouter, pyHookGuards,
   AUTH_IDENT, NON_ENFORCING, bodyEnforces, guardArgEnforces, unlessPaths
 } from './authContext.js';
 
@@ -63,7 +63,7 @@ const CS_AUTHORIZE = /[\[,]\s*Authorize\b/;
 const CS_ALLOW_ANONYMOUS = /[\[,]\s*AllowAnonymous\b/;
 
 // Flask / generic Python decorators that require a logged-in caller
-const PY_DECORATOR_AUTH = /@[\w.]*(?:login_required|jwt_required|auth_required|roles?_required|permission_required|admin_required|requires_auth)\b/;
+const PY_DECORATOR_AUTH = /@[\w.]*(?:login_required|jwt_required|auth_required|roles?_required|roles_accepted|permissions?_required|permissions_accepted|admin_required|requires_auth|fresh_login_required)\b/;
 
 const lineOf = lineAt;
 
@@ -105,11 +105,11 @@ function declStart(skeleton, index) {
  * same block (so a hook inside a Fastify plugin or another function's router
  * does not leak out), and under its path prefix when it has one.
  */
-function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth) {
+function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth, localFunction = null) {
   const guards = [];
   let blocks = null;
   const scopeOf = (index) => enclosingBlock(blocks || (blocks = braceBlocks(skeleton)), index, skeleton.length);
-  const enforcing = (s, e) => guardArgEnforces(skeleton.slice(s, e), code.slice(s, e), isAuthName, extraAuth);
+  const enforcing = (s, e) => guardArgEnforces(skeleton.slice(s, e), code.slice(s, e), isAuthName, extraAuth, localFunction);
 
   for (const h of code.matchAll(/\bfastify\.addHook\s*\(\s*['"](?:onRequest|preHandler|preValidation)['"]\s*,/g)) {
     if (!/\w/.test(skeleton[h.index])) continue;
@@ -118,7 +118,8 @@ function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth)
       guards.push({ receiver: 'fastify', prefixes: null, index: h.index, scope: scopeOf(h.index), line: lineOf(code, h.index), label: 'fastify.addHook(auth)' });
     }
   }
-  for (const m of skeleton.matchAll(/\b(router|app)\.use\s*\(/g)) {
+  // app.all('/admin/*', requireAuth) runs the guard for every method under the path, like use
+  for (const m of skeleton.matchAll(/\b(router|app)\.(?:use|all)\s*\(/g)) {
     const open = m.index + m[0].length - 1;
     const [, end] = balancedRange(skeleton, open);
     const parts = splitRanges(skeleton, open + 1, end);
@@ -169,7 +170,7 @@ function collectFastApiRouters(code, skeleton, extraAuth) {
     const [open, close] = balancedRange(skeleton, m.index + m[0].length - 1);
     const prefix = (code.slice(open, close).match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] || '';
     const deps = (skeleton.slice(open, close).match(/\bdependencies\s*=\s*\[([\s\S]*?)\]\s*(?:,|$)/) || [])[1] || '';
-    routers.set(m[1], { prefix: prefix.replace(/\/$/, ''), guarded: pyHasAuth(deps, pyOptionalSchemes(code)) || Boolean(extraAuth && extraAuth.test(deps)), line: lineOf(code, m.index) });
+    routers.set(m[1], { prefix: prefix.replace(/\/$/, ''), guarded: pyHasAuth(deps, pyOptionalSchemes(code), pySchemeNames(code)) || Boolean(extraAuth && extraAuth.test(deps)), line: lineOf(code, m.index) });
   }
   for (const [name, g] of pyHookGuards(code, extraAuth)) {
     const info = routers.get(name);
@@ -279,6 +280,12 @@ export function scanApiAuth(file, ctx = {}) {
     return bodyEnforces(tSkel.slice(range[0], range[1] + 1), getCode(f).slice(range[0], range[1] + 1), extraAuth) ? target : null;
   };
 
+  /** A middleware declared in this file, judged by its body: { skel, code } or null. */
+  const localFunction = (name) => {
+    const body = namedFunctionBody(name);
+    return body ? { skel: skeleton.slice(body[0], body[1] + 1), code: code.slice(body[0], body[1] + 1) } : null;
+  };
+
   // 1. Next.js App Router route handlers: app/**/route.(ts|js), not only under app/api
   const appRouteMatch = JS_ROUTE_EXTS.has(file.ext) ? relPath.match(/(?:^|\/)app\/((?:[^/]+\/)*?)route\.(?:ts|js|mjs)$/) : null;
   if (appRouteMatch) {
@@ -304,6 +311,13 @@ export function scanApiAuth(file, ctx = {}) {
           return bodyHasAuth(s, e);
         }
         return false;
+      }
+      // export const GET = auth(function GET(req) { ... })
+      const fn = init.search(/\bfunction\b/);
+      if (fn !== -1) {
+        const paren = skeleton.indexOf('(', after + fn);
+        const b = paren !== -1 && paren < stmtEnd ? bodyAfterParams(paren) : null;
+        return b ? bodyHasAuth(b[0], b[1]) : false;
       }
       const name = (init.match(/^\s*([A-Za-z_$][\w$]*)\s*$/) || [])[1];
       const body = name ? namedFunctionBody(name) : null;
@@ -564,40 +578,57 @@ export function scanApiAuth(file, ctx = {}) {
   }
 
   // 3. Express / Fastify routes: (router|app|fastify).(get|post|put|delete|patch)('/path', ...middleware, handler)
-  if (JS_ROUTE_EXTS.has(file.ext) && /\b(router|app|fastify)\.(get|post|put|delete|patch)\s*\(/i.test(code)) {
-    const expressGuards = collectExpressGuards(code, skeleton, isAuthName, project?.expressRouterVars?.get(relPath), extraAuth);
+  if (JS_ROUTE_EXTS.has(file.ext) && /\b(router|app|fastify)\.(get|post|put|delete|patch|route)\s*\(/i.test(code)) {
+    const expressGuards = collectExpressGuards(code, skeleton, isAuthName, project?.expressRouterVars?.get(relPath), extraAuth, localFunction);
     const mountPrefix = project?.expressMountPrefixes?.get(relPath) || '';
     const mountGuard = project?.expressMountGuards?.get(relPath) || null;
     const hasRateLimit = RATE_LIMIT_SIGNALS.some(s => s.test(skeleton));
-    const expressRegex = /\b(router|app|fastify)\.(get|post|put|delete|patch)\s*\(\s*['"`]([^'"`\n]+)['"`]\s*,/g;
-    let expMatch;
-    while ((expMatch = expressRegex.exec(code)) !== null) {
+    // Route sites: app.get('/p', ...mw, handler)  and  router.route('/p').get(...mw, handler).delete(handler)
+    const sites = [];
+    for (const m of code.matchAll(/\b(router|app|fastify)\.(get|post|put|delete|patch)\s*\(\s*['"`]([^'"`\n]+)['"`]\s*,/g)) {
       // The same text inside a string literal (docs, examples) is blank in the skeleton
-      if (skeleton[expMatch.index] !== code[expMatch.index] || !/\w/.test(skeleton[expMatch.index])) continue;
-      const receiver = expMatch[1];
-      const method = expMatch[2].toUpperCase();
-      const localPath = expMatch[3];
+      if (skeleton[m.index] !== code[m.index] || !/\w/.test(skeleton[m.index])) continue;
+      sites.push({ receiver: m[1], method: m[2], localPath: m[3], index: m.index, open: m.index + m[0].indexOf('('), pathInArgs: true });
+    }
+    for (const m of code.matchAll(/\b(router|app)\.route\s*\(\s*['"`]([^'"`\n]+)['"`]\s*\)/g)) {
+      if (!/\w/.test(skeleton[m.index])) continue;
+      let pos = m.index + m[0].length;
+      for (;;) {
+        const call = skeleton.slice(pos).match(/^\s*\.\s*(get|post|put|delete|patch|all)\s*\(/);
+        if (!call) break;
+        const open = pos + call[0].length - 1;
+        if (call[1] !== 'all') sites.push({ receiver: m[1], method: call[1], localPath: m[2], index: pos + call[0].indexOf(call[1]), open, pathInArgs: false });
+        pos = balancedRange(skeleton, open)[1] + 1;
+      }
+    }
+    sites.sort((x, y) => x.index - y.index);
+    for (const site of sites) {
+      const expMatch = { index: site.index };
+      const receiver = site.receiver;
+      const method = site.method.toUpperCase();
+      const localPath = site.localPath;
       const routePath = mountPrefix && !localPath.startsWith(mountPrefix + '/') ? (mountPrefix + (localPath === '/' ? '' : localPath)) : localPath;
       const lineNo = lineOf(code, expMatch.index);
       const isAdmin = ADMIN_ROUTE_PATTERNS.some(p => p.test(routePath));
 
       // Arguments are (path, ...middleware, handler): only the middle ones can be auth middleware.
       // The handler counts only when it is a wrapper call such as requireAuth(handler).
-      const [open, close] = balancedRange(skeleton, expMatch.index + expMatch[0].indexOf('('));
+      const [open, close] = balancedRange(skeleton, site.open);
       const args = splitRanges(skeleton, open + 1, close).map(([s, e]) => ({ start: s, end: e, text: skeleton.slice(s, e) }));
-      const middlewares = args.slice(1, -1);
-      const handler = args.length > 1 ? args[args.length - 1] : null;
+      const middlewares = site.pathInArgs ? args.slice(1, -1) : args.slice(0, -1);
+      // app.get(path, handler) needs two arguments; a chained .get(handler) after router.route(path) needs one
+      const handler = args.length > (site.pathInArgs ? 1 : 0) ? args[args.length - 1] : null;
       const handlerIsInline = handler ? /=>|\bfunction\b/.test(handler.text) : false;
       const wrappedHandler = handler && !handlerIsInline && /^\s*[\w$.]+\s*\(/.test(handler.text) &&
         isAuthName(handler.text.slice(0, handler.text.indexOf('(')));
-      const isGuardArg = (arg) => guardArgEnforces(arg.text, code.slice(arg.start, arg.end), isAuthName, extraAuth) && !unlessPaths(code.slice(arg.start, arg.end));
+      const isGuardArg = (arg) => guardArgEnforces(arg.text, code.slice(arg.start, arg.end), isAuthName, extraAuth, localFunction) && !unlessPaths(code.slice(arg.start, arg.end));
       const inChain = Boolean(wrappedHandler) || middlewares.some(isGuardArg);
 
       const guard = inChain ? null : expressGuards.find(g =>
         g.receiver === receiver && g.index < expMatch.index &&
         g.scope[0] < expMatch.index && expMatch.index < g.scope[1] &&
         (!g.prefixes || g.prefixes.some(p => prefixCovers(p, localPath, { caseInsensitive: true }))) &&
-        !(g.unless && (g.unless.unresolved || g.unless.paths.some(p => p.toLowerCase() === localPath.toLowerCase() || p.toLowerCase() === routePath.toLowerCase()))));
+        !(g.unless && (g.unless.unresolved || (g.unless.methods || []).includes(method) || g.unless.paths.some(p => p.toLowerCase() === localPath.toLowerCase() || p.toLowerCase() === routePath.toLowerCase()))));
 
       let inBody = false;
       if (!inChain && !guard && handlerIsInline) {
@@ -659,6 +690,7 @@ export function scanApiAuth(file, ctx = {}) {
   if (file.ext === '.py') {
     const pyRouters = collectFastApiRouters(code, skeleton, extraAuth);
     const optionalSchemes = pyOptionalSchemes(code);
+    const presenceOnly = pySchemeNames(code);
     const importedRouters = new Map(); // memo: receiver name -> imported router declaration
     const isFlask = /\bFlask\s*\(|\bfrom\s+flask\b|\bBlueprint\s*\(/.test(skeleton + code.slice(0, 2000));
     const pyRouteRegex = /@(\w+)\.(get|post|put|delete|patch|route)\s*\(/g;
@@ -700,7 +732,7 @@ export function scanApiAuth(file, ctx = {}) {
         paramsSkel = skeleton.slice(pOpen, pClose + 1);
       }
       const decoratorSkel = skeleton.slice(decOpen, decClose + 1);
-      const inSignature = pyHasAuth(decoratorSkel, optionalSchemes) || pyHasAuth(paramsSkel, optionalSchemes) ||
+      const inSignature = pyHasAuth(decoratorSkel, optionalSchemes, presenceOnly) || pyHasAuth(paramsSkel, optionalSchemes, presenceOnly) ||
         Boolean(extraAuth && (extraAuth.test(decoratorSkel) || extraAuth.test(paramsSkel)));
       // Other decorators between the route decorator and the def: @login_required, @jwt_required()
       // @jwt_required(optional=True) lets anonymous callers through: drop such decorators first.
@@ -715,7 +747,9 @@ export function scanApiAuth(file, ctx = {}) {
       // a before_request hook that lets some paths through does not guard them
       const routerGuarded = Boolean(routerInfo?.guarded) && !(routerInfo.exempts || []).some(p => routePath.startsWith(p) || pathMatch[1].startsWith(p));
       const includeGuarded = Boolean(include?.guarded);
-      const hasAuth = inSignature || inDecorators || routerGuarded || includeGuarded;
+      // if not current_user.is_authenticated: return login_manager.unauthorized() — a check inside the view itself
+      const inView = !inSignature && !inDecorators && def ? Boolean(pyHookGuard(pyFunctionBody(code, def.index), extraAuth)) : false;
+      const hasAuth = inSignature || inDecorators || inView || routerGuarded || includeGuarded;
       const isAdmin = ADMIN_ROUTE_PATTERNS.some(p => p.test(routePath));
       for (const m of methods) {
         recordRoute({
@@ -723,6 +757,7 @@ export function scanApiAuth(file, ctx = {}) {
           auth: hasAuth ? 'protected' : 'unprotected',
           evidence: inSignature ? 'security dependency on route'
             : inDecorators ? 'auth decorator on route'
+            : inView ? 'auth check in view'
             : routerGuarded ? (routerInfo.hookFile ? `before_request check on ${routerName} (${routerInfo.hookFile})` : routerInfo.hook ? `before_request check on ${routerName} (line ${routerInfo.hook})` : `router dependencies on ${routerName} (line ${routerInfo.line})`)
             : includeGuarded ? include.evidence
             : 'no security dependency found'
@@ -737,13 +772,55 @@ export function scanApiAuth(file, ctx = {}) {
           file: relPath,
           line: lineNo,
           snippet: lines[lineNo - 1]?.trim(),
-          description: isFlask
+          description: flask
             ? `Flask endpoint "${routePath}" has no @login_required (or similar) decorator and no rejecting before_request hook on its blueprint.`
             : `FastAPI endpoint "${routePath}" is defined without a Depends(verify_admin_token) or Security dependency.`,
-          remediation: isFlask
+          remediation: flask
             ? `Add @login_required (Flask-Login) or @jwt_required() (Flask-JWT-Extended) below the route decorator.`
             : `Protect route: @router.${method.toLowerCase()}('${routePath}', dependencies=[Depends(require_admin)])`
         });
+      }
+    }
+
+    // Flask class-based views: app.add_url_rule('/users/<int:id>', view_func=UserAPI.as_view('user'))
+    const AUTH_DECORATOR_NAME = /login_required|jwt_required|auth_required|roles?_required|roles_accepted|permissions?_required|permissions_accepted|admin_required|requires_auth/;
+    for (const r of code.matchAll(/\b(\w+)\.add_url_rule\s*\(/g)) {
+      const [o, c] = balancedRange(skeleton, r.index + r[0].length - 1);
+      const argsCode = code.slice(o + 1, c);
+      const view = argsCode.match(/view_func\s*=\s*(\w+)\.as_view\s*\(/);
+      const rule = argsCode.match(/^\s*(?:rule\s*=\s*)?['"]([^'"]+)['"]/);
+      if (!view || !rule) continue;
+      const cls = new RegExp(`^([ \\t]*)class\\s+${view[1]}\\s*\\(([^)]*)\\)\\s*:`, 'm').exec(code);
+      if (!cls) continue;
+      const clsBody = pyFunctionBody(code, cls.index + cls[1].length);
+      const routerInfo = pyRouters.get(r[1]);
+      const routePath = ((routerInfo?.prefix || '') + rule[1]) || '/';
+      const classDecorators = (clsBody.match(/\bdecorators\s*=\s*\[([^\]]*)\]/) || [])[1] || '';
+      const classAuth = AUTH_DECORATOR_NAME.test(classDecorators) && !/optional\s*=\s*True/.test(classDecorators);
+      const listed = (argsCode.match(/\bmethods\s*=\s*[[(]([^\])]*)[\])]/) || [])[1];
+      const lineNo = lineOf(code, r.index);
+      for (const d of clsBody.matchAll(/((?:^[ \t]*@[^\n]*\n)*)^[ \t]*def\s+(get|post|put|patch|delete)\s*\(\s*self/gm)) {
+        const method = d[2].toUpperCase();
+        if (listed && !new RegExp(`['"]${method}['"]`, 'i').test(listed)) continue;
+        const methodAuth = PY_DECORATOR_AUTH.test(d[1]) && !/optional\s*=\s*True/.test(d[1]);
+        const hasAuth = classAuth || methodAuth || Boolean(routerInfo?.guarded);
+        recordRoute({
+          method, path: routePath, line: lineNo, framework: 'Flask',
+          auth: hasAuth ? 'protected' : 'unprotected',
+          evidence: classAuth ? `decorators on ${view[1]}` : methodAuth ? `auth decorator on ${view[1]}.${d[2]}` : routerInfo?.guarded ? `before_request check on ${r[1]}` : 'no auth decorator found'
+        });
+        if (!hasAuth && ADMIN_ROUTE_PATTERNS.some(p => p.test(routePath))) {
+          findings.push({
+            ruleId: 'AUTH-001',
+            severity: 'CRITICAL',
+            title: `Flask Admin Route Missing Auth Decorator: ${method} ${routePath}`,
+            file: relPath,
+            line: lineNo,
+            snippet: lines[lineNo - 1]?.trim(),
+            description: `Flask class-based view ${view[1]} serves "${routePath}" without login_required in its decorators.`,
+            remediation: `Add decorators = [login_required] to ${view[1]}.`
+          });
+        }
       }
     }
   }
@@ -1104,7 +1181,9 @@ export function scanApiAuth(file, ctx = {}) {
       if (!nameMatch) continue;
       const methodName = nameMatch[1];
       const methodLineNo = lineOf(code, jMatch.index);
-      const method = jMatch[1] === 'Request' ? 'ANY' : jMatch[1].toUpperCase();
+      // @RequestMapping(value = "/x", method = RequestMethod.DELETE) declares its method in the arguments
+      const declared = jMatch[1] === 'Request' ? [...argsCode.matchAll(/RequestMethod\.(GET|POST|PUT|DELETE|PATCH)\b/g)].map(x => x[1]) : [];
+      const method = jMatch[1] !== 'Request' ? jMatch[1].toUpperCase() : declared.length === 1 ? declared[0] : 'ANY';
       const sub = mappingPaths(argsCode);
 
       const owner = classAt(jMatch.index);

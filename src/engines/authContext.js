@@ -61,7 +61,7 @@ export const UPSTREAM_AUTH_MIDDLEWARE = AUTH_IDENT;
  *   auth.optional, optionalAuth, { config: { auth: false } }, body('x').isJWT(),
  *   passport.authenticate('session') (restores a session, never rejects)
  */
-export const NON_ENFORCING = /optional|\bauth\s*:\s*false\b|\bauthRequired\s*:\s*false\b|\bcredentialsRequired\s*:\s*false\b|\.isJWT\s*\(|\bpassport\.authenticate\s*\(\s*['"]session['"]\s*\)|\bpassport\.authenticate\s*\([^)]*['"]anonymous['"]|\bpassport\.session\s*\(|\bclerkMiddleware\s*\(/i;
+export const NON_ENFORCING = /optional|\bensure_?(?:logged_?out|not_?logged_?in|guest|anonymous)\w*|\bguest_?only\b|\bredirect_?if_?auth\w*|\bauth\s*:\s*false\b|\bauthRequired\s*:\s*false\b|\bcredentialsRequired\s*:\s*false\b|\.isJWT\s*\(|\bpassport\.authenticate\s*\(\s*['"]session['"]\s*\)|\bpassport\.authenticate\s*\([^)]*['"]anonymous['"]|\bpassport\.session\s*\(|\bclerkMiddleware\s*\(/i;
 
 /* ─────────────────────── does a function body enforce auth? ─────────────────────── */
 
@@ -79,14 +79,18 @@ const VERIFY_CALL = /\bverify_?(?:auth\w*|token|jwt|session|id_?token|access_?to
 // Reads who the caller is
 const AUTH_CALL = new RegExp('(?:' + AUTH_IDENT.source + ')[\\w.]*\\s*\\(', 'i');
 const IDENTITY_CALL = /\b(?:getServerSession|getToken|getSession|currentUser|getUser|getCurrentUser|getAuth|getClaims|getUserFromToken|getLoginSession|validateSession|validateRequest|verifySession)\s*\(|\bsupabase\.auth\.get(?:User|Session|Claims)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(/;
-const IDENTITY_REF = /\b(?:req|request|ctx|context)\.(?:user|auth|isAuthenticated|oidc|session\??\.(?:user\w*|uid|passport))\b|\bctx\.state\.user\b|\breq\.isAuthenticated\s*\(|\bsession\??\.user\b|\bUser\.Identity\b|\bClaimsPrincipal\b|\bHttpContext\.User\b/;
+const IDENTITY_REF = /\b(?:req|request|ctx|context)\.(?:user|auth|isAuthenticated|oidc|session\??\.(?:user\w*|uid|passport|loggedin|loggedIn|isLoggedIn|authenticated|isAuthenticated))\b|\bsession\??\.(?:isLoggedIn|loggedIn|loggedin|isAuthenticated|authenticated|userId|user_id|uid)\b|\bctx\.state\.user\b|\breq\.isAuthenticated\s*\(|\bsession\??\.user\b|\bUser\.Identity\b|\bClaimsPrincipal\b|\bHttpContext\.User\b/;
 // A raw credential (header / cookie). Its mere presence proves nothing; comparing it to a secret does.
 const CREDENTIAL_REF = /\b(?:req|request)\.headers\.authorization\b|headers(?:\(\))?\.get\(\s*['"](?:authorization|x-api-key)['"]|headers\[\s*['"](?:authorization|x-api-key)['"]\s*\]|cookies\.get\(\s*['"][^'"]*(?:session|token|auth|jwt|sid)[^'"]*['"]/i;
 const HEADER_CREDENTIAL = CREDENTIAL_REF;
 // What a branch does when it turns the request away (return next() passes the request on)
 const REJECTION = /\breturn\b(?!\s+next\s*\(\s*\))|\bthrow\b|\bredirect\w*\s*\(|\b40[13]\b|\bnext\s*\(\s*\w|\b(?:unauthorized|forbidden|notFound)\s*\(/;
+// A rejection that also stops the handler: res.status(401).json() without return lets the code below run
+const TERMINATING = /\breturn\b(?!\s+next\s*\(\s*\))|\bthrow\b|\bredirect\w*\s*\(|\b(?:unauthorized|forbidden|notFound)\s*\(/;
+// Unmistakably turning the caller away (used for the statement after a positive check, and for else branches)
+const STRONG_REJECTION = /\b40[13]\b|\bthrow\b|\bredirect\w*\s*\(|\b(?:unauthorized|forbidden)\s*\(|\bnext\s*\(\s*(?:new\s+\w*Error|err\w*)\b/;
 // A lookup of some *other* record is not the caller: getUser(params.id), getUser(email), ensureUser(email)
-const LOOKUP_ARGS = /\b(?:params|query|body|searchParams|args|input|data|email|username|userName|name|payload|values|form)\b|\bid\b|Id\b/;
+const LOOKUP_ARGS = /\b(?:params|query|body|searchParams|args|input|data|email|username|userName|name|payload|values|form|uid|targetUid|targetId)\b|\bid\b|Id\b/;
 
 /** Identifiers that hold the caller's identity: const session = await auth(); const { userId } = auth(); */
 function identityVariables(skel) {
@@ -95,8 +99,9 @@ function identityVariables(skel) {
   const re = /\b(?:const|let|var)\s+(\{[^=;]*\}|[A-Za-z_$][\w$]*)(?:\s*:\s*[^=;\n]+?)?\s*=(?![=>])\s*(?:await\s+)?([^;\n]*)/g;
   for (const m of skel.matchAll(re)) {
     const rhs = m[2];
-    const call = rhs.match(/^[\w$.]*\s*\(([^)]*)\)?/);
-    const isIdentity = (IDENTITY_CALL.test(rhs) || AUTH_CALL.test(rhs) || IDENTITY_REF.test(rhs)) && !(call && LOOKUP_ARGS.test(call[1] || ''));
+    // getAuth().getUser(uid): any call in the chain that is given a record key makes it a lookup
+    const lookup = [...rhs.matchAll(/[\w$.]+\s*\(([^()]*)\)/g)].some(c => LOOKUP_ARGS.test(c[1]));
+    const isIdentity = (IDENTITY_CALL.test(rhs) || AUTH_CALL.test(rhs) || IDENTITY_REF.test(rhs)) && !lookup;
     if (!isIdentity) continue;
     for (const id of m[1].matchAll(/[A-Za-z_$][\w$]*/g)) vars.add(id[0]);
   }
@@ -129,7 +134,21 @@ function hasEnforcingCall(skel) {
     re.lastIndex = 0;
     for (const m of skel.matchAll(re)) {
       if (swallowed(m.index)) continue;
-      if (re === ENFORCING_CALL && LOOKUP_ARGS.test(argsOf(m))) continue;
+      const args = argsOf(m);
+      if (re === ENFORCING_CALL && LOOKUP_ARGS.test(args)) continue;
+      if (re === VERIFY_CALL) {
+        // jwt.verify(token, key, (err, user) => { ... }): never throws; the callback has to reject on err
+        const cb = args.search(/=>|\bfunction\b/);
+        if (cb !== -1 && !(/\bif\s*\(\s*\w*err/.test(args.slice(cb)) && STRONG_REJECTION.test(args.slice(cb)))) continue;
+        // verifyIdToken(t).then(...).catch(log): the failure is swallowed by the promise chain
+        const close = m.index + m[0].length - 1 + args.length + 1;
+        const tail = skel.slice(close + 1, close + 400);
+        const chain = tail.match(/^(?:\s*\.\s*(?:then|catch|finally)\s*\((?:[^()]|\([^()]*\))*\))+/);
+        if (chain && /\.\s*catch\s*\(/.test(chain[0])) {
+          const catchBody = chain[0].slice(chain[0].search(/\.\s*catch\s*\(/));
+          if (!STRONG_REJECTION.test(catchBody) && !/\bthrow\b/.test(catchBody)) continue;
+        }
+      }
       return true;
     }
   }
@@ -164,15 +183,36 @@ export function bodyEnforces(skel, codeText = skel, extraAuth = null) {
   ].join('|'));
   const credentialCompared = (condCode) => CREDENTIAL_REF.test(condCode) && /!==?|===?/.test(condCode) && !/===?\s*(?:null|undefined)\b/.test(condCode);
 
+  const positive = new RegExp(subject);
   for (const m of skel.matchAll(/\bif\s*\(/g)) {
     const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
     const condSkel = skel.slice(o, c + 1);
     const condCode = codeText.slice(o, c + 1);
-    if (!negative.test(condSkel) && !credentialCompared(condCode)) continue;
     let k = c + 1;
     while (/\s/.test(skel[k] || '')) k++;
-    const consequent = skel[k] === '{' ? skel.slice(k, balancedRange(skel, k)[1] + 1) : skel.slice(k, k + 300).split(/;|\n/)[0];
-    if (REJECTION.test(consequent)) return true;
+    const braced = skel[k] === '{';
+    const consEnd = braced ? balancedRange(skel, k)[1] + 1 : (() => { const r = skel.slice(k).search(/;|\n/); return r === -1 ? skel.length : k + r + 1; })();
+    const consequent = skel.slice(k, consEnd);
+    if (negative.test(condSkel) || credentialCompared(condCode)) {
+      // if (!session) return 401 — the branch has to stop the handler, not just set a status
+      if (TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\breturn\b/.test(consequent))) return true;
+      continue;
+    }
+    // Positive form from the docs: if (req.auth) return data; return 401   |   if (session) {...} else { 401 }
+    if (!positive.test(condSkel) || /&&|\|\|/.test(condSkel)) continue;
+    let r = consEnd;
+    while (/\s/.test(skel[r] || '')) r++;
+    if (/^else\b/.test(skel.slice(r, r + 5))) {
+      let e = r + 4;
+      while (/\s/.test(skel[e] || '')) e++;
+      const elseBody = skel[e] === '{' ? skel.slice(e, balancedRange(skel, e)[1] + 1) : skel.slice(e, e + 300).split(/;|\n/)[0];
+      if (STRONG_REJECTION.test(elseBody) && !/^if\b/.test(skel.slice(e, e + 3))) return true;
+      continue;
+    }
+    // The positive branch must end the handler, and the very next statement must reject
+    if (!/\breturn\b/.test(consequent) && !/\bnext\s*\(\s*\)/.test(consequent)) continue;
+    const nextStmt = skel.slice(r, r + 400).split(/;\s*(?:\n|$)|\n\s*\n/)[0];
+    if (STRONG_REJECTION.test(nextStmt)) return true;
   }
   // assert(session) / invariant(user, ...)
   for (const m of skel.matchAll(/\b(?:assert|invariant)\s*\(/g)) {
@@ -216,9 +256,14 @@ export function prefixCovers(prefix, routePath, { caseInsensitive = false } = {}
  *  - Fastify route options count only through their hook keys (onRequest, preHandler, ...)
  *  - optional / disabled forms (NON_ENFORCING) never count
  */
-export function guardArgEnforces(skel, codeText, isAuthName, extraAuth = null) {
+export function guardArgEnforces(skel, codeText, isAuthName, extraAuth = null, localFunction = null) {
   const t = skel.trim();
   if (!t || NON_ENFORCING.test(codeText)) return false;
+  // A middleware declared in the same file is judged by what its body does, not by its name
+  if (localFunction && /^[A-Za-z_$][\w$]*$/.test(t)) {
+    const fn = localFunction(t);
+    if (fn) return bodyEnforces(fn.skel, fn.code, extraAuth);
+  }
   if (/^(?:async\s*)?(?:function\b|\([^()]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/.test(t)) {
     return bodyEnforces(skel, codeText, extraAuth);
   }
@@ -237,7 +282,10 @@ export function unlessPaths(codeText) {
   const paths = [...rest.matchAll(/(?:url\s*:\s*)?['"`](\/[^'"`]*)['"`]/g)].map(m => m[1]);
   // A regex or computed path cannot be evaluated: treat every route as possibly exempt
   const unresolved = /\/[^/\s'"`][^/\n]*\/[gimsuy]*\s*[,\]]|path\s*:\s*[A-Za-z_$]|\bcustom\s*:|\bext\s*:|\buseOriginalUrl\s*:\s*false/.test(rest);
-  return { paths, unresolved };
+  // .unless({ method: ['GET', 'OPTIONS'] }): those methods skip the guard on every path
+  const methodList = (rest.match(/\bmethods?\s*:\s*(\[[^\]]*\]|['"`]\w+['"`])/) || [])[1] || '';
+  const methods = [...methodList.matchAll(/['"`](\w+)['"`]/g)].map(x => x[1].toUpperCase());
+  return { paths: paths.filter(p => !methods.includes(p.replace('/', '').toUpperCase())), unresolved, methods };
 }
 
 /* ───────────────────────────── Express ───────────────────────────── */
@@ -424,6 +472,30 @@ function analyseNextMiddleware(code, skeleton, extraAuth) {
     }
   }
   return { gates, exempts, unclassified };
+}
+
+/**
+ * The helper a Next.js middleware hands every request to (Supabase's updateSession(request),
+ * a shared withAuth(request)): the imported file, resolved through relative paths and the "@/" alias.
+ */
+function nextMiddlewareDelegate(relPath, code, skeleton, files) {
+  const call = skeleton.match(/\breturn\s+(?:await\s+)?([A-Za-z_$][\w$]*)\s*\(\s*(?:req|request)\b/);
+  if (!call) return null;
+  const imp = [...code.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)]
+    .find(m => m[1].split(',').some(p => (p.trim().split(/\s+as\s+/)[1] || p.trim().split(/\s+as\s+/)[0]).trim() === call[1]));
+  if (!imp) return null;
+  const spec = imp[2];
+  const base = dirOf(relPath).replace(/(?:^|\/)src$/, '');
+  const roots = spec.startsWith('@/') ? [base, base ? base + '/src' : 'src'].map(r => (r ? r + '/' : '') + spec.slice(2))
+    : spec.startsWith('.') ? [path.posix.normalize(path.posix.join(dirOf(relPath) || '.', spec))] : [];
+  const byRel = new Map(files.map(f => [rel(f), f]));
+  for (const r of roots) {
+    for (const ext of ['.ts', '.js', '.mjs', '/index.ts', '/index.js']) {
+      const hit = byRel.get(r.replace(/^\.\//, '') + ext);
+      if (hit) return hit;
+    }
+  }
+  return null;
 }
 
 /**
@@ -629,7 +701,9 @@ const SPRING_PERMIT_ACTION = /^(?:permitAll|anonymous)$/;
  */
 function parseSpringChain(code, skeleton, consts) {
   const chain = { scope: null, scopeUnknown: false, rules: [], anyAction: null, hasRules: false };
-  for (const m of skeleton.matchAll(/\b(?:securityMatcher|antMatcher|regexMatcher)\s*\(/g)) {
+  // http.securityMatcher("/api/**") / http.antMatcher(...) — a method call; a static-imported antMatcher("...")
+  // inside requestMatchers(...) builds a request matcher and is not a chain scope
+  for (const m of skeleton.matchAll(/\.\s*(?:securityMatcher|antMatcher|regexMatcher)\s*\(/g)) {
     const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
     const { patterns, unresolved } = matcherArgs(code.slice(o + 1, c), consts);
     chain.scope = (chain.scope || []).concat(patterns);
@@ -711,15 +785,25 @@ export function pyDependencyIsAuth(name) {
  * True when a decorator / signature / dependencies list declares an auth dependency.
  * optionalSchemes: names bound to HTTPBearer(auto_error=False) and similar, which let anonymous callers through.
  */
-export function pyHasAuth(text, optionalSchemes = null) {
+export function pyHasAuth(text, optionalSchemes = null, presenceOnly = null) {
   for (const m of text.matchAll(/\b(Depends|Security)\(\s*([\w.]*)/g)) {
     if (optionalSchemes && optionalSchemes.has(m[2])) continue;
+    // Depends(oauth2_scheme) only requires an Authorization header to be present; the token is not validated
+    if (presenceOnly && presenceOnly.has(m[2])) continue;
     if (m[1] === 'Security' && !/optional|or_none|anonymous/i.test(m[2])) return true;
     if (pyDependencyIsAuth(m[2])) return true;
   }
   const typed = text.match(/:\s*(?:Annotated\[[^\]]*)?(CurrentUser\w*|\w*(?:Auth|Token|Principal|SuperUser|AdminUser)\w*Dep\w*)\b/);
   if (typed && !/optional|OrNone|Anonymous/i.test(typed[1])) return true;
-  return /\b(?:HTTPBearer|OAuth2PasswordBearer|HTTPBasic|APIKeyHeader)\s*\((?![^)]*auto_error\s*=\s*False)/.test(text);
+  // Depends(HTTPBearer()) inline: a header-presence check only, like Depends(oauth2_scheme)
+  return false;
+}
+
+/** Names bound to a FastAPI security scheme in a file (they only check that a credential is present). */
+export function pySchemeNames(code) {
+  const names = new Set();
+  for (const m of code.matchAll(/^\s*(\w+)\s*=\s*(?:HTTPBearer|OAuth2PasswordBearer|OAuth2AuthorizationCodeBearer|HTTPBasic|HTTPDigest|APIKey(?:Header|Cookie|Query))\s*\(/gm)) names.add(m[1]);
+  return names;
 }
 
 /** Names bound to a security scheme created with auto_error=False in a Python file. */
@@ -899,7 +983,7 @@ function collectPyIncludes(files, extraAuth) {
       const key = `${target}#${routerVar}`;
       if (!sites.has(key)) sites.set(key, []);
       sites.get(key).push({
-        guarded: pyHasAuth(deps, pyOptionalSchemes(code)) || Boolean(extraAuth && extraAuth.test(deps)),
+        guarded: pyHasAuth(deps, pyOptionalSchemes(code), pySchemeNames(code)) || Boolean(extraAuth && extraAuth.test(deps)),
         prefix,
         evidence: `include_router dependencies (${rel(file)})`
       });
@@ -1005,11 +1089,20 @@ export function buildProjectAuthContext(files = [], options = {}) {
     if (NEXT_MIDDLEWARE_FILE.test(relPath) && JS_EXTS.has(file.ext)) {
       const skeleton = getSkeleton(file);
       const code = getCode(file);
-      const info = skeleton ? analyseNextMiddleware(code, skeleton, extraAuth) : null;
+      let info = skeleton ? analyseNextMiddleware(code, skeleton, extraAuth) : null;
+      let source = relPath;
+      if (!info && skeleton) {
+        // export async function middleware(req) { return await updateSession(req) } — follow the imported helper
+        const delegate = nextMiddlewareDelegate(relPath, code, skeleton, files);
+        if (delegate) {
+          const dInfo = analyseNextMiddleware(getCode(delegate), getSkeleton(delegate), extraAuth);
+          if (dInfo) { info = dInfo; source = `${relPath} → ${rel(delegate)}`; }
+        }
+      }
       if (info) {
         const dir = dirOf(relPath).replace(/(?:^|\/)src$/, '');
         ctx.nextMiddlewares.push({
-          file: relPath, baseDir: dir, inSrc: /(?:^|\/)src\/[^/]+$/.test(relPath),
+          file: source, baseDir: dir, inSrc: /(?:^|\/)src\/[^/]+$/.test(relPath),
           entries: parseNextMatcherEntries(code, skeleton), ...info
         });
       }

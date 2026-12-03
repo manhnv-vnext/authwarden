@@ -200,3 +200,13 @@ test('Express routes in .cjs files are inventoried', async () => {
   const r = await scan({ 'src/app.cjs': L("app.delete('/admin/users/:id', (req, res) => res.end());") });
   assert.equal(route(r, 'DELETE', '/admin/users/:id')?.auth, 'unprotected');
 });
+
+test('Express: router.route() chain calls with only a guard (Juice Shop server.ts) are protected', async () => {
+  const r = await scan({ 'server.ts': L(
+    "app.route('/api/Users/:id')",
+    '  .get(security.isAuthorized())',
+    '  .put(security.denyAll())',
+    '  .delete(security.denyAll())') });
+  assert.equal(route(r, 'GET', '/api/Users/:id')?.auth, 'protected');
+  assert.equal(route(r, 'DELETE', '/api/Users/:id')?.auth, 'protected');
+});

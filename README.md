@@ -380,24 +380,29 @@ The current result is 45 of 45 vulnerable cases detected and 1 false positive in
 
 When a guard exists but whether it applies cannot be decided, the route is `unknown`, never `protected`. Findings on `unknown` routes carry `confidence: LOW`.
 
-This labelling has been through three adversarial reviews. Each was done by a separate AI review agent that had not written the code, and that tested these rules with fixtures it wrote itself:
+This labelling has been through four adversarial reviews. Each was done by a separate AI review agent that had not written the code, and that tested these rules with fixtures it wrote itself:
 
-| Release | Wrongly labelled routes | Of which reported `protected` without real auth | Other |
-|---|---:|---:|---|
-| v1.10.0 | 42 | 35 | — |
-| v1.11.0 | 40 | 37 | 3 inputs that made a scan run for minutes |
-| v1.12.0 | 36 | 29 | 5 of the 36 were routes missing from the inventory; 6 inputs with super-linear scan time |
+| Release reviewed | Cases written | Reported `protected` without real auth | Wrongly reported unprotected | Missing from the inventory | Super-linear inputs |
+|---|---:|---:|---:|---:|---:|
+| v1.9.x → fixed in v1.10.0 | 42 failing | 35 | 7 | — | — |
+| v1.10.0 → fixed in v1.11.0 | 43 failing | 37 | 3 | — | 3 |
+| v1.11.1 → fixed in v1.12.0 | 42 failing | 29 | 2 | 5 | 6 |
+| v1.12.0 → fixed in v1.13.0 | 40 written, 21 right | **8 of 21** | 8 of 19 | 3 | 0 |
 
-Every case is a regression test (`test/labelReview*.test.js`).
+Every failing case is a regression test (`test/labelReview*.test.js`).
 
-**What the numbers mean.** The rate has not gone down from one round to the next. Each round finds a new class of code that the pattern-based rules misread. The v1.12.0 round mostly used idioms copied from library documentation: Lucia, Clerk for Express, passport-anonymous, the Flask CSRF snippet, and Spring `HttpMethod` rules.
+**How to read this.** The first three rounds kept only failing cases, and the false-`protected` count did not fall (35, 37, 29). So v1.12.0 changed the rules instead of adding exceptions:
+- Checks are tied to control flow: they need the right polarity and must stop the handler.
+- Checks are tied to the branch and HTTP method they sit in.
 
-**What changed in response.** v1.12.0 changed the rules rather than adding exceptions:
-- Checks are tied to control flow. A check must be a *negative* test of the caller in an `if` that rejects; `if (session) { ... }` does not count.
-- Checks are tied to the branch they sit in. A session check in the `POST` branch of a Pages Router handler does not protect `DELETE`.
-- Spring rules are tied to their HTTP methods.
+The fifth round was run as a measurement. It used the same method (idioms from library documentation, written in one pass), and recorded every case. Routes wrongly reported `protected` fell to 8 of the 21 cases that should not be. Two costs showed up:
+- The stricter polarity rule rejected some official "if signed in, return; otherwise 401" examples. v1.13.0 recognises that shape again.
+- What still defeats the rules:
+  - errors swallowed by promise chains;
+  - rejections that don't stop the handler;
+  - middleware trusted for its name. Since v1.13.0, middleware declared in the same file is judged by its body.
 
-Even so, treat `protected` as a strong hint, not a guarantee. When a route matters, read it.
+`protected` is a much better signal than it was, but still a hint, not a guarantee. When a route matters, read it.
 
 ---
 

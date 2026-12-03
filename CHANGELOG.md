@@ -1,5 +1,47 @@
 # Changelog
 
+## 1.13.0
+
+A fifth adversarial review measured the rule change in 1.12.0. It used the same method as the previous round: idioms from library documentation, written in one pass. This time it recorded every case, right or wrong:
+
+| | 1.11.1 (round 4) | 1.12.0 (round 5) |
+|---|---:|---:|
+| Cases the scanner got right | 0 of 36 | 21 of 40 |
+| Reported `protected` without real auth | 29 | 8 |
+| Wrongly reported unprotected | 2 | 8 |
+| Super-linear inputs | 6 | 0 |
+
+The rule change worked, but the stricter polarity rule rejected some official examples. This release fixes all 20 failing cases (`test/labelReview5.test.js`).
+
+### Fixed: routes wrongly reported as protected
+- A rejection must stop the handler. `if (!req.user) { res.status(401).json(...) }` without `return` lets the code below run.
+- `jwt.verify(token, key, (err, user) => { ...; next() })` counts only if the callback rejects on `err`.
+- `verifyIdToken(t).then(...).catch(log)` and `jwtVerify(...).catch(() => null)` swallow the failure, so they are not guards.
+- Middleware declared in the same file is judged by its body, not its name. `authenticateToken` that always calls `next()` is not a guard.
+- `ensureLoggedOut()` and similar guest-only middleware are not guards.
+- `getAuth().getUser(uid)` is a lookup of another account, not the caller.
+- `expressjwt(...).unless({ method: ['GET'] })` exempts those methods.
+- FastAPI `Depends(oauth2_scheme)` (and other bare security schemes) only requires the header to be present. It counts only through a dependency that validates the token, such as `get_current_user`.
+
+### Fixed: routes wrongly reported as unprotected
+- The documented positive forms are recognised again:
+  - `if (req.auth) return data; return 401` (Auth.js);
+  - `if (session) { ... } else { 401 }` (next-auth Pages Router);
+  - `if (req.isAuthenticated()) return next(); res.redirect('/login')` (Passport).
+- iron-session `session.isLoggedIn` and express-session `req.session.loggedin` are identity checks.
+- Next.js middleware that hands every request to an imported helper (Supabase `updateSession(request)`) is analysed through that helper.
+- Flask:
+  - checks inside the view (`if not current_user.is_authenticated: return login_manager.unauthorized()`);
+  - `@roles_accepted` and `@permissions_required`.
+- `app.all('/admin/*', requireAuth)` is a guard for every method under the path.
+- Spring:
+  - `@RequestMapping(method = RequestMethod.DELETE)` is a DELETE route, so method-specific rules apply to it;
+  - a static-imported `antMatcher("...")` inside `requestMatchers(...)` no longer scopes the whole chain.
+
+### Fixed: routes missing from the inventory
+- `router.route('/x').get(...).delete(...)` chains, including calls whose only argument is a guard. This affects Juice Shop's `server.ts`.
+- Flask class-based views (`MethodView` registered with `add_url_rule`), with their `decorators`.
+
 ## 1.12.0
 
 This release follows a fourth adversarial review of the route labelling. The review reproduced 42 problems, written mostly from idioms in library documentation:
