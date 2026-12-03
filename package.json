@@ -1,7 +1,7 @@
 {
   "name": "authwarden-cli",
   "version": "1.11.0",
-  "description": "Lightning-fast Static API & Authorization Vulnerability Scanner for Modern Web & Cloud",
+  "description": "Zero-dependency static scanner for missing authorization in web API routes (Next.js, Express, Fastify, FastAPI, Flask, ASP.NET Core, Spring), with secret, dependency and MCP config checks.",
   "main": "src/index.js",
   "exports": "./src/index.js",
   "files": [
@@ -10,7 +10,8 @@
     "action.yml",
     "LICENSE",
     "README.md",
-    "rules"
+    "rules",
+    "CHANGELOG.md"
   ],
   "type": "module",
   "bin": {
@@ -49,7 +50,13 @@
     "mcp",
     "ai-agent",
     "iac",
-    "devsecops"
+    "devsecops",
+    "express",
+    "flask",
+    "spring",
+    "aspnet-core",
+    "route-inventory",
+    "owasp"
   ],
   "author": "manhnv-vnext",
   "license": "Apache-2.0",
