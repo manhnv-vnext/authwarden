@@ -267,3 +267,18 @@ test('authIdentifiers lets a project name its own auth middleware', async () => 
   assert.equal(auth(r, '/admin/other'), 'unknown');
   assert.equal(count(r, 'AUTH-001'), 1);
 });
+
+test('Next.js Pages Router: login handler calling passport.authenticate() is not labelled protected', async () => {
+  const r = await scan({
+    'pages/api/login.js': L(
+      "import passport from 'passport';",
+      'export default async function login(req, res) {',
+      "  passport.authenticate('local', (err, user) => {",
+      '    if (err || !user) return res.status(401).end();',
+      '    res.status(200).json({ ok: true });',
+      '  })(req, res);',
+      '}'
+    )
+  });
+  assert.equal(auth(r, '/api/login'), 'unprotected');
+});

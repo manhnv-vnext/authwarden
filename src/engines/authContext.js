@@ -122,10 +122,14 @@ function swallowingTries(skel) {
   return out;
 }
 
+// Credential-exchange endpoints (login/signin/token) call authenticate(...) to verify user credentials, not to gate a protected route
+const CREDENTIAL_ENDPOINT_PATH = /(?:^|\/)(?:auth\/)?(?:login|signin|sign-in|log-in|token)(?:\/|$)/i;
+
 /** A call in the body that rejects on its own: not swallowed by a try/catch, not a lookup by email / id. */
-function hasEnforcingCall(skel) {
+function hasEnforcingCall(skel, options = {}) {
   let tries = null;
   const swallowed = (i) => (tries || (tries = swallowingTries(skel))).some(([o, c]) => o < i && i < c);
+  const ignoreAuthenticate = Boolean(options?.routePath && CREDENTIAL_ENDPOINT_PATH.test(options.routePath));
   const argsOf = (m) => {
     const open = m.index + m[0].length - 1;
     return skel.slice(open + 1, balancedRange(skel, open)[1]);
@@ -134,6 +138,7 @@ function hasEnforcingCall(skel) {
     re.lastIndex = 0;
     for (const m of skel.matchAll(re)) {
       if (swallowed(m.index)) continue;
+      if (ignoreAuthenticate && /\bauthenticate\b/i.test(m[0])) continue;
       const args = argsOf(m);
       if (re === ENFORCING_CALL && LOOKUP_ARGS.test(args)) continue;
       if (re === VERIFY_CALL) {
@@ -164,8 +169,8 @@ function hasEnforcingCall(skel) {
  * token is present, or rejecting for an unrelated reason does not count.
  *   skel: skeleton slice of the body; codeText: the same slice of the code view
  */
-export function bodyEnforces(skel, codeText = skel, extraAuth = null) {
-  if (hasEnforcingCall(skel) || Boolean(extraAuth && extraAuth.test(skel))) return true;
+export function bodyEnforces(skel, codeText = skel, extraAuth = null, options = {}) {
+  if (hasEnforcingCall(skel, options) || Boolean(extraAuth && extraAuth.test(skel))) return true;
   const vars = identityVariables(skel);
   const names = [...vars].map(v => v.replace(/\$/g, '\\$'));
   const subject = '(?:' + [
