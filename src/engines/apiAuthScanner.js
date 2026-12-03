@@ -214,7 +214,7 @@ export function scanApiAuth(file, ctx = {}) {
    * away. Reading req.user for a log line, or calling an auth SDK's admin API,
    * is not a check.
    */
-  const bodyHasAuth = (start, end) => bodyEnforces(skeleton.slice(start, end + 1), code.slice(start, end + 1), extraAuth);
+  const bodyHasAuth = (start, end, routePath = null) => bodyEnforces(skeleton.slice(start, end + 1), code.slice(start, end + 1), extraAuth, routePath ? { routePath } : {});
 
   /** Range of the function body that follows a parameter list opening at parenIdx. */
   const bodyAfterParams = (parenIdx) => {
@@ -308,7 +308,7 @@ export function scanApiAuth(file, ctx = {}) {
         const brace = skeleton.indexOf('{', after + arrow);
         if (brace !== -1 && brace < stmtEnd && brace - (after + arrow) < 20) {
           const [s, e] = balancedRange(skeleton, brace);
-          return bodyHasAuth(s, e);
+          return bodyHasAuth(s, e, routeUrl);
         }
         return false;
       }
@@ -317,21 +317,21 @@ export function scanApiAuth(file, ctx = {}) {
       if (fn !== -1) {
         const paren = skeleton.indexOf('(', after + fn);
         const b = paren !== -1 && paren < stmtEnd ? bodyAfterParams(paren) : null;
-        return b ? bodyHasAuth(b[0], b[1]) : false;
+        return b ? bodyHasAuth(b[0], b[1], routeUrl) : false;
       }
       const name = (init.match(/^\s*([A-Za-z_$][\w$]*)\s*$/) || [])[1];
       const body = name ? namedFunctionBody(name) : null;
-      return body ? bodyHasAuth(body[0], body[1]) : false;
+      return body ? bodyHasAuth(body[0], body[1], routeUrl) : false;
     };
     const namedAuth = (name) => {
       const body = namedFunctionBody(name);
-      return body ? bodyHasAuth(body[0], body[1]) : false;
+      return body ? bodyHasAuth(body[0], body[1], routeUrl) : false;
     };
 
     // export [async] function GET() {} | export const GET = ... | export { handler as POST }
     const handlers = [];
     for (const m of skeleton.matchAll(/\bexport\s+(?:async\s+)?function\s+(GET|POST|PUT|DELETE|PATCH)\s*\(/g)) {
-      handlers.push({ method: m[1], index: m.index, judge: () => { const b = bodyAfterParams(m.index + m[0].length - 1); return b ? bodyHasAuth(b[0], b[1]) : false; } });
+      handlers.push({ method: m[1], index: m.index, judge: () => { const b = bodyAfterParams(m.index + m[0].length - 1); return b ? bodyHasAuth(b[0], b[1], routeUrl) : false; } });
     }
     for (const m of skeleton.matchAll(/\bexport\s+const\s+(GET|POST|PUT|DELETE|PATCH)\s*=/g)) {
       handlers.push({ method: m[1], index: m.index, judge: () => constHandlerAuth(m) });
@@ -456,10 +456,10 @@ export function scanApiAuth(file, ctx = {}) {
         outsideSkel = outsideSkel.slice(0, a) + ' '.repeat(b - a) + outsideSkel.slice(b);
         outsideCode = outsideCode.slice(0, a) + ' '.repeat(b - a) + outsideCode.slice(b);
       }
-      const inHandler = wrapped || (body ? bodyEnforces(outsideSkel, outsideCode, extraAuth) : false);
+      const inHandler = wrapped || (body ? bodyEnforces(outsideSkel, outsideCode, extraAuth, { routePath: routeUrl }) : false);
       const branchAuth = (method) => {
         const r = branches.get(method);
-        return r ? bodyHasAuth(r[0], r[1]) : false;
+        return r ? bodyHasAuth(r[0], r[1], routeUrl) : false;
       };
       const mw = inHandler ? null : findNextMiddlewareGuard(project, relPath, routeUrl);
       const hasAuth = inHandler || mw?.state === 'protected';
@@ -636,7 +636,7 @@ export function scanApiAuth(file, ctx = {}) {
         const brace = skeleton.indexOf('{', handler.start + arrow);
         if (brace !== -1 && brace < handler.end) {
           const [s, e] = balancedRange(skeleton, brace);
-          inBody = bodyHasAuth(s, e);
+          inBody = bodyHasAuth(s, e, routePath);
         }
       }
 
