@@ -274,6 +274,24 @@ export function balancedRange(skeleton, openIdx, limit = 20000) {
   return [openIdx, max - 1];
 }
 
+/** [open, close] of every {...} block in a skeleton, for scope checks. */
+export function braceBlocks(skeleton) {
+  const blocks = [];
+  const stack = [];
+  for (let i = 0; i < skeleton.length; i++) {
+    if (skeleton[i] === '{') stack.push(i);
+    else if (skeleton[i] === '}' && stack.length) blocks.push([stack.pop(), i]);
+  }
+  return blocks;
+}
+
+/** Innermost block containing an index: [open, close], or the whole file. */
+export function enclosingBlock(blocks, index, length) {
+  let best = [-1, length];
+  for (const [o, c] of blocks) if (o < index && index < c && o > best[0]) best = [o, c];
+  return best;
+}
+
 let lineIndexText = null;
 let lineIndexStarts = null;
 

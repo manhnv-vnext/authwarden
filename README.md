@@ -359,10 +359,12 @@ The current result is 45 of 45 vulnerable cases detected and 1 false positive in
 
 - An auth identifier is found in real code. Comments and the contents of strings are removed first, so a word in a path, a string or a comment never counts.
 - The check enforces something:
-  - In a handler body, an `if` whose condition tests the caller's identity must turn the request away, or a call such as `requireUser()` must reject on its own. These do not count:
+  - In a handler body, an `if` must test that the caller is **not** allowed (`!session`, `user == null`, `role !== 'admin'`) and turn the request away, or a call such as `requireUser()` must reject on its own and not have its error swallowed by a `try/catch`. Within a Pages Router handler, a check counts only for the method branch it sits in. These do not count:
     - reading `req.user` for a log line;
     - an unchecked `getSession()`;
-    - a lookup of some other record (`getUser(params.id)`);
+    - a lookup of some other record (`getUser(params.id)`, `getUser(email)`);
+    - a positive branch such as `if (session) { personalise }`, which lets anonymous callers through;
+    - checking only that a token is present, then decoding it without verifying;
     - an auth SDK's admin API;
     - a rejection that has nothing to do with the caller.
   - Middleware written inline is judged by what it does, not by the words it contains.
@@ -378,12 +380,24 @@ The current result is 45 of 45 vulnerable cases detected and 1 false positive in
 
 When a guard exists but whether it applies cannot be decided, the route is `unknown`, never `protected`. Findings on `unknown` routes carry `confidence: LOW`.
 
-This labelling went through two adversarial reviews. Each was done by a separate AI review agent that had not written the code, and that tested these rules with fixtures it wrote itself:
+This labelling has been through three adversarial reviews. Each was done by a separate AI review agent that had not written the code, and that tested these rules with fixtures it wrote itself:
 
-- v1.10.0: 42 wrongly labelled routes, 35 of them reported as `protected` when they were not.
-- v1.11.0: 40 more wrongly labelled routes, 37 of them reported as `protected` when they were not, plus 3 inputs that made a scan run for minutes.
+| Release | Wrongly labelled routes | Of which reported `protected` without real auth | Other |
+|---|---:|---:|---|
+| v1.10.0 | 42 | 35 | — |
+| v1.11.0 | 40 | 37 | 3 inputs that made a scan run for minutes |
+| v1.12.0 | 36 | 29 | 5 of the 36 were routes missing from the inventory; 6 inputs with super-linear scan time |
 
-Every case is a regression test (`test/labelReview.test.js`, `test/labelReview3.test.js`). The numbers show how much these heuristics needed outside testing; expect more cases to exist.
+Every case is a regression test (`test/labelReview*.test.js`).
+
+**What the numbers mean.** The rate has not gone down from one round to the next. Each round finds a new class of code that the pattern-based rules misread. The v1.12.0 round mostly used idioms copied from library documentation: Lucia, Clerk for Express, passport-anonymous, the Flask CSRF snippet, and Spring `HttpMethod` rules.
+
+**What changed in response.** v1.12.0 changed the rules rather than adding exceptions:
+- Checks are tied to control flow. A check must be a *negative* test of the caller in an `if` that rejects; `if (session) { ... }` does not count.
+- Checks are tied to the branch they sit in. A session check in the `POST` branch of a Pages Router handler does not protect `DELETE`.
+- Spring rules are tied to their HTTP methods.
+
+Even so, treat `protected` as a strong hint, not a guarantee. When a route matters, read it.
 
 ---
 

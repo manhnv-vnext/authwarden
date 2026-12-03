@@ -54,10 +54,12 @@ for (const c of PERF_CASES) {
     try {
       const fixtures = new URL('./fixtures/labelReview3Cases.mjs', import.meta.url).href;
       const started = Date.now();
-      const res = spawnSync(process.execPath, ['--input-type=module', '-e', CHILD, fixtures, c.name, dir], { timeout: c.maxMs, encoding: 'utf8' });
-      assert.equal(res.error, undefined, `scan did not finish within ${c.maxMs} ms — ${c.why}`);
+      // CI runners are slower than a developer laptop; the regressions these guard against took seconds to minutes
+      const limit = c.maxMs * (process.env.CI ? 3 : 1);
+      const res = spawnSync(process.execPath, ['--input-type=module', '-e', CHILD, fixtures, c.name, dir], { timeout: limit, encoding: 'utf8' });
+      assert.equal(res.error, undefined, `scan did not finish within ${limit} ms — ${c.why}`);
       assert.equal(res.status, 0, res.stderr);
-      assert.ok(Date.now() - started < c.maxMs);
+      assert.ok(Date.now() - started < limit);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

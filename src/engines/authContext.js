@@ -1,5 +1,5 @@
 import path from 'path';
-import { getCode, getSkeleton, maskSource, balancedRange, isTestPath } from '../utils/fileContext.js';
+import { getCode, getSkeleton, maskSource, balancedRange, isTestPath, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
 
 /**
  * Project-wide authentication context.
@@ -48,7 +48,6 @@ export const AUTH_IDENT = new RegExp([
   // withAuth(handler), withApiAuthRequired(handler), withPageAuthRequired(...)
   '\\bwith\\w*Auth(?!or)\\w*\\b',
   '\\brequiresAuth\\b',
-  '\\bcurrent_?user\\b',
   '\\bget_current\\w*',
   '\\bpassport\\.authenticate\\b'
 ].join('|'), 'i');
@@ -62,29 +61,32 @@ export const UPSTREAM_AUTH_MIDDLEWARE = AUTH_IDENT;
  *   auth.optional, optionalAuth, { config: { auth: false } }, body('x').isJWT(),
  *   passport.authenticate('session') (restores a session, never rejects)
  */
-export const NON_ENFORCING = /\.optional\b|\boptional_?auth\w*|\bauth\w*_?optional\b|\bauth\s*:\s*false\b|\bauthRequired\s*:\s*false\b|\bcredentialsRequired\s*:\s*false\b|\.isJWT\s*\(|\bpassport\.authenticate\s*\(\s*['"]session['"]\s*\)|\bpassport\.session\s*\(/i;
+export const NON_ENFORCING = /optional|\bauth\s*:\s*false\b|\bauthRequired\s*:\s*false\b|\bcredentialsRequired\s*:\s*false\b|\.isJWT\s*\(|\bpassport\.authenticate\s*\(\s*['"]session['"]\s*\)|\bpassport\.authenticate\s*\([^)]*['"]anonymous['"]|\bpassport\.session\s*\(|\bclerkMiddleware\s*\(/i;
 
 /* ─────────────────────── does a function body enforce auth? ─────────────────────── */
 
-// A call that rejects the request by itself: requireUser(), verifyToken(req), auth.protect(), jwt.verify(...)
-// Deliberately narrow: validateUserInput(), authorizePayment() and checkUserExists() are not auth.
+// A call that rejects the request by itself: requireUser(), requireRole(req, 'admin'), auth.protect()
+// Deliberately narrow: validateUserInput(), authorizePayment(), checkUserExists() and ensureUser(email) are not auth.
 const ENFORCING_CALL = new RegExp([
-  '\\b(?:require|ensure|verify|check|assert|must|protect|deny)_?(?:auth\\w*|login|logged_?in|user|users|admin|admins|token|jwt|session|roles?|signed_?in|perms?|permissions?|scopes?|access|api_?key|member(?:ship)?|owner(?:ship)?|caller|identity|id_?token)\\s*\\(',
-  '\\bvalidate_?(?:auth\\w*|token|jwt|session|api_?key|access_?token|id_?token)\\s*\\(',
+  '\\b(?:require|ensure|assert|must|protect|deny)_?(?:auth\\w*|login|logged_?in|user|users|admin|admins|token|jwt|session|roles?|signed_?in|perms?|permissions?|scopes?|access|api_?key|member(?:ship)?|owner(?:ship)?|caller|identity|id_?token)\\s*\\(',
+  '\\bcheck_?(?:auth\\w*|login|logged_?in|admin|token|jwt|session|roles?|perms?|permissions?|scopes?|access|api_?key)\\s*\\(',
   '\\b(?:authenticate|authorize)(?:_?(?:request|user|caller|token|jwt|admin|roles?|access))?\\s*\\(',
-  '\\.protect\\s*\\(', '\\bjwt\\.verify\\s*\\(', '\\bjwtVerify\\s*\\(', '\\bverifyIdToken\\s*\\(', '\\bredirectToSignIn\\s*\\('
-].join('|'), 'i');
+  '\\.protect\\s*\\(', '\\bredirectToSignIn\\s*\\('
+].join('|'), 'gi');
+// Calls that throw when the credential is bad: they enforce only if the error is not swallowed by a try/catch
+const VERIFY_CALL = /\bverify_?(?:auth\w*|token|jwt|session|id_?token|access_?token|request)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(/gi;
 
 // Reads who the caller is
 const AUTH_CALL = new RegExp('(?:' + AUTH_IDENT.source + ')[\\w.]*\\s*\\(', 'i');
-const IDENTITY_CALL = /\b(?:getServerSession|getToken|getSession|currentUser|getUser|getCurrentUser|getAuth|getClaims|getUserFromToken|getLoginSession)\s*\(|\bsupabase\.auth\.get(?:User|Session|Claims)\s*\(/;
-const IDENTITY_REF = /\b(?:req|request|ctx|context)\.(?:user|auth|isAuthenticated|oidc|session\??\.(?:user\w*|uid|passport))\b|\bctx\.state\.user\b|\breq\.isAuthenticated\s*\(|\bsession\??\.user\b|\bUser\.Identity\b|\bClaimsPrincipal\b|\bHttpContext\.User\b|\b(?:req|request)\.headers\.authorization\b/;
-// Reading a credential header by name (code view: the name is a string)
-const HEADER_CREDENTIAL = /headers(?:\(\))?\.get\(\s*['"](?:authorization|x-api-key)['"]|headers\[\s*['"](?:authorization|x-api-key)['"]\s*\]|cookies\.get\(\s*['"][^'"]*(?:session|token|auth|jwt|sid)[^'"]*['"]/i;
-// What a branch does when it turns the request away
-const REJECTION = /\breturn\b|\bthrow\b|\bredirect\w*\s*\(|\b40[13]\b|\bnext\s*\(\s*\w|\b(?:unauthorized|forbidden|notFound)\s*\(/;
-// A lookup of some *other* record by id is not the caller: getUser(params.id)
-const LOOKUP_ARGS = /\b(?:params|query|body|searchParams|args|input|data)\b|\bid\b|Id\b/;
+const IDENTITY_CALL = /\b(?:getServerSession|getToken|getSession|currentUser|getUser|getCurrentUser|getAuth|getClaims|getUserFromToken|getLoginSession|validateSession|validateRequest|verifySession)\s*\(|\bsupabase\.auth\.get(?:User|Session|Claims)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(/;
+const IDENTITY_REF = /\b(?:req|request|ctx|context)\.(?:user|auth|isAuthenticated|oidc|session\??\.(?:user\w*|uid|passport))\b|\bctx\.state\.user\b|\breq\.isAuthenticated\s*\(|\bsession\??\.user\b|\bUser\.Identity\b|\bClaimsPrincipal\b|\bHttpContext\.User\b/;
+// A raw credential (header / cookie). Its mere presence proves nothing; comparing it to a secret does.
+const CREDENTIAL_REF = /\b(?:req|request)\.headers\.authorization\b|headers(?:\(\))?\.get\(\s*['"](?:authorization|x-api-key)['"]|headers\[\s*['"](?:authorization|x-api-key)['"]\s*\]|cookies\.get\(\s*['"][^'"]*(?:session|token|auth|jwt|sid)[^'"]*['"]/i;
+const HEADER_CREDENTIAL = CREDENTIAL_REF;
+// What a branch does when it turns the request away (return next() passes the request on)
+const REJECTION = /\breturn\b(?!\s+next\s*\(\s*\))|\bthrow\b|\bredirect\w*\s*\(|\b40[13]\b|\bnext\s*\(\s*\w|\b(?:unauthorized|forbidden|notFound)\s*\(/;
+// A lookup of some *other* record is not the caller: getUser(params.id), getUser(email), ensureUser(email)
+const LOOKUP_ARGS = /\b(?:params|query|body|searchParams|args|input|data|email|username|userName|name|payload|values|form)\b|\bid\b|Id\b/;
 
 /** Identifiers that hold the caller's identity: const session = await auth(); const { userId } = auth(); */
 function identityVariables(skel) {
@@ -101,24 +103,72 @@ function identityVariables(skel) {
   return vars;
 }
 
+/** [start, end] of try blocks whose catch swallows the error (no rethrow, no rejection). */
+function swallowingTries(skel) {
+  const out = [];
+  for (const m of skel.matchAll(/\btry\s*\{/g)) {
+    const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
+    const after = skel.slice(c + 1, c + 200).match(/^\s*catch\s*(?:\([^)]*\))?\s*\{/);
+    if (!after) continue;
+    const catchOpen = c + 1 + after[0].length - 1;
+    const [, catchClose] = balancedRange(skel, catchOpen);
+    if (!REJECTION.test(skel.slice(catchOpen, catchClose + 1))) out.push([o, c]);
+  }
+  return out;
+}
+
+/** A call in the body that rejects on its own: not swallowed by a try/catch, not a lookup by email / id. */
+function hasEnforcingCall(skel) {
+  let tries = null;
+  const swallowed = (i) => (tries || (tries = swallowingTries(skel))).some(([o, c]) => o < i && i < c);
+  const argsOf = (m) => {
+    const open = m.index + m[0].length - 1;
+    return skel.slice(open + 1, balancedRange(skel, open)[1]);
+  };
+  for (const re of [ENFORCING_CALL, VERIFY_CALL]) {
+    re.lastIndex = 0;
+    for (const m of skel.matchAll(re)) {
+      if (swallowed(m.index)) continue;
+      if (re === ENFORCING_CALL && LOOKUP_ARGS.test(argsOf(m))) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * True when a function body enforces auth: it calls something that rejects on
- * its own, or an `if` whose condition tests the caller's identity turns the
- * request away. Reading the caller somewhere and rejecting for an unrelated
- * reason elsewhere does not count.
+ * True when a function body enforces auth:
+ *  - it calls something that rejects on its own (not inside a try/catch that swallows the error), or
+ *  - an `if` whose condition says the caller is NOT allowed (!session, user == null, role !== 'admin',
+ *    a credential compared with a secret) turns the request away.
+ * Reading the caller in a positive branch (if (session) { personalise }), checking only that a
+ * token is present, or rejecting for an unrelated reason does not count.
  *   skel: skeleton slice of the body; codeText: the same slice of the code view
  */
 export function bodyEnforces(skel, codeText = skel, extraAuth = null) {
-  if (ENFORCING_CALL.test(skel) || Boolean(extraAuth && extraAuth.test(skel))) return true;
+  if (hasEnforcingCall(skel) || Boolean(extraAuth && extraAuth.test(skel))) return true;
   const vars = identityVariables(skel);
-  const varRe = vars.size ? new RegExp('(?<![\\w$.])(?:' + [...vars].map(v => v.replace(/\$/g, '\\$')).join('|') + ')(?![\\w$])') : null;
-  const refersToCaller = (condSkel, condCode) =>
-    Boolean(varRe && varRe.test(condSkel)) || IDENTITY_REF.test(condSkel) || HEADER_CREDENTIAL.test(condCode) ||
-    (IDENTITY_CALL.test(condSkel) && !LOOKUP_ARGS.test(condSkel)) || /\bauth\s*\(\s*\)/.test(condSkel);
+  const names = [...vars].map(v => v.replace(/\$/g, '\\$'));
+  const subject = '(?:' + [
+    ...(names.length ? [`(?<![\\w$.])(?:${names.join('|')})(?![\\w$])`] : []),
+    IDENTITY_REF.source,
+    '\\bauth\\s*\\(\\s*\\)',
+    '\\b(?:getServerSession|getSession|getCurrentUser|currentUser|getUser)\\s*\\([^)]*\\)'
+  ].join('|') + ')';
+  // !session, !(await auth()), !session?.user, !isAdmin(user), user == null, session.user.role !== 'admin'
+  const negative = new RegExp([
+    `!\\s*\\(?\\s*(?:await\\s+)?${subject}`,
+    `!\\s*[\\w$.]+\\s*\\(\\s*[^)]*${subject}`,
+    `${subject}[\\w$.?\\[\\]'"]*\\s*===?\\s*(?:null|undefined|false)\\b`,
+    `${subject}[\\w$.?\\[\\]'"]*\\s*!==?\\s*(?!null\\b|undefined\\b)\\S`
+  ].join('|'));
+  const credentialCompared = (condCode) => CREDENTIAL_REF.test(condCode) && /!==?|===?/.test(condCode) && !/===?\s*(?:null|undefined)\b/.test(condCode);
 
   for (const m of skel.matchAll(/\bif\s*\(/g)) {
     const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
-    if (!refersToCaller(skel.slice(o, c + 1), codeText.slice(o, c + 1))) continue;
+    const condSkel = skel.slice(o, c + 1);
+    const condCode = codeText.slice(o, c + 1);
+    if (!negative.test(condSkel) && !credentialCompared(condCode)) continue;
     let k = c + 1;
     while (/\s/.test(skel[k] || '')) k++;
     const consequent = skel[k] === '{' ? skel.slice(k, balancedRange(skel, k)[1] + 1) : skel.slice(k, k + 300).split(/;|\n/)[0];
@@ -127,7 +177,7 @@ export function bodyEnforces(skel, codeText = skel, extraAuth = null) {
   // assert(session) / invariant(user, ...)
   for (const m of skel.matchAll(/\b(?:assert|invariant)\s*\(/g)) {
     const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
-    if (refersToCaller(skel.slice(o, c + 1), codeText.slice(o, c + 1))) return true;
+    if (new RegExp(subject).test(skel.slice(o, c + 1))) return true;
   }
   return false;
 }
@@ -186,7 +236,7 @@ export function unlessPaths(codeText) {
   const rest = codeText.slice(at);
   const paths = [...rest.matchAll(/(?:url\s*:\s*)?['"`](\/[^'"`]*)['"`]/g)].map(m => m[1]);
   // A regex or computed path cannot be evaluated: treat every route as possibly exempt
-  const unresolved = /\/[^/\s'"`][^/\n]*\/[gimsuy]*\s*[,\]]|path\s*:\s*[A-Za-z_$]/.test(rest);
+  const unresolved = /\/[^/\s'"`][^/\n]*\/[gimsuy]*\s*[,\]]|path\s*:\s*[A-Za-z_$]|\bcustom\s*:|\bext\s*:|\buseOriginalUrl\s*:\s*false/.test(rest);
   return { paths, unresolved };
 }
 
@@ -231,33 +281,43 @@ function collectExpressMounts(files, isAuthName) {
     for (const m of code.matchAll(/\bimport\s+(\w+)\s+from\s+['"](\.[^'"]+)['"]/g)) addImport(m[1], m[2]);
     const routers = new Set([...imports].filter(([, i]) => i.router).map(([v]) => v));
     routerVars.set(fromRel, routers);
-    if (routers.size === 0) continue;
+    const inlineRequire = /\.use\s*\([^)]*\brequire\(\s*['"]\./.test(code);
+    if (routers.size === 0 && !inlineRequire) continue;
 
-    const guardedReceivers = new Set(); // receiver.use(auth) guards later mounts on that receiver only
+    // receiver.use(auth) guards later mounts on that receiver, inside the same block only
+    let blocks = null;
+    const scopeOf = (index) => enclosingBlock(blocks || (blocks = braceBlocks(skeleton)), index, skeleton.length);
+    const inScope = (g, index) => g.scope[0] < index && index < g.scope[1];
+    const receiverGuards = [];
     const prefixGuards = [];
     for (const m of skeleton.matchAll(/\b([A-Za-z_$][\w$]*)\.use\s*\(/g)) {
       const receiver = m[1];
-      const globalGuard = guardedReceivers.has(receiver);
+      const globalGuard = receiverGuards.some(g => g.receiver === receiver && inScope(g, m.index));
       const [open, close] = balancedRange(skeleton, m.index + m[0].length - 1);
       const args = skeleton.slice(open + 1, close);
       const argsCode = code.slice(open + 1, close);
       const prefix = (argsCode.match(/^\s*(['"`])([^'"`]*)\1\s*,/) || [])[2] ?? null;
-      const mounted = [...routers].filter(v => new RegExp('(?:^|[^\\w$.])' + v + '(?![\\w$])').test(args));
+      const mounted = [...routers].filter(v => new RegExp('(?:^|[^\\w$.])' + v + '(?![\\w$])').test(args)).map(v => imports.get(v).target);
+      // app.use('/v1', require('./routes/admin')) mounts a router without naming it
+      for (const r of argsCode.matchAll(/\brequire\(\s*['"](\.[^'"]+)['"]\s*\)/g)) {
+        const target = resolve(fromRel, r[1]);
+        if (target && isRouterModule(target, r[1])) mounted.push(target);
+      }
       let rest = args;
-      mounted.forEach(v => { rest = rest.replace(new RegExp('(?:^|(?<=[^\\w$.]))' + v + '(?![\\w$])', 'g'), ''); });
+      routers.forEach(v => { rest = rest.replace(new RegExp('(?:^|(?<=[^\\w$.]))' + v + '(?![\\w$])', 'g'), ''); });
+      rest = rest.replace(/\brequire\s*\([^)]*\)/g, '');
       const inline = isAuthName(rest) && !NON_ENFORCING.test(argsCode) && unlessPaths(argsCode) === null &&
         !/^\s*(?:async\s*)?(?:function\b|\([^()]*\)\s*=>)/.test(rest);
       if (mounted.length === 0) {
         const enforces = guardArgEnforces(args, argsCode, isAuthName) && unlessPaths(argsCode) === null;
         if (!enforces) continue;
-        if (prefix === null && !/^\s*[[/]/.test(args)) guardedReceivers.add(receiver);
-        else if (prefix !== null) prefixGuards.push(prefix);
+        if (prefix === null && !/^\s*[[/]/.test(args)) receiverGuards.push({ receiver, scope: scopeOf(m.index) });
+        else if (prefix !== null) prefixGuards.push({ prefix, receiver, scope: scopeOf(m.index) });
         continue;
       }
-      for (const v of mounted) {
-        const target = imports.get(v).target;
+      for (const target of mounted) {
         if (!target) continue;
-        const byPrefix = prefix !== null && prefixGuards.some(p => prefixCovers(p, prefix, { caseInsensitive: true }));
+        const byPrefix = prefix !== null && prefixGuards.some(g => g.receiver === receiver && inScope(g, m.index) && prefixCovers(g.prefix, prefix, { caseInsensitive: true }));
         if (!mounts.has(target)) mounts.set(target, []);
         mounts.get(target).push({
           guarded: inline || globalGuard || byPrefix,
@@ -312,21 +372,45 @@ function analyseNextMiddleware(code, skeleton, extraAuth) {
     routeMatchers.set(m[1], [...code.slice(o, c).matchAll(/['"`]([^'"`]+)['"`]/g)].map(x => x[1]));
   }
 
+  // const PUBLIC = ['/api/auth', '/api/cron'] — string arrays used in path tests
+  const arrays = new Map();
+  for (const m of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*(?::[^=]+)?=\s*\[([^\]]*)\]/g)) {
+    const values = [...m[2].matchAll(/['"`]([^'"`]+)['"`]/g)].map(x => x[1]);
+    if (values.length) arrays.set(m[1], values);
+  }
+  // const isProtected = protectedRoutes.some(...) — conditions often test a variable defined from the path
+  const pathVars = new Map();
+  for (const m of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*([^;\n]*(?:pathname|nextUrl|\.url\b)[^;\n]*)/g)) pathVars.set(m[1], m[2]);
+
   const gates = [];
   const exempts = [];
   let unclassified = false;
   for (const m of skeleton.matchAll(/\bif\s*\(/g)) {
     const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
-    const condCode = code.slice(o + 1, c);
+    let condCode = code.slice(o + 1, c);
     const condSkel = skeleton.slice(o + 1, c);
+    for (const [name, expr] of pathVars) {
+      condCode = condCode.replace(new RegExp(`(!\\s*)?\\b${name}\\b(?!\\s*[.(])`, 'g'), (all, neg) => `${neg ? '!' : ''}(${expr})`);
+    }
     const tests = [];
     for (const t of condCode.matchAll(/(!\s*)?[\w$.?]*pathname\s*\.\s*startsWith\s*\(\s*['"`]([^'"`]+)['"`]/g)) tests.push({ negated: Boolean(t[1]), kind: 'prefix', value: t[2] });
     for (const t of condCode.matchAll(/[\w$.?]*pathname\s*(===?|!==?)\s*['"`]([^'"`]+)['"`]/g)) tests.push({ negated: t[1].startsWith('!'), kind: 'exact', value: t[2] });
+    for (const [name, values] of arrays) {
+      // PUBLIC.some((p) => pathname.startsWith(p))  /  PUBLIC.includes(pathname)
+      const some = condCode.match(new RegExp(`(!\\s*\\(?\\s*)?\\b${name}\\s*\\.\\s*some\\s*\\([^)]*=>[^)]*pathname[^)]*startsWith`));
+      if (some) for (const v of values) tests.push({ negated: Boolean(some[1]), kind: 'prefix', value: v });
+      const incl = condCode.match(new RegExp(`(!\\s*)?\\b${name}\\s*\\.\\s*includes\\s*\\([^)]*pathname`));
+      if (incl) for (const v of values) tests.push({ negated: Boolean(incl[1]), kind: 'exact', value: v });
+    }
     for (const [name, patterns] of routeMatchers) {
       const call = condSkel.match(new RegExp(`(!\\s*)?\\b${name}\\s*\\(`));
       if (call) for (const v of patterns) tests.push({ negated: Boolean(call[1]), kind: 'matcher', value: v });
     }
-    if (tests.length === 0) continue;
+    if (tests.length === 0) {
+      // The condition looks at the path in a form that is not read (regex .test, includes, a helper): don't guess
+      if (/pathname|nextUrl|\.url\b/.test(condCode)) unclassified = true;
+      continue;
+    }
     let k = c + 1;
     while (/\s/.test(skeleton[k] || '')) k++;
     const consequent = skeleton[k] === '{' ? skeleton.slice(k, balancedRange(skeleton, k)[1] + 1) : skeleton.slice(k, k + 300).split(/;|\n/)[0];
@@ -392,6 +476,9 @@ export function parseNextMatchers(content, skeleton) {
 
 /** Converts a Next.js (path-to-regexp) matcher into a RegExp, or null when it cannot. */
 export function nextMatcherRegex(matcher) {
+  // Several unbounded wildcards in a row backtrack polynomially (or worse) on long paths: refuse them
+  const unbounded = (String(matcher).match(/:\w+[*+]|\*|\.\+|\+\)/g) || []).length;
+  if (unbounded > 3) return null;
   let out = '';
   let i = 0;
   const m = String(matcher);
@@ -527,7 +614,9 @@ function matcherArgs(argsCode, consts) {
     else unresolved = true;
   }
   if (/\.\w+\s*\(/.test(bare.replace(/HttpMethod\.\w+/g, ''))) unresolved = true; // PathRequest.toStaticResources()...
-  return { patterns, unresolved };
+  // requestMatchers(HttpMethod.POST, "/api/**") applies to that method only
+  const methods = [...argsCode.matchAll(/\bHttpMethod\.(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\b/g)].map(m => m[1]);
+  return { patterns, unresolved, methods: methods.length ? methods : null };
 }
 
 const SPRING_AUTH_ACTION = /^(?:authenticated|fullyAuthenticated|hasRole|hasAnyRole|hasAuthority|hasAnyAuthority|access|denyAll|rememberMe)$/;
@@ -546,6 +635,21 @@ function parseSpringChain(code, skeleton, consts) {
     chain.scope = (chain.scope || []).concat(patterns);
     if (unresolved || patterns.length === 0 || /regexMatcher/.test(m[0])) chain.scopeUnknown = true;
   }
+  // securityMatchers(m -> m.requestMatchers("/api/**", "/oauth/**")) — the plural, lambda form
+  for (const m of skeleton.matchAll(/\bsecurityMatchers\s*\(/g)) {
+    const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
+    const inner = skeleton.slice(o + 1, c);
+    let found = false;
+    for (const r of inner.matchAll(/\b(?:requestMatchers|antMatchers|mvcMatchers)\s*\(/g)) {
+      const ro = o + 1 + r.index + r[0].length - 1;
+      const [, rc] = balancedRange(skeleton, ro);
+      const { patterns, unresolved } = matcherArgs(code.slice(ro + 1, rc), consts);
+      chain.scope = (chain.scope || []).concat(patterns);
+      if (unresolved || patterns.length === 0) chain.scopeUnknown = true;
+      found = true;
+    }
+    if (!found) { chain.scope = chain.scope || []; chain.scopeUnknown = true; }
+  }
   const events = [];
   for (const m of skeleton.matchAll(/\b(requestMatchers|antMatchers|mvcMatchers|regexMatchers|anyRequest)\s*\(/g)) {
     const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
@@ -554,8 +658,10 @@ function parseSpringChain(code, skeleton, consts) {
     const action = SPRING_AUTH_ACTION.test(next[1]) ? 'auth' : SPRING_PERMIT_ACTION.test(next[1]) ? 'permit' : null;
     if (!action) continue;
     if (m[1] === 'anyRequest') { events.push({ at: m.index, any: true, action }); continue; }
-    const { patterns, unresolved } = matcherArgs(code.slice(o + 1, c), consts);
-    events.push({ at: m.index, patterns, unresolved: unresolved || m[1] === 'regexMatchers' || patterns.length === 0, action });
+    const { patterns, unresolved, methods } = matcherArgs(code.slice(o + 1, c), consts);
+    // requestMatchers(HttpMethod.GET) with no path applies to every path for that method
+    const all = patterns.length === 0 && methods && !unresolved;
+    events.push({ at: m.index, patterns: all ? ['/**'] : patterns, methods, unresolved: unresolved || m[1] === 'regexMatchers' || (patterns.length === 0 && !all), action });
   }
   // Kotlin DSL: authorize("/public/**", permitAll) / authorize(anyRequest, authenticated)
   for (const m of code.matchAll(/\bauthorize\s*\(\s*(?:"([^"]+)"|(anyRequest))\s*,\s*(\w+)/g)) {
@@ -567,7 +673,7 @@ function parseSpringChain(code, skeleton, consts) {
   for (const ev of events) {
     chain.hasRules = true;
     if (ev.any) { if (chain.anyAction === null) chain.anyAction = ev.action; continue; }
-    if (chain.anyAction === null) chain.rules.push({ patterns: ev.patterns, unresolved: ev.unresolved, action: ev.action });
+    if (chain.anyAction === null) chain.rules.push({ patterns: ev.patterns, methods: ev.methods || null, unresolved: ev.unresolved, action: ev.action });
   }
   return chain;
 }
@@ -630,6 +736,70 @@ function findPyModule(pyRels, dotted) {
   return pyRels.find(r => r === p + '.py' || r.endsWith('/' + p + '.py') || r === p + '/__init__.py' || r.endsWith('/' + p + '/__init__.py')) || null;
 }
 
+/** Body of a Python function whose `def` starts at defIndex: the lines indented deeper than the def. */
+export function pyFunctionBody(text, defIndex) {
+  const lineStart = text.lastIndexOf('\n', defIndex) + 1;
+  const indent = (text.slice(lineStart, defIndex).match(/^[ \t]*/) || [''])[0].length;
+  const colon = text.indexOf(':\n', defIndex);
+  if (colon === -1) return '';
+  let end = colon + 2;
+  for (;;) {
+    const next = text.indexOf('\n', end);
+    const line = text.slice(end, next === -1 ? text.length : next);
+    if (line.trim() && (line.match(/^[ \t]*/) || [''])[0].length <= indent) break;
+    if (next === -1) { end = text.length; break; }
+    end = next + 1;
+  }
+  return text.slice(colon, end);
+}
+
+// Who is calling, in a Flask before_request hook (code view: session keys are strings)
+const PY_HOOK_SUBJECT = /\bcurrent_user\b|\bg\.user\b|\bget_jwt_identity\s*\(|\bsession\.get\s*\(\s*['"](?:user|user_id|uid|account_id|username)['"]|\bsession\s*\[\s*['"](?:user|user_id|uid|account_id|username)['"]\s*\]|['"](?:user|user_id|uid|account_id)['"]\s+not\s+in\s+session/;
+// Turning the request away: 401/403, a redirect (to a login page), or an auth exception
+const PY_HOOK_REJECTS = /\babort\s*\(\s*40[13]\b|\bredirect\s*\(|\braise\s+\w*(?:Unauthorized|Forbidden|NotAuthenticated|PermissionDenied)\w*|\breturn\b[^\n]*\b40[13]\b|\blogin_manager\.unauthorized\s*\(/;
+
+/**
+ * A Flask @bp.before_request hook that rejects anonymous callers:
+ *   { guarded: true, exempts: ['/api/'] } or null.
+ * The hook must test the caller negatively (not current_user.is_authenticated, g.user is None)
+ * and reject with 401/403 or a redirect, or call verify_jwt_in_request(). A CSRF check or a
+ * 429 rate limit is not authentication. Paths it lets through first (request.path.startswith(...)
+ * followed by a bare return) are exemptions.
+ */
+export function pyHookGuard(body, extraAuth = null) {
+  if (!body) return null;
+  const lines = body.split('\n');
+  let guarded = /\bverify_jwt_in_request\s*\(\s*\)/.test(body) || Boolean(extraAuth && extraAuth.test(body));
+  const exempts = [];
+  for (let i = 0; i < lines.length; i++) {
+    const cond = lines[i].match(/^\s*if\s+(.*):\s*(.*)$/);
+    if (!cond) continue;
+    const indent = lines[i].match(/^\s*/)[0].length;
+    let branch = cond[2];
+    for (let j = i + 1; j < lines.length && (!lines[j].trim() || lines[j].match(/^\s*/)[0].length > indent); j++) branch += '\n' + lines[j];
+    const negative = /\bnot\b|\bis\s+None\b|==\s*None\b/.test(cond[1]);
+    if (PY_HOOK_SUBJECT.test(cond[1]) && negative && PY_HOOK_REJECTS.test(branch)) guarded = true;
+    if (/request\.(?:path|full_path|url_rule)/.test(cond[1]) && /^\s*return\s*(?:None)?\s*$/m.test(branch.trim() || 'x')) {
+      for (const p of cond[1].matchAll(/startswith\s*\(\s*\(?([^)]*)\)?\s*\)/g)) {
+        for (const v of p[1].matchAll(/['"]([^'"]+)['"]/g)) exempts.push(v[1]);
+      }
+    }
+  }
+  return guarded ? { guarded: true, exempts } : null;
+}
+
+/** Hooks declared with @name.before_request / before_app_request in a file: name -> guard. */
+export function pyHookGuards(code, extraAuth = null) {
+  const out = new Map();
+  for (const h of code.matchAll(/@(\w+)\.before_(?:app_)?request\b[^\n]*\n(?:\s*@[^\n]*\n)*\s*def\s+\w+\s*\(/g)) {
+    const decorators = h[0];
+    const body = pyFunctionBody(code, h.index + h[0].search(/def\s/));
+    const g = /@[\w.]*(?:login_required|jwt_required\(\s*\)|auth_required)/.test(decorators) ? { guarded: true, exempts: [] } : pyHookGuard(body, extraAuth);
+    if (g && !out.has(h[1])) out.set(h[1], { ...g, index: h.index });
+  }
+  return out;
+}
+
 /** Routers / blueprints declared per Python file: rel -> Map(name -> { prefix, flask }). */
 function collectPyRouterDecls(files) {
   const decls = new Map();
@@ -644,6 +814,8 @@ function collectPyRouterDecls(files) {
       const prefix = (code.slice(o, c).match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] || '';
       map.set(m[1], { prefix: prefix.replace(/\/$/, ''), flask: m[2] === 'Blueprint' });
     }
+    // A guarding before_request hook declared next to the blueprint travels with it
+    for (const [name, g] of pyHookGuards(code)) if (map.has(name)) Object.assign(map.get(name), { guarded: true, exempts: g.exempts, hookFile: rel(file) });
     if (map.size) decls.set(rel(file), map);
   }
   return decls;
@@ -653,14 +825,25 @@ function collectPyRouterDecls(files) {
  * A router / blueprint that a Python file imports by name (`from app.main import bp`):
  * { prefix, flask, module } or null.
  */
-export function importedPyRouter(project, code, name) {
+export function importedPyRouter(project, code, name, relPath = '') {
   if (!project?.pyRouterDecls?.size) return null;
   const esc = name.replace(/[^\w]/g, '');
   for (const m of code.matchAll(/^\s*from\s+([\w.]+)\s+import\s+\(?([^)\n]+)\)?/gm)) {
     const names = m[2].split(',').map(x => x.trim().split(/\s+as\s+/));
     const hit = names.find(([orig, alias]) => (alias || orig) === esc);
     if (!hit) continue;
-    const module = findPyModule(project.pyRels, m[1]);
+    let module;
+    const dots = m[1].match(/^\.*/)[0].length;
+    if (dots > 0) {
+      // from . import bp  /  from .admin import bp  — relative to this file's package
+      let dir = path.posix.dirname(relPath);
+      for (let i = 1; i < dots; i++) dir = path.posix.dirname(dir);
+      const restPath = m[1].slice(dots).replace(/\./g, '/');
+      const base = (dir === '.' ? '' : dir + '/') + restPath;
+      module = [base + '.py', (base ? base + '/' : '') + '__init__.py', base.replace(/\/$/, '') + '/__init__.py'].find(c => project.pyRels.includes(c)) || null;
+    } else {
+      module = findPyModule(project.pyRels, m[1]);
+    }
     const decl = module ? project.pyRouterDecls.get(module)?.get(hit[0]) : null;
     if (decl) return { ...decl, module };
   }
@@ -746,6 +929,31 @@ function collectJavaConstants(files) {
   return out;
 }
 
+/**
+ * Spring enforces @PreAuthorize / @Secured / @RolesAllowed only when method security is
+ * switched on, and each family separately:
+ *   @EnableMethodSecurity                      -> @PreAuthorize (securedEnabled / jsr250Enabled add the others)
+ *   @EnableGlobalMethodSecurity(prePostEnabled = true, securedEnabled = true, jsr250Enabled = true)
+ */
+function collectMethodSecurity(files) {
+  const out = { prePost: false, secured: false, jsr250: false, declared: false };
+  for (const file of files) {
+    if ((file.ext !== '.java' && file.ext !== '.kt') || isTestPath(rel(file))) continue;
+    const code = getCode(file);
+    if (!code || !/@Enable(?:Global)?MethodSecurity\b/.test(code)) continue;
+    for (const m of code.matchAll(/@Enable(Global)?MethodSecurity\b(\s*\(([^)]*)\))?/g)) {
+      const args = m[3] || '';
+      out.declared = true;
+      if (m[1]) {
+        if (/prePostEnabled\s*=\s*true/.test(args)) out.prePost = true;
+      } else if (!/prePostEnabled\s*=\s*false/.test(args)) out.prePost = true;
+      if (/securedEnabled\s*=\s*true/.test(args)) out.secured = true;
+      if (/jsr250Enabled\s*=\s*true/.test(args)) out.jsr250 = true;
+    }
+  }
+  return out;
+}
+
 /* ───────────────────────────── build ───────────────────────────── */
 
 function compileExtraAuth(names) {
@@ -771,6 +979,7 @@ export function buildProjectAuthContext(files = [], options = {}) {
     springChains: new Map(), // module dir -> [{ file, scope, scopeUnknown, permitAll, permitUnknown }]
     springIgnoring: new Map(), // module dir -> { patterns, unknown }
     javaConstants: collectJavaConstants(files), // NAME and Class.NAME -> string value
+    methodSecurity: collectMethodSecurity(files), // which method-security annotations Spring will enforce
     spring: null, // first chain found, kept for callers written against earlier versions
     expressMountGuards: express.guards,
     expressMountPrefixes: express.prefixes,
@@ -821,8 +1030,11 @@ export function buildProjectAuthContext(files = [], options = {}) {
         info.extensionSites.get(m[1]).push(/\.\s*RequireAuthorization\s*\(/.test(chain));
       }
       const dir = projectDirOf(relPath, ctx.aspnetProjectDirs);
-      for (const m of skeleton.matchAll(/\bclass\s+(\w+)(?:\s*<[^>{]*>)?(?:\s*:\s*([\w.]+))?/g)) {
-        const boundary = Math.max(skeleton.lastIndexOf('}', m.index), skeleton.lastIndexOf(';', m.index), skeleton.lastIndexOf('{', m.index));
+      for (const m of skeleton.matchAll(/\bclass\s+(\w+)(?:\s*<[^>{;\n]{0,200}>)?(?:\s*:\s*([\w.]+))?/g)) {
+        // Attribute header: back to the previous ; { or }, within a bounded window
+        const from = Math.max(0, m.index - 2000);
+        const win = skeleton.slice(from, m.index);
+        const boundary = from + Math.max(win.lastIndexOf('}'), win.lastIndexOf(';'), win.lastIndexOf('{'));
         const header = skeleton.slice(boundary + 1, m.index);
         if (!ctx.csClasses.has(m[1])) ctx.csClasses.set(m[1], []);
         ctx.csClasses.get(m[1]).push({
@@ -924,7 +1136,7 @@ export function csInheritedAuth(project, baseName, relPath = '') {
  * inside it the first matching rule (requestMatchers ... / anyRequest()) wins.
  * Accepts (project, route) for callers written against earlier versions.
  */
-export function springGuardFor(project, route, relPath = '') {
+export function springGuardFor(project, route, relPath = '', method = null) {
   if (!project) return null;
   const modules = project.springModuleDirs?.length ? project.springModuleDirs : null;
   const module = modules ? projectDirOf(relPath, modules) : (relPath.includes('/src/') ? relPath.slice(0, relPath.indexOf('/src/')) : '');
@@ -942,6 +1154,10 @@ export function springGuardFor(project, route, relPath = '') {
     }
     if (ignoring?.unknown) return unknown(chain, 'ignoring() uses values that could not be resolved');
     for (const rule of chain.rules) {
+      if (rule.methods && method !== null) {
+        if (method === 'ANY') return unknown(chain, 'has rules for specific HTTP methods and this mapping accepts any method');
+        if (!rule.methods.includes(method)) continue;
+      }
       if (rule.patterns.some(p => antMatches(p, route))) {
         return rule.action === 'auth' ? { state: 'protected', evidence: `SecurityFilterChain requires auth for this path (${chain.file})` } : null;
       }

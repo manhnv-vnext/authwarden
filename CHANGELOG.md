@@ -1,5 +1,63 @@
 # Changelog
 
+## 1.12.0
+
+This release follows a fourth adversarial review of the route labelling. The review reproduced 42 problems, written mostly from idioms in library documentation:
+- 29 routes reported as `protected` without real auth;
+- 5 routes missing from the inventory;
+- 2 routes wrongly reported as `unprotected`;
+- 6 inputs with super-linear scan time.
+
+Every case is a regression test (`test/labelReview4.test.js`). The rate of new false-`protected` cases has not dropped across rounds (35, 37, 29), so this release changes the rules instead of adding exceptions. The README now says so.
+
+### Changed: how a handler check is judged
+- **Polarity.** A check counts only when an `if` tests that the caller is *not* allowed and the branch rejects. That means `!session`, `user == null`, `role !== 'admin'`, or a credential compared with a secret. `if (session?.user) { personalise }` and `if (session && session.user.banned) return 403` let anonymous callers through and no longer count.
+- **Rejection.** `return next()` passes the request on and is not a rejection.
+- **Credentials.** Checking only that a token or header is present (`if (!token)` followed by `jwt.decode`) is not authentication.
+- **Swallowed errors.** `jwt.verify`, `verifyToken()` and similar count only when their error is not swallowed by a `try/catch`. The common "attach the user if the token is valid" middleware is not a guard.
+- **Lookups.** Lookups such as `getUser(email)` and `ensureUser(email)` are not the caller.
+- **Identity readers.** `validateSession()` (Lucia) reads the caller; it does not reject.
+- **Per branch.** A check inside one branch of a Pages Router handler (`if (req.method === 'POST')`, `case 'POST':`) protects that method only.
+
+### Fixed: routes wrongly reported as protected
+- **Express**
+  - These are not guards: `currentUser` (it decodes and never rejects), `clerkMiddleware()` from `@clerk/express`, `passport.authenticate([..., 'anonymous'])`, and anything with "optional" in its name, such as `withOptionalAuth`.
+  - `.unless({ custom })` makes the guard's coverage unknown.
+  - A guard inside one function no longer covers mounts elsewhere in the file.
+  - Inline `app.use('/v1', require('./routes/admin'))` mounts are counted, so an unguarded second mount is seen.
+- **Next.js middleware**
+  - Conditions built from arrays (`PUBLIC.some(p => pathname.startsWith(p))`, `list.includes(pathname)`) and from variables (`const isProtected = ...`) are read.
+  - A condition on the path that cannot be read, such as a regex `.test(pathname)`, makes the route `unknown`.
+- **Flask**
+  - A `before_request` hook counts only when it tests the caller negatively (`not current_user.is_authenticated`, `g.user is None`) and rejects with 401/403 or a redirect. CSRF checks and 429 rate limits do not count.
+  - Paths the hook lets through first are exempt.
+  - `@jwt_required(optional=True)` written across several lines is recognised as optional.
+- **Spring**
+  - `requestMatchers(HttpMethod.POST, ...)` rules apply to that method only.
+  - `securityMatchers(m -> m.requestMatchers(...))` scopes are read.
+  - `@PreAuthorize` / `@Secured` / `@RolesAllowed` count only when the matching method security is enabled (`@EnableMethodSecurity`, `securedEnabled`, `jsr250Enabled`). Otherwise the route is `unknown`.
+- **ASP.NET Core**
+  - `.RequireAuthorization()` on an extension method no longer covers endpoints mapped on the outer builder rather than on the group the method returns.
+
+### Fixed: routes missing from the inventory
+- App Router `route.ts` files anywhere under `app/`, not only `app/api/`.
+- `export { handler as POST }`.
+- Server actions declared as `export const x = async () => {}`.
+- Flask blueprints imported with a relative import (`from . import bp`), including their `before_request` hooks.
+- ASP.NET actions with extra attribute arguments, such as `[HttpDelete("{id}", Name = "DeleteUser")]`.
+
+### Fixed: noise
+- Spring `requestMatchers(HttpMethod.GET, ...).permitAll()` no longer makes `POST` on the same path public.
+- An imported Flask blueprint keeps the guard of its `before_request` hook.
+
+### Fixed: hangs
+- Next.js matchers with more than three unbounded wildcards are not compiled; the route becomes `unknown`.
+- Several quadratic scans now use bounded windows or memoisation:
+  - C# class headers;
+  - extension-method discovery;
+  - Python imported routers;
+  - identical Express guards.
+
 ## 1.11.1
 
 ### Fixed

@@ -550,9 +550,13 @@ export const CASES = [
     name: 'java-secured-array-before-mapping',
     why: 'NOISE: @Secured({"ROLE_ADMIN"}) placed before @DeleteMapping is ignored: prevBoundary stops at the "}" of the array argument',
     route: 'DELETE /api/admin/users/{id}', want: 'protected',
-    files: { 'src/main/java/AdminController.java': L(
+    files: {
+      // @Secured is enforced only with securedEnabled = true (see review 4: java-secured-without-securedEnabled)
+      'src/main/java/MethodSecurityConfig.java': L('@Configuration @EnableMethodSecurity(securedEnabled = true) public class MethodSecurityConfig {}'),
+      'src/main/java/AdminController.java': L(
       '@RestController', '@RequestMapping("/api/admin")', 'public class AdminController {',
-      '  @Secured({"ROLE_ADMIN"})', '  @DeleteMapping("/users/{id}")', '  public void delete(@PathVariable Long id) { repo.deleteById(id); }', '}') }
+      '  @Secured({"ROLE_ADMIN"})', '  @DeleteMapping("/users/{id}")', '  public void delete(@PathVariable Long id) { repo.deleteById(id); }', '}')
+    }
   },
   {
     name: 'cs-nested-class-drops-controller-authorize',
