@@ -201,18 +201,18 @@ Use `--format json` to feed the inventory into a review checklist. Each route ha
 | Capability | SonarQube | Semgrep CE | TruffleHog | **AuthWarden** |
 |:---|:---:|:---:|:---:|:---:|
 | **Zero Dependencies / No Setup** | ❌ (JVM required) | ⚠️ (Python/Docker) | ✅ (Go binary) | **✅ Node.js only** |
-| **BOLA / IDOR Heuristic** | ❌ | ⚠️ (Complex rules) | ❌ | **✅ Built-in** |
-| **Next.js Server Actions Check** | ❌ | ❌ | ❌ | **✅ Built-in** |
-| **Business Logic State Guard** | ❌ | ❌ | ❌ | **✅ Built-in** |
-| **OpenAPI Spec Audit** | ❌ | ❌ | ❌ | **✅ Built-in** |
-| **Route Inventory with Auth Status** | ❌ | ❌ | ❌ | **✅ Built-in** |
-| **SCA with Import-Level Reachability** | ❌ | ⚠️ (Enterprise only) | ❌ | **⚠️ Import check only** |
-| **Syntax-Aware Matching / Cross-Function Taint** | ✅ | ✅ | ❌ | **❌ Pattern-based** |
-| **Live Secret Active Verification**| ❌ | ❌ | ✅ | **✅ Built-in (Read-only)** |
-| **AI Agent / MCP Tool Audit** | ❌ | ❌ | ❌ | **✅ Built-in** |
+| **BOLA / IDOR Heuristic** | — | ⚠️ (custom rules) | — | **✅ Built-in** |
+| **Next.js Server Actions Check** | — | ⚠️ (custom rules) | — | **✅ Built-in** |
+| **Business Logic State Guard** | — | ⚠️ (custom rules) | — | **✅ Built-in** |
+| **OpenAPI Spec Audit** | — | ⚠️ (custom rules) | — | **✅ Built-in** |
+| **Route Inventory with Auth Status** | — | — | — | **✅ Built-in** |
+| **SCA with Import-Level Reachability** | ⚠️ (paid SCA add-on) | ⚠️ (Semgrep Supply Chain, paid) | — | **⚠️ Import check only** |
+| **Syntax-Aware Matching / Cross-Function Taint** | ✅ | ✅ syntax-aware; cross-file taint in Pro | — | **❌ Pattern-based** |
+| **Live Secret Active Verification**| — | ⚠️ (Semgrep Secrets, paid) | ✅ | **✅ Built-in (Read-only)** |
+| **AI Agent / MCP Tool Audit** | — | — | — | **✅ Built-in** |
 | **Output Formats** | Proprietary | SARIF/JSON | JSON | **TUI / HTML / SARIF / PR Markdown / JSON** |
 
-The other tools' columns reflect our reading of their public documentation and may be out of date; corrections are welcome.
+`—` means we found no documented built-in feature for it, not that the tool cannot be extended to do it; Semgrep in particular can express many of these checks as custom rules. The other tools' columns reflect our reading of their public documentation and may be out of date; corrections are welcome.
 
 AuthWarden is narrow on purpose. For deep SAST use Semgrep or Opengrep, for broad secret coverage use Gitleaks or TruffleHog, and for IaC use Trivy or Checkov; AuthWarden is meant to sit next to them and cover authorization.
 
@@ -351,9 +351,22 @@ The current result is 45 of 45 vulnerable cases detected and 1 false positive in
 
 - Route inventory: on NodeGoat (20 routes) and the FastAPI template (23 routes) every route's protected / public status matched a manual read of the source. On Juice Shop 42 of 253 routes come out as `unknown`, because its own middleware names (`security.appendUserId()`) are not recognisable without `authIdentifiers`.
 - Findings: in our own triage of these projects, roughly half of the non-dependency findings needed no action. Typical noise is server actions that are public by design (a shopping cart) and object lookups on public data.
-- Not covered at all: Django, Flask, Go, Ruby and PHP routing. Those projects get secret, dependency, IaC and line-pattern checks only.
+- Flask is covered only for `@app.get` / `@app.post`-style decorators (with `@login_required`, `@jwt_required` and similar); `@app.route(..., methods=[...])` and blueprints are not. Next.js Pages Router (`pages/api/**`) routes are not inventoried.
+- Not covered at all: Django, Go, Ruby and PHP routing. Those projects get secret, dependency, IaC and line-pattern checks only.
 
-**How a route is judged.** A route is `protected` only when an auth identifier is found in real code: comments and the contents of strings are removed first, so a word in a path, a string or a comment never counts. Middleware that is present but not recognised yields `unknown`, and findings on such routes carry `confidence: LOW`.
+**How a route is judged.** A route is `protected` only when all of these hold:
+
+- An auth identifier is found in real code. Comments and the contents of strings are removed first, so a word in a path, a string or a comment never counts.
+- The check enforces something. Code that only reads the caller does not count: logging `req.user`, calling `getSession()` without checking the result, or calling an auth SDK's admin API. Neither does optional auth: `auth.optional`, `{ auth: false }`, `Depends(get_current_user_optional)`, `@PreAuthorize("permitAll()")`.
+- The guard is shown to apply to this route:
+  - Next.js middleware: its `matcher`, the path conditions inside it, and where the file sits.
+  - Express and Fastify: the `app.use` prefix and the block the guard is declared in.
+  - Spring: the `SecurityFilterChain`'s `securityMatcher`, `permitAll()` and `ignoring()` patterns, per module.
+  - ASP.NET: `[AllowAnonymous]` at any level, base classes, and the minimal-API group chain.
+
+When a guard exists but whether it applies cannot be decided, the route is `unknown`, never `protected`. Findings on `unknown` routes carry `confidence: LOW`.
+
+An independent review of this labelling (v1.10.0) reproduced 42 wrongly labelled routes. In 35 of them a route was called `protected` when it was not. Each case is now a regression test in `test/labelReview.test.js`.
 
 ---
 

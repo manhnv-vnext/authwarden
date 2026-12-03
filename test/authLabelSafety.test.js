@@ -203,7 +203,7 @@ test('ASP.NET: endpoints mapped by an extension method that is chained with Requ
     'Ordering/Apis/OrdersApi.cs': L('public static class OrdersApi', '{', '    public static RouteGroupBuilder MapOrdersApiV1(this IEndpointRouteBuilder app)', '    {', '        var api = app.MapGroup("api/orders");', '        api.MapPost("/draft", CreateOrderDraftAsync);', '        return api;', '    }', '}'),
     'Ordering/Apis/CatalogApi.cs': L('public static class CatalogApi', '{', '    public static IEndpointRouteBuilder MapCatalogApi(this IEndpointRouteBuilder app)', '    {', '        app.MapPost("/items", CreateItem);', '        return app;', '    }', '}')
   });
-  assert.equal(auth(r, '/draft'), 'protected');
+  assert.equal(auth(r, '/api/orders/draft'), 'protected', 'group prefix is part of the route path');
   assert.equal(auth(r, '/items'), 'unprotected');
   assert.equal(count(r, 'AUTH-002'), 1);
 });

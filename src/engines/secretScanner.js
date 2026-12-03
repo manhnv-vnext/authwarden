@@ -1,4 +1,4 @@
-import { readText, getLines, isTestPath } from '../utils/fileContext.js';
+import { readText, getLines, isTestPath, lineAt } from '../utils/fileContext.js';
 
 /**
  * Secret Scanner with Precision Regexes and Automatic Redaction.
@@ -180,7 +180,7 @@ export function scanSecrets(file, options = {}) {
       }
 
       const matchIndex = match.index;
-      const lineNo = content.slice(0, matchIndex).split('\n').length;
+      const lineNo = lineAt(content, matchIndex);
       const lineText = lines[lineNo - 1] || '';
 
       if (allowlist.some(rx => rx.test(secretValue) || rx.test(lineText))) {

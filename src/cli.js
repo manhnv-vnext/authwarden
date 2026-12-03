@@ -8,6 +8,7 @@ import { generateSarif, generateMarkdown, generateJson } from './reporters/sarif
 import { generateHtml } from './reporters/htmlReporter.js';
 import { colors } from './utils/colors.js';
 import { createStagedSnapshot } from './utils/git.js';
+import { watchTree, isRelevantChange } from './utils/watcher.js';
 import { loadConfig } from './utils/config.js';
 import { saveBaseline, applyBaseline } from './utils/baseline.js';
 import { VERSION } from './utils/version.js';
@@ -258,11 +259,8 @@ async function startWatchMode(targetDir, options) {
   await triggerScan();
 
   try {
-    const watcher = fs.watch(path.resolve(targetDir), { recursive: true }, (eventType, filename) => {
-      if (!filename) return;
-      if (filename.includes('node_modules') || filename.includes('.git') || filename.endsWith('.sarif') || filename.endsWith('.json') || filename.endsWith('.html')) {
-        return;
-      }
+    const watcher = watchTree(targetDir, (rel) => {
+      if (!isRelevantChange(rel, { outputFile: options.output })) return;
       clearTimeout(debounceTimer);
       debounceTimer = setTimeout(triggerScan, 150);
     });

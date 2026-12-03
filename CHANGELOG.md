@@ -1,5 +1,56 @@
 # Changelog
 
+## 1.10.0
+
+This release follows a second independent review, aimed only at how routes are labelled `protected`, `unprotected` or `unknown`. The reviewer reproduced 42 wrongly labelled routes. In 35 of them a route without real auth was reported as `protected`, a silent miss. Every case is now a regression test (`test/labelReview.test.js`). Results on the eight public validation projects were compared before and after.
+
+### Fixed: routes wrongly reported as protected
+- **Next.js middleware**
+  - Middleware counts only when it rejects requests (redirect, 401/403, `auth.protect()`). A default `clerkMiddleware()` protects nothing.
+  - Path checks inside the middleware (`pathname.startsWith`, `createRouteMatcher`) limit which routes it covers.
+  - `matcher` entries are evaluated as Next.js path patterns. Exact paths, groups such as `/(a|b)/:path*`, and negative lookaheads containing character classes are now read correctly.
+  - A `middleware.ts` that Next.js would not load, such as `app/middleware.ts`, is ignored.
+- **Express and Fastify**
+  - A guard covers only routes in the same block, so it does not reach another function's router or leak out of a Fastify plugin.
+  - Array, regex and wildcard `app.use` prefixes are respected.
+  - These are no longer counted as guards: `auth.optional`, `{ config: { auth: false } }`, `body('x').isJWT()`, `passport.authenticate('session')` and express-session's `sessionMiddleware`.
+  - An imported login router named `auth` is no longer taken for a guard.
+- **Handler bodies**
+  - Reading the caller is no longer enough. A handler counts as protected when it calls something that rejects by itself, or when it reads the caller's identity and then rejects the request.
+  - These no longer count: logging `req.user`, an unchecked `getSession()`, `supabase.auth.admin.*` and `admin.auth().createUser()`.
+  - `export const GET = listUsers` no longer borrows a neighbouring export's wrapper or body. The named function is analysed instead.
+- **FastAPI**
+  - Dependency names are matched by word, so `get_author_service` and `get_admin_settings` are not auth.
+  - `get_current_user_optional` and other `optional` dependencies do not count.
+- **ASP.NET Core**
+  - `[AllowAnonymous]` on the controller overrides `[Authorize]` on an action.
+  - Minimal-API groups resolve to their nearest declaration, so two methods that both name a variable `group` no longer share auth.
+  - `FallbackPolicy = null` followed by a `DefaultPolicy` no longer counts as a fallback policy.
+  - C# 11 raw strings (`"""`) are masked, so text inside them is no longer read as code.
+- **Spring**
+  - Each `SecurityFilterChain` is read separately, per module.
+  - `securityMatcher` scopes, `web.ignoring()`, `permitAll()` through constants, and Ant patterns with mid-path wildcards are all respected.
+  - `@PreAuthorize("permitAll()")` does not count as a restriction.
+  - A route is `unknown` when a pattern cannot be resolved.
+
+### Fixed: routes wrongly reported as unprotected
+- `export { default } from 'next-auth/middleware'` is recognised.
+- Express: `const requireAuth = require('./requireAuth'); app.use(requireAuth)` guards routers mounted after it, and `router.use('/admin/*', auth)` covers `/admin/...`.
+- FastAPI: `include_router(..., dependencies=[Depends(...)])` in another file protects the router's routes.
+- ASP.NET: `[Authorize]` inherited from a base controller, and nested minimal-API groups, are recognised.
+- Flask `@app.get` / `@app.post` routes with `@login_required` or `@jwt_required` are recognised.
+
+### Improved
+- Route paths now include the Express mount prefix, the FastAPI `include_router` prefix and the minimal-API group prefix. For example, eShop's `/items` is now `/api/catalog/items`.
+- Next.js routes and Spring routes can be `unknown`. Their findings then carry `confidence: LOW`.
+- Large files no longer hit a quadratic line lookup: 20,000 routes in one file took 13 s and now take 0.3 s.
+- Watch mode works where recursive `fs.watch` is unavailable (Linux on Node 18) by watching each directory. It now also re-scans when manifests and lockfiles change.
+- README comparison table: claims about other tools that could not be verified were replaced by "—" or a qualified ⚠️.
+
+### Behaviour changes for existing users
+- More routes become `unprotected` or `unknown`, so expect more AUTH-001, AUTH-002 and AUTH-004 findings where earlier versions were too generous.
+- Route paths in the inventory and in finding titles change where a prefix is now applied. Baselines are not affected, because fingerprints use the rule, file and snippet.
+
 ## 1.9.0
 
 This release follows an independent review of 1.8.0 and a run against eight public projects. Most of it makes the tool safer to rely on rather than adding features.

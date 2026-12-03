@@ -100,6 +100,7 @@ export function maskSource(content, ext = '.js') {
   const jsLike = JS_EXTS.has(e);
   const python = e === '.py';
   const csharp = e === '.cs';
+  const rawTriple = csharp || e === '.java' || e === '.kt';
 
   const n = content.length;
   const code = content.split('');
@@ -165,6 +166,18 @@ export function maskSource(content, ext = '.js') {
       blank(skel, i + 3, end);
       i = close === -1 ? n : close + 3;
       lastSig = ch;
+      continue;
+    }
+    // C# 11 raw strings and Java / Kotlin text blocks: """ ... """ (C# allows longer quote runs)
+    if (rawTriple && ch === '"' && next === '"' && content[i + 2] === '"') {
+      let q = 3;
+      while (csharp && content[i + q] === '"') q++;
+      const fence = '"'.repeat(q);
+      const close = content.indexOf(fence, i + q);
+      const end = close === -1 ? n : close;
+      blank(skel, i + q, end);
+      i = close === -1 ? n : close + q;
+      lastSig = '"';
       continue;
     }
     if (csharp && ch === '"' && content[i - 1] === '@') {
@@ -245,6 +258,42 @@ export function maskSource(content, ext = '.js') {
   }
 
   return { code: code.join(''), skeleton: skel.join('') };
+}
+
+/** [start, end] of the bracket pair opening at openIdx, on a skeleton string. end is the closing bracket. */
+export function balancedRange(skeleton, openIdx, limit = 20000) {
+  const open = skeleton[openIdx];
+  const close = open === '(' ? ')' : open === '{' ? '}' : ']';
+  let depth = 0;
+  const max = Math.min(skeleton.length, openIdx + limit);
+  for (let i = openIdx; i < max; i++) {
+    if (skeleton[i] === open) depth++;
+    else if (skeleton[i] === close && --depth === 0) return [openIdx, i];
+  }
+  return [openIdx, max - 1];
+}
+
+let lineIndexText = null;
+let lineIndexStarts = null;
+
+/**
+ * 1-based line number of a character offset. Keeps the line-start index of the
+ * last text it was asked about, so many lookups in one file cost O(log n) each.
+ */
+export function lineAt(text, index) {
+  if (text !== lineIndexText) {
+    const starts = [0];
+    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
+    lineIndexText = text;
+    lineIndexStarts = starts;
+  }
+  let lo = 0;
+  let hi = lineIndexStarts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (lineIndexStarts[mid] <= index) lo = mid; else hi = mid - 1;
+  }
+  return lo + 1;
 }
 
 /**
