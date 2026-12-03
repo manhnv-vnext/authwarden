@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.13.1
+
+### Fixed
+- A login handler that calls `authenticate()` to check credentials (for example `passport.authenticate('local', ...)` on `/api/login`) is no longer labelled `protected`. Login, sign-in and token endpoints exchange credentials; they do not guard the route. ([#3](https://github.com/manhnv-vnext/authwarden/issues/3), [#8](https://github.com/manhnv-vnext/authwarden/pull/8). Thanks to @rishav-raj-genx for the first community contribution.)
+
 ## 1.13.0
 
 A fifth adversarial review measured the rule change in 1.12.0. It used the same method as the previous round: idioms from library documentation, written in one pass. This time it recorded every case, right or wrong:
