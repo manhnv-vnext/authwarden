@@ -1,5 +1,76 @@
 # Changelog
 
+## 1.11.0
+
+This release adds Next.js Pages Router and Flask route support. It also fixes everything a third independent review of the route labelling found. That review tested 1.10.0 with new fixtures and reproduced 43 problems:
+- 37 routes reported as `protected` without real auth;
+- 3 inputs that made a scan run for minutes;
+- 3 cases of noise.
+
+Every case is a regression test (`test/labelReview3.test.js`). The hang cases run in a child process with a time limit.
+
+### Added
+- **Next.js Pages Router** (`pages/api/**`, `src/pages/api/**`)
+  - The default-exported handler is analysed, as are auth wrappers such as `withApiAuthRequired`.
+  - `req.method` branches become separate routes.
+  - A branch that only hands off to an imported function (`case 'DELETE': return deleteComment(req, res)`) is judged by that function's body.
+- **Flask**
+  - `@app.route` / `@bp.route` with `methods=[...]`, and blueprints with `url_prefix`.
+  - Blueprints declared in another module (`from app.main import bp`).
+  - `@login_required` / `@jwt_required()` decorators.
+  - A rejecting `@bp.before_request` hook.
+- **Python routers imported from another module**: FastAPI and Flask routers are recognised, with their prefix.
+- **Express**: `restrictTo('admin')`-style middleware is recognised.
+
+### Fixed: routes wrongly reported as protected
+- **Handler bodies**
+  - A rejection counts only when it sits in an `if` whose condition tests the caller's identity.
+  - Reading `auth()` and later calling `redirect()` or throwing for another reason no longer counts. Neither does looking up another user (`getUser(params.id)`).
+  - Calls such as `validateUserInput()`, `authorizePayment()` and `checkUserExists()` are not treated as auth.
+- **Express and Fastify**
+  - Inline `app.use` middleware is judged by what it does. `res.locals.currentUser = req.user` and "decode the token if present" are not guards.
+  - These are honoured: `auth({ authRequired: false })`, `expressjwt(...).unless({ path })` and `credentialsRequired: false`.
+  - A guard on one router no longer covers mounts on another receiver.
+  - Fastify route schemas that mention an `authorization` header are not auth; only hook keys such as `onRequest` and `preHandler` count.
+  - `validateUser` (an express-validator chain) is not an auth name.
+  - `x:// requireAuth(req)` is now masked as a comment.
+- **Next.js**
+  - Path conditions in middleware are classified by what their branch does. `if (pathname.startsWith('/api/public')) return NextResponse.next()` and Clerk's `!isPublicRoute(req)` exempt those paths.
+  - An A/B-test cookie read followed by a rewrite is not auth.
+  - Matcher entries with `has`/`missing` give `unknown`.
+  - A root `middleware.ts` is not applied to `src/app` routes.
+  - Auth.js v5 `export const POST = auth(handler)` counts only if the handler checks `req.auth`.
+- **FastAPI and Flask**
+  - `get_current_settings`, `check_user_agent` and `get_current_user_or_none` are not auth.
+  - `HTTPBearer(auto_error=False)` and `@jwt_required(optional=True)` are optional.
+  - `include_router` dependencies apply to that router variable only, not to sibling routers in the same module.
+- **ASP.NET Core**
+  - `[AllowAnonymous]` inherited from a base class or written in an attribute list (`[ApiController, AllowAnonymous]`) wins.
+  - Base classes resolve within the same project first.
+  - An extension method's guard covers only endpoints inside that method, and only when every call site is chained with `.RequireAuthorization()`.
+- **Spring**
+  - Filter chains are evaluated in `@Order` with their rules in order, and a chain that permits everything counts.
+  - A method-level `@PreAuthorize("permitAll()")` overrides the class-level annotation.
+  - `@Secured("ROLE_ANONYMOUS")` permits anonymous callers.
+  - Mapping paths given as constants (`Paths.ADMIN`) are resolved project-wide.
+  - Security configuration under test directories is ignored.
+  - `{*path}` patterns are supported.
+
+### Fixed: noise and hangs
+- `@Secured({"ROLE_ADMIN"})` before a mapping is read, and multi-path mappings (`@GetMapping({"/a", "/b"})`) produce one route per path.
+- A nested class inside an `[Authorize]` controller no longer takes over the controller's actions.
+- Express prefixes match case-insensitively.
+- Routes in `.cjs` files are now scanned.
+- TypeScript-annotated identity variables (`const user: User = await getUser(token)`) are followed into their check.
+- Hangs:
+  - A repository-supplied matcher such as `(a+)+` is no longer compiled.
+  - Spring patterns are matched segment by segment instead of by regex.
+  - Minimal-API group resolution is memoised. 12,000 endpoints in one file previously took more than 30 s.
+
+### Behaviour changes for existing users
+- More routes become `unprotected` or `unknown` where earlier versions were too generous. Expect more AUTH-001, AUTH-002 and AUTH-004 findings.
+- Projects using the Pages Router or Flask now get route inventory and findings where they got none before.
+
 ## 1.10.0
 
 This release follows a second independent review, aimed only at how routes are labelled `protected`, `unprotected` or `unknown`. The reviewer reproduced 42 wrongly labelled routes. In 35 of them a route without real auth was reported as `protected`, a silent miss. Every case is now a regression test (`test/labelReview.test.js`). Results on the eight public validation projects were compared before and after.

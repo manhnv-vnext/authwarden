@@ -132,7 +132,8 @@ export function maskSource(content, ext = '.js') {
     // ---- comments ----
     if (slash && ch === '/' && next === '/') {
       const prev = content[i - 1];
-      const isUrl = prev === ':' && /[A-Za-z]/.test(content[i - 2] || '');
+      // In code (outside strings) "x://" is a comment, not a URL; only PHP mixes in raw HTML text
+      const isUrl = e === '.php' && prev === ':' && /[A-Za-z]/.test(content[i - 2] || '');
       if (!isUrl) {
         let end = content.indexOf('\n', i);
         if (end === -1) end = n;

@@ -296,7 +296,7 @@ function printRoutes(scanResult, options) {
   console.log(colors.bold(`Route inventory: ${summary.total} route(s), ${summary.protected} protected, ${summary.unprotected} without detected auth, ${summary.unknown || 0} unknown`));
   console.log(colors.gray('─'.repeat(72)));
   if (routes.length === 0) {
-    console.log(colors.gray('  No routes discovered (supported: Next.js, Express, Fastify, FastAPI, ASP.NET Core, Spring).'));
+    console.log(colors.gray('  No routes discovered (supported: Next.js, Express, Fastify, FastAPI, Flask, ASP.NET Core, Spring).'));
   }
   const rank = { unprotected: 0, unknown: 1, protected: 2 };
   const sorted = [...routes].sort((a, b) => (rank[a.auth] - rank[b.auth]) || a.path.localeCompare(b.path));

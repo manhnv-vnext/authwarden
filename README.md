@@ -83,7 +83,7 @@ Traditional SAST scanners (SonarQube, Fortify, Snyk) were built two decades ago 
 
 **AuthWarden** was purpose-built to solve this gap with these tenets:
 
-1. **Focus on Access Control & Logic:** Understands routing in Next.js App Router and Server Actions, Express, Fastify, FastAPI, Java Spring Boot, and C# / ASP.NET Core (controllers and Minimal APIs). Flags unauthenticated mutating endpoints and database queries lacking tenant ownership filters (`BOLA / IDOR`).
+1. **Focus on Access Control & Logic:** Understands routing in Next.js (App Router, Pages Router and Server Actions), Express, Fastify, FastAPI, Java Spring Boot, and C# / ASP.NET Core (controllers and Minimal APIs). Flags unauthenticated mutating endpoints and database queries lacking tenant ownership filters (`BOLA / IDOR`).
 2. **Secret Detection with Active Verification:** Provider-specific patterns plus Shannon entropy for generic tokens. Secrets are redacted in every output format (`sk_live_***`), and `--verify` performs read-only live checks against GitHub, Stripe, OpenAI, Anthropic and Slack.
 3. **Import-Aware Dependency Scanner:** Flags known-vulnerable dependencies and tells you whether the package is actually **imported** somewhere in your source (an import-level check, not call-graph analysis). Works offline from a snapshot of OSV.dev advisories for 31 widely used packages; add `--online` to query the full [OSV.dev](https://osv.dev) database.
 4. **AI Agent & Model Context Protocol (MCP) Guard:** Modern AI developer workflows rely on MCP servers (`mcp.json`) and LLM tools. AuthWarden audits tool declarations for unsandboxed shell execution and root filesystem mounts.
@@ -351,22 +351,39 @@ The current result is 45 of 45 vulnerable cases detected and 1 false positive in
 
 - Route inventory: on NodeGoat (20 routes) and the FastAPI template (23 routes) every route's protected / public status matched a manual read of the source. On Juice Shop 42 of 253 routes come out as `unknown`, because its own middleware names (`security.appendUserId()`) are not recognisable without `authIdentifiers`.
 - Findings: in our own triage of these projects, roughly half of the non-dependency findings needed no action. Typical noise is server actions that are public by design (a shopping cart) and object lookups on public data.
-- Flask is covered only for `@app.get` / `@app.post`-style decorators (with `@login_required`, `@jwt_required` and similar); `@app.route(..., methods=[...])` and blueprints are not. Next.js Pages Router (`pages/api/**`) routes are not inventoried.
+- Flask: `@app.route` / `@bp.route` with `methods=[...]`, `@app.get`-style decorators, blueprints declared in another module, `url_prefix` on the `Blueprint(...)` and a rejecting `before_request` hook are understood. A prefix given only at `register_blueprint(..., url_prefix=...)` is not applied. Checked against miguelgrinberg/microblog: all 35 routes and their labels match the source.
+- Next.js Pages Router (`pages/api/**`): the default-exported handler, auth wrappers such as `withApiAuthRequired`, `req.method` branches, and branches that hand off to a function imported from another file are understood. `next-connect` method chains are reported as a single `ANY` route. A login handler that calls `authenticate(...)` is labelled `protected`.
 - Not covered at all: Django, Go, Ruby and PHP routing. Those projects get secret, dependency, IaC and line-pattern checks only.
 
 **How a route is judged.** A route is `protected` only when all of these hold:
 
 - An auth identifier is found in real code. Comments and the contents of strings are removed first, so a word in a path, a string or a comment never counts.
-- The check enforces something. Code that only reads the caller does not count: logging `req.user`, calling `getSession()` without checking the result, or calling an auth SDK's admin API. Neither does optional auth: `auth.optional`, `{ auth: false }`, `Depends(get_current_user_optional)`, `@PreAuthorize("permitAll()")`.
+- The check enforces something:
+  - In a handler body, an `if` whose condition tests the caller's identity must turn the request away, or a call such as `requireUser()` must reject on its own. These do not count:
+    - reading `req.user` for a log line;
+    - an unchecked `getSession()`;
+    - a lookup of some other record (`getUser(params.id)`);
+    - an auth SDK's admin API;
+    - a rejection that has nothing to do with the caller.
+  - Middleware written inline is judged by what it does, not by the words it contains.
+  - Optional auth does not count: `auth.optional`, `{ auth: false }`, `auth({ authRequired: false })`, `.unless({ path })` for the listed paths, `Depends(get_current_user_optional)`, `HTTPBearer(auto_error=False)`, `@jwt_required(optional=True)`, `@PreAuthorize("permitAll()")`.
 - The guard is shown to apply to this route:
-  - Next.js middleware: its `matcher`, the path conditions inside it, and where the file sits.
-  - Express and Fastify: the `app.use` prefix and the block the guard is declared in.
-  - Spring: the `SecurityFilterChain`'s `securityMatcher`, `permitAll()` and `ignoring()` patterns, per module.
-  - ASP.NET: `[AllowAnonymous]` at any level, base classes, and the minimal-API group chain.
+  - Next.js middleware:
+    - its `matcher`; entries with `has`/`missing` make the result `unknown`;
+    - which paths its own conditions protect and which they let through, including Clerk's `isPublicRoute`;
+    - where the file sits.
+  - Express and Fastify: the receiver, the `app.use` prefix, and the block the guard is declared in.
+  - Spring: each `SecurityFilterChain` in `@Order`, with its `securityMatcher` and its rules in order, per module. Test configuration is ignored.
+  - ASP.NET: `[AllowAnonymous]` at any level, base classes in the same project, the minimal-API group chain, and extension methods that are guarded at every call site.
 
 When a guard exists but whether it applies cannot be decided, the route is `unknown`, never `protected`. Findings on `unknown` routes carry `confidence: LOW`.
 
-An independent review of this labelling (v1.10.0) reproduced 42 wrongly labelled routes. In 35 of them a route was called `protected` when it was not. Each case is now a regression test in `test/labelReview.test.js`.
+Two independent reviews of this labelling tested these rules with fixtures they wrote themselves:
+
+- v1.10.0: 42 wrongly labelled routes, 35 of them reported as `protected` when they were not.
+- v1.11.0: 40 more wrongly labelled routes, 37 of them reported as `protected` when they were not, plus 3 inputs that made a scan run for minutes.
+
+Every case is a regression test (`test/labelReview.test.js`, `test/labelReview3.test.js`). The numbers show how much these heuristics needed outside testing; expect more cases to exist.
 
 ---
 

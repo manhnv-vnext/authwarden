@@ -130,7 +130,7 @@ export async function runScan(targetPath = '.', options = {}) {
 
   for (const file of files) {
     // 1. API & Auth Scanner
-    if (['.js', '.ts', '.jsx', '.tsx', '.mjs', '.py', '.cs', '.java'].includes(file.ext)) {
+    if (['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.py', '.cs', '.java'].includes(file.ext)) {
       const apiFindings = scanApiAuth(file, authCtx);
       allFindings.push(...apiFindings);
     }
