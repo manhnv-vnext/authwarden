@@ -38,4 +38,4 @@ jobs:
       - name: Check the action produced a SARIF report
         run: |
           test -s authwarden.sarif
-          node -e "const s=require('./authwarden.sarif'); if (s.version !== '2.1.0' || !s.runs[0].tool.driver.name) process.exit(1); console.log('SARIF ok,', s.runs[0].results.length, 'results')"
+          node -e "const s=JSON.parse(require('fs').readFileSync('authwarden.sarif','utf8')); if (s.version !== '2.1.0' || !s.runs[0].tool.driver.name) process.exit(1); console.log('SARIF ok,', s.runs[0].results.length, 'results')"
