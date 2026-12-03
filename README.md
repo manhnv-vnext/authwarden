@@ -378,7 +378,7 @@ The current result is 45 of 45 vulnerable cases detected and 1 false positive in
 
 When a guard exists but whether it applies cannot be decided, the route is `unknown`, never `protected`. Findings on `unknown` routes carry `confidence: LOW`.
 
-Two independent reviews of this labelling tested these rules with fixtures they wrote themselves:
+This labelling went through two adversarial reviews. Each was done by a separate AI review agent that had not written the code, and that tested these rules with fixtures it wrote itself:
 
 - v1.10.0: 42 wrongly labelled routes, 35 of them reported as `protected` when they were not.
 - v1.11.0: 40 more wrongly labelled routes, 37 of them reported as `protected` when they were not, plus 3 inputs that made a scan run for minutes.
