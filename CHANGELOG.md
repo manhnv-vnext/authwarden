@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.11.1
+
+### Fixed
+- **GitHub Action**: `action.yml` declared `runs.using: node20`, which GitHub removed from Actions runners in September 2026. It now runs on `node24`. A CI job runs the Action from the repository and checks its SARIF output.
+- **LICENSE**: the file held a shortened Apache 2.0 text. Definitions were missing and the patent and warranty clauses were cut short, so GitHub could not detect the license. It is now the full, unmodified Apache 2.0 text.
+
+### Changed
+- README:
+  - The GitHub Actions example uses the Action directly (`uses: manhnv-vnext/authwarden@v1`), with `untrusted` set for pull requests from forks.
+  - Removed the star call-to-action and the star-history chart.
+  - Added a note that this project is not the `authwarden` package on npm.
+- A moving `v1` tag now points to the latest 1.x release.
+
 ## 1.11.0
 
 This release adds Next.js Pages Router and Flask route support. It also fixes everything a third independent review of the route labelling found. That review tested 1.10.0 with new fixtures and reproduced 43 problems:

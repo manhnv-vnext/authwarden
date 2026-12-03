@@ -18,11 +18,11 @@
   Runs anywhere Node.js 18+ is installed. Pattern-based, so it is fast and works offline; findings carry a confidence level and are meant to be triaged.
 </p>
 
-> ⭐ **Star AuthWarden on GitHub** — help modern authorization security become developer-friendly, dependency-free, and lightning fast!
+> Not related to the `authwarden` package on npm.
 
 <br/>
 
-[⚡ Quickstart](#-quickstart) • [🎯 Why AuthWarden?](#-why-authwarden) • [✨ Key Capabilities](#-key-capabilities) • [📊 Comparison](#-comparison-with-existing-tools) • [🛠️ CI/CD & Pre-commit](#cicd) • [📜 Rule Catalog](#-rule-catalog) • [📈 Star History](#-star-history)
+[⚡ Quickstart](#-quickstart) • [🎯 Why AuthWarden?](#-why-authwarden) • [✨ Key Capabilities](#-key-capabilities) • [📊 Comparison](#-comparison-with-existing-tools) • [🛠️ CI/CD & Pre-commit](#cicd) • [📜 Rule Catalog](#-rule-catalog)
 
 <br/>
 
@@ -233,36 +233,36 @@ Create `.github/workflows/security.yml`:
 name: AuthWarden Security Scan
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
-    branches: [main, master]
 
 jobs:
-  authwarden-audit:
-    name: Security & Authorization Audit
+  authwarden:
     runs-on: ubuntu-latest
     permissions:
       security-events: write
       contents: read
-
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - name: Run AuthWarden
+        uses: manhnv-vnext/authwarden@v1
         with:
-          node-version: 20
+          format: sarif
+          output: results.sarif
+          fail-on: high
+          # For pull requests from forks: ignore the repository's own config,
+          # custom rules, inline suppressions and .gitignore
+          untrusted: ${{ github.event.pull_request.head.repo.fork == true }}
 
-      - name: Run AuthWarden Scanner (SARIF Export)
-        run: npx github:manhnv-vnext/authwarden scan . --fail-on high --format sarif --output results.sarif
-
-      - name: Upload SARIF to GitHub Security Tab
-        uses: github/codeql-action/upload-sarif@v3
+      - name: Upload SARIF to the Security tab
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: results.sarif
 ```
+
+Action inputs: `path`, `format` (`terminal`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. A Markdown summary of the findings is always added to the job summary.
 
 ### 2. 🦊 GitLab CI/CD Pipeline
 
@@ -484,12 +484,6 @@ AuthWarden ships with 68 rules across 10 categories (run `authwarden rules` for 
 | **App Config** | `CONF-003` | CustomErrors Mode Set to Off in `Web.config` | `MEDIUM` |
 | **Mobile Security** | `MOBILE-001`| Insecure Cleartext HTTP Traffic Allowed (Android / iOS ATS) | `HIGH` |
 | **Mobile Security** | `MOBILE-002`| Broad External Storage Permission Requested in AndroidManifest | `MEDIUM` |
-
----
-
-## 📈 Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=manhnv-vnext/authwarden&type=Date)](https://star-history.com/#manhnv-vnext/authwarden&Date)
 
 ---
 
