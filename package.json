@@ -31,7 +31,8 @@
     "scan": "node bin/authwarden.js scan .",
     "test": "node --test test/*.test.js",
     "bench": "node scripts/benchmark.mjs",
-    "update-cve-db": "node scripts/update-cve-db.mjs"
+    "update-cve-db": "node scripts/update-cve-db.mjs",
+    "demo": "node scripts/render-demo.mjs"
   },
   "keywords": [
     "security",

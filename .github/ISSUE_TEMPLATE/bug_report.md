@@ -11,7 +11,7 @@ A clear and concise description of what the bug is.
 
 ### Reproduction Steps
 1. Target code or repository: `...`
-2. Run command: `npx authwarden scan . <options>`
+2. Run command: `npx authwarden-cli scan . <options>`
 3. Output observed:
 ```text
 (paste output here)

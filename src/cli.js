@@ -349,16 +349,16 @@ ${colors.bold('OPTIONS:')}
   -h, --help          Show this help message
 
 ${colors.bold('EXAMPLES:')}
-  $ npx authwarden scan .
-  $ npx authwarden scan . --watch
-  $ npx authwarden scan . --format html --output report.html
-  $ npx authwarden scan . --save-baseline .authwarden-baseline.json
-  $ npx authwarden scan . --baseline .authwarden-baseline.json
-  $ npx authwarden scan . --verify
-  $ npx authwarden scan . --online
-  $ npx authwarden scan --staged
-  $ npx authwarden routes . --format json --output routes.json
-  $ npx authwarden init-hook
+  $ npx authwarden-cli scan .
+  $ npx authwarden-cli scan . --watch
+  $ npx authwarden-cli scan . --format html --output report.html
+  $ npx authwarden-cli scan . --save-baseline .authwarden-baseline.json
+  $ npx authwarden-cli scan . --baseline .authwarden-baseline.json
+  $ npx authwarden-cli scan . --verify
+  $ npx authwarden-cli scan . --online
+  $ npx authwarden-cli scan --staged
+  $ npx authwarden-cli routes . --format json --output routes.json
+  $ npx authwarden-cli init-hook
 `);
 }
 
