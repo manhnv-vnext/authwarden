@@ -9,6 +9,7 @@
 [![Security Scan](https://github.com/manhnv-vnext/authwarden/actions/workflows/security-scan.yml/badge.svg)](https://github.com/manhnv-vnext/authwarden/actions/workflows/security-scan.yml)
 [![GitHub stars](https://img.shields.io/github/stars/manhnv-vnext/authwarden?style=social)](https://github.com/manhnv-vnext/authwarden/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/manhnv-vnext/authwarden?style=social)](https://github.com/manhnv-vnext/authwarden/network/members)
+[![npm](https://img.shields.io/npm/v/authwarden-cli.svg?style=flat-square)](https://www.npmjs.com/package/authwarden-cli)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg?style=flat-square)](LICENSE)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square)](package.json)
 [![Node](https://img.shields.io/badge/node-%3E%3D18.0.0-339933.svg?style=flat-square&logo=node.js)](https://nodejs.org)
@@ -18,7 +19,7 @@
   Runs anywhere Node.js 18+ is installed. Pattern-based, so it is fast and works offline; findings carry a confidence level and are meant to be triaged.
 </p>
 
-> Not related to the `authwarden` package on npm.
+> Published on npm as [`authwarden-cli`](https://www.npmjs.com/package/authwarden-cli). Not related to the `authwarden` package on npm.
 
 <br/>
 
@@ -37,39 +38,39 @@
 No installation, no configuration files, no runtime bloat. Run directly in any repository root using `npx`:
 
 ```bash
-# 🚀 Instant scan via GitHub (Zero local install required):
-npx github:manhnv-vnext/authwarden scan .
+# 🚀 Instant scan (zero local install required):
+npx authwarden-cli scan .
 
 # 👁️ Continuous Watch Mode (instant re-scan on file save):
-npx github:manhnv-vnext/authwarden scan . --watch
+npx authwarden-cli scan . --watch
 
 # 📈 Generate beautiful standalone interactive HTML dashboard:
-npx github:manhnv-vnext/authwarden scan . --format html --output report.html
+npx authwarden-cli scan . --format html --output report.html
 
 # 📌 Baseline snapshots (suppress legacy findings, only block newly introduced issues):
-npx github:manhnv-vnext/authwarden scan . --save-baseline .authwarden-baseline.json
-npx github:manhnv-vnext/authwarden scan . --baseline .authwarden-baseline.json
+npx authwarden-cli scan . --save-baseline .authwarden-baseline.json
+npx authwarden-cli scan . --baseline .authwarden-baseline.json
 
 # 🗺️ Route inventory: every endpoint found and how it is protected
-npx github:manhnv-vnext/authwarden routes .
+npx authwarden-cli routes .
 
 # 📦 Look up dependency versions on OSV.dev (opt-in; sends package names and versions only):
-npx github:manhnv-vnext/authwarden scan . --online
+npx authwarden-cli scan . --online
 
 # 🔍 Safe read-only active live validation for discovered secrets (Stripe, GitHub, OpenAI, Anthropic, Slack):
-npx github:manhnv-vnext/authwarden scan . --verify
+npx authwarden-cli scan . --verify
 
 # 📊 Export SARIF for GitHub Code Scanning / Security Tab:
-npx github:manhnv-vnext/authwarden scan . --format sarif --output results.sarif
+npx authwarden-cli scan . --format sarif --output results.sarif
 
 # 🛑 Fail CI builds only on High and Critical findings:
-npx github:manhnv-vnext/authwarden scan . --fail-on high
+npx authwarden-cli scan . --fail-on high
 ```
 
 ### Global Installation (Optional)
 
 ```bash
-npm install -g manhnv-vnext/authwarden
+npm install -g authwarden-cli
 
 # Then run anywhere:
 authwarden scan .
@@ -157,7 +158,7 @@ Detects credentials for AWS, GitHub, Stripe, OpenAI, Anthropic, Slack, GCP, data
 
 ```bash
 # Safe read-only active verification against live provider APIs:
-npx github:manhnv-vnext/authwarden scan . --verify
+npx authwarden-cli scan . --verify
 ```
 
 ### 5. 📋 OpenAPI & Swagger Security Auditor
@@ -277,7 +278,7 @@ authwarden_scan:
   stage: security
   image: node:20-alpine
   script:
-    - npx github:manhnv-vnext/authwarden scan . --fail-on high
+    - npx authwarden-cli scan . --fail-on high
   allow_failure: false
 ```
 
@@ -286,7 +287,7 @@ authwarden_scan:
 Block broken authorization routes and exposed secrets from ever reaching remote branches:
 
 ```bash
-npx github:manhnv-vnext/authwarden init-hook
+npx authwarden-cli init-hook
 ```
 
 This creates an executable `.git/hooks/pre-commit` hook that scans the staged content before each commit. An existing hook is never overwritten; the command prints the line to add instead.
@@ -411,7 +412,7 @@ The fifth round was run as a measurement. It used the same method (idioms from l
 By default AuthWarden behaves like most linters: the repository can tune it through `.authwardenrc.json`, `rules/*.json`, `.gitignore` and inline `authwarden-ignore` comments. That is right for your own code and wrong for a pull request from a fork, where the author controls all of those files.
 
 ```bash
-npx github:manhnv-vnext/authwarden scan . --untrusted
+npx authwarden-cli scan . --untrusted
 ```
 
 `--untrusted` (or `AUTHWARDEN_UNTRUSTED=true`) ignores the repository's config file, custom rules, inline suppressions and `.gitignore`. Pass your own settings with `--config /path/outside/the/repo.json`.
