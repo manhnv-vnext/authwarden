@@ -43,13 +43,14 @@ function gitRepo() {
   return dir;
 }
 
-test('init-hook installs a hook that runs this tool from its GitHub source', () => {
+test('init-hook installs a hook that runs this tool from its npm package', () => {
   const dir = gitRepo();
   const res = spawnSync(process.execPath, [BIN, 'init-hook'], { cwd: dir, encoding: 'utf8' });
   const hook = fs.readFileSync(path.join(dir, '.git/hooks/pre-commit'), 'utf8');
   fs.rmSync(dir, { recursive: true, force: true });
   assert.equal(res.status, 0);
-  assert.match(hook, /github:manhnv-vnext\/authwarden/);
+  assert.match(hook, /npx --yes authwarden-cli scan/);
+  assert.doesNotMatch(hook, /github:/);
   assert.match(hook, /--staged/);
 });
 

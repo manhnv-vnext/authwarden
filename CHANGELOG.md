@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- `init-hook` writes a pre-commit hook that runs the npm package (`npx --yes authwarden-cli`) instead of fetching the GitHub source on every commit. Existing hooks keep working.
+- The README installs from npm: `npx authwarden-cli`, `npm install -g authwarden-cli`.
+
 ## 1.13.1
 
 ### Fixed

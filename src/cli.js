@@ -373,12 +373,12 @@ function installPreCommitHook() {
   const hookScript = `#!/usr/bin/env sh
 # AuthWarden Pre-commit Security Gate
 echo "🛡️  Running AuthWarden pre-commit security check..."
-npx --yes github:manhnv-vnext/authwarden scan . --staged --fail-on high
+npx --yes authwarden-cli scan . --staged --fail-on high
 `;
 
   if (fs.existsSync(hookFile)) {
     console.error(colors.red('Error: .git/hooks/pre-commit already exists. Add this line to it instead:'));
-    console.error('  npx --yes github:manhnv-vnext/authwarden scan . --staged --fail-on high');
+    console.error('  npx --yes authwarden-cli scan . --staged --fail-on high');
     return 1;
   }
 
