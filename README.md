@@ -7,13 +7,13 @@
 
 [![CI](https://github.com/manhnv-vnext/authwarden/actions/workflows/ci.yml/badge.svg)](https://github.com/manhnv-vnext/authwarden/actions/workflows/ci.yml)
 [![Security Scan](https://github.com/manhnv-vnext/authwarden/actions/workflows/security-scan.yml/badge.svg)](https://github.com/manhnv-vnext/authwarden/actions/workflows/security-scan.yml)
-[![GitHub stars](https://img.shields.io/github/stars/manhnv-vnext/authwarden?style=social)](https://github.com/manhnv-vnext/authwarden/stargazers)
-[![GitHub forks](https://img.shields.io/github/forks/manhnv-vnext/authwarden?style=social)](https://github.com/manhnv-vnext/authwarden/network/members)
-[![npm](https://img.shields.io/npm/v/authwarden-cli.svg?style=flat-square)](https://www.npmjs.com/package/authwarden-cli)
-[![GitHub Marketplace](https://img.shields.io/badge/Marketplace-AuthWarden-2088FF.svg?style=flat-square&logo=github)](https://github.com/marketplace/actions/authwarden-security-scanner)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg?style=flat-square)](LICENSE)
-[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-success.svg?style=flat-square)](package.json)
-[![Node](https://img.shields.io/badge/node-%3E%3D18.0.0-339933.svg?style=flat-square&logo=node.js)](https://nodejs.org)
+[![GitHub stars](https://badgen.net/github/stars/manhnv-vnext/authwarden)](https://github.com/manhnv-vnext/authwarden/stargazers)
+[![GitHub forks](https://badgen.net/github/forks/manhnv-vnext/authwarden)](https://github.com/manhnv-vnext/authwarden/network/members)
+[![npm](https://badgen.net/npm/v/authwarden-cli)](https://www.npmjs.com/package/authwarden-cli)
+[![GitHub Marketplace](assets/badges/marketplace.svg)](https://github.com/marketplace/actions/authwarden-security-scanner)
+[![License](assets/badges/license.svg)](LICENSE)
+[![Zero Dependencies](assets/badges/dependencies.svg)](package.json)
+[![Node](assets/badges/node.svg)](https://nodejs.org)
 
 <p align="center">
   <b>Zero-dependency static analysis focused on missing authorization in modern Web APIs (unprotected routes, BOLA/IDOR), with supporting checks for business logic, secrets, dependencies and AI agent / MCP configs.</b><br/>
