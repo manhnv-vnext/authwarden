@@ -20,6 +20,34 @@ export function isRelevantChange(rel, { outputFile } = {}) {
 }
 
 /**
+ * Wraps an async task so that runs never overlap and no request is lost:
+ * a call made while the task is running schedules exactly one more run after it.
+ * The returned function resolves when the run it started (or joined) has finished.
+ */
+export function coalesceRuns(task) {
+  let running = null;
+  let rerun = false;
+  const run = async () => {
+    try {
+      do {
+        rerun = false;
+        await task();
+      } while (rerun);
+    } finally {
+      running = null;
+    }
+  };
+  return () => {
+    if (running) {
+      rerun = true;
+      return running;
+    }
+    running = run();
+    return running;
+  };
+}
+
+/**
  * Watches a directory tree and calls onChange(relativePath) for each change.
  * Uses recursive fs.watch where the platform supports it and falls back to one
  * watcher per directory otherwise (Linux before Node 19.1).

@@ -45,32 +45,37 @@ export function loadBaseline(filePath) {
   const raw = fs.readFileSync(fullPath, 'utf8');
   const data = JSON.parse(raw);
   const fingerprints = new Set();
+  // How many times each fingerprint was recorded: identical lines in one file share a fingerprint
+  const counts = new Map();
 
   if (Array.isArray(data.findings)) {
     for (const f of data.findings) {
-      if (f.fingerprint) {
-        fingerprints.add(f.fingerprint);
-      } else {
-        fingerprints.add(generateFingerprint(f));
-      }
+      const fp = f.fingerprint || generateFingerprint(f);
+      fingerprints.add(fp);
+      counts.set(fp, (counts.get(fp) || 0) + 1);
     }
   }
 
   return {
     fingerprints,
+    counts,
     metadata: data
   };
 }
 
 export function applyBaseline(findings, baselinePath) {
-  const { fingerprints, metadata } = loadBaseline(baselinePath);
+  const { counts, metadata } = loadBaseline(baselinePath);
 
   const newFindings = [];
   let suppressedCount = 0;
+  const remaining = new Map(counts);
 
+  // Each baseline entry absorbs one finding, so a new copy of a baselined line is still reported
   for (const finding of findings) {
     const fp = generateFingerprint(finding);
-    if (fingerprints.has(fp)) {
+    const left = remaining.get(fp) || 0;
+    if (left > 0) {
+      remaining.set(fp, left - 1);
       suppressedCount++;
     } else {
       newFindings.push(finding);

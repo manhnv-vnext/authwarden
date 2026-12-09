@@ -5,26 +5,43 @@ import https from 'https';
  * Only checks authentication validity without performing any modifications.
  */
 
-function checkHttps(options) {
+const MAX_BODY_BYTES = 64 * 1024;
+
+/** Resolves { status, body }: status 0 on network error or timeout; body is capped at 64 KB. */
+function defaultRequest(options) {
   return new Promise((resolve) => {
     const req = https.request({
       ...options,
       timeout: 3000
     }, (res) => {
-      res.resume(); // consume response data to free socket
-      resolve({ status: res.statusCode });
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => {
+        if (body.length < MAX_BODY_BYTES) body += chunk;
+      });
+      res.on('end', () => resolve({ status: res.statusCode, body: body.slice(0, MAX_BODY_BYTES) }));
+      res.on('error', () => resolve({ status: 0, body: '' }));
     });
 
-    req.on('error', () => resolve({ status: 0 }));
+    req.on('error', () => resolve({ status: 0, body: '' }));
     req.on('timeout', () => {
       req.destroy();
-      resolve({ status: 0 });
+      resolve({ status: 0, body: '' });
     });
     req.end();
   });
 }
 
-export async function verifySecret(finding) {
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** `request` is injectable for tests; it receives https.request options and resolves { status, body }. */
+export async function verifySecret(finding, { request: checkHttps = defaultRequest } = {}) {
   const secret = finding.rawSecret;
   if (!secret) return null;
 
@@ -101,7 +118,12 @@ export async function verifySecret(finding) {
           'User-Agent': 'AuthWarden-Scanner'
         }
       });
-      if (res.status === 200) return { verified: true, message: 'Active Slack Token (200 OK)' };
+      // auth.test answers HTTP 200 for bad tokens too ({"ok":false,"error":"invalid_auth"}): read the body
+      const data = res.status === 200 ? parseJson(res.body) : null;
+      if (data?.ok === true) return { verified: true, message: 'Active Slack Token (auth.test ok)' };
+      if (data?.ok === false && /^(?:invalid_auth|token_revoked|token_expired|account_inactive|not_authed)$/.test(String(data.error))) {
+        return { verified: false, message: `Invalid / Revoked Slack Token (${data.error})` };
+      }
       if (res.status === 401 || res.status === 403) return { verified: false, message: 'Invalid / Revoked Slack Token' };
     }
   } catch {

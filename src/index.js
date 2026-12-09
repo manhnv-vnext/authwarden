@@ -108,9 +108,9 @@ export async function runScan(targetPath = '.', options = {}) {
           // ignore
         }
       }
-      if (f.name === 'packages.lock.json' || f.name.toLowerCase() === 'directory.packages.props') {
-        frameworks.add('NuGet (.NET Packages)');
-      }
+    }
+    if (f.name === 'packages.lock.json' || f.name.toLowerCase() === 'directory.packages.props') {
+      frameworks.add('NuGet (.NET Packages)');
     }
     if (f.name === 'pom.xml' || f.name === 'build.gradle' || f.name === 'build.gradle.kts') {
       frameworks.add('Java (Spring/Maven/Gradle)');

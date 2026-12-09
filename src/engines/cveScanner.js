@@ -50,9 +50,16 @@ export function compareVersions(a, b) {
     if (x === y) continue;
     const xn = x !== undefined && /^\d+$/.test(x);
     const yn = y !== undefined && /^\d+$/.test(y);
-    // "2.0" == "2.0.0"; "5.0.0" > "5.0.0-beta"; "2.0.post1" > "2.0"
-    if (x === undefined) return yn ? (Number(y) === 0 ? 0 : -1) : POST_RELEASE.has(y.toLowerCase()) ? -1 : 1;
-    if (y === undefined) return xn ? (Number(x) === 0 ? 0 : 1) : POST_RELEASE.has(x.toLowerCase()) ? 1 : -1;
+    // "2.0" == "2.0.0"; "4.0" < "4.0.0.1"; "5.0.0" > "5.0.0-beta"; "2.0.post1" > "2.0"
+    // A missing numeric part counts as 0, and comparison goes on to the parts after it.
+    if (x === undefined) {
+      if (yn) { if (Number(y) === 0) continue; return -1; }
+      return POST_RELEASE.has(y.toLowerCase()) ? -1 : 1;
+    }
+    if (y === undefined) {
+      if (xn) { if (Number(x) === 0) continue; return 1; }
+      return POST_RELEASE.has(x.toLowerCase()) ? 1 : -1;
+    }
     if (xn && yn) {
       if (Number(x) !== Number(y)) return Number(x) - Number(y);
       continue;

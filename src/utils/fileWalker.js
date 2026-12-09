@@ -21,7 +21,6 @@ const DEFAULT_IGNORED_DIRS = new Set([
   '.cache',
   'coverage',
   '.idea',
-  '.vscode',
   'tmp',
   'temp'
 ]);
@@ -88,7 +87,8 @@ export function matchesPathPattern(filePath, pattern) {
   if (cleanPat.startsWith('*.')) {
     return normFile.endsWith(cleanPat.slice(1));
   }
-  return normFile === cleanPat || normFile.startsWith(cleanPat + '/') || normFile.includes('/' + cleanPat + '/') || normFile.includes(cleanPat);
+  // Whole path segments only: "test" matches test/ and src/test/x.js, not src/latest.js
+  return normFile === cleanPat || normFile.startsWith(cleanPat + '/') || normFile.includes('/' + cleanPat + '/') || normFile.endsWith('/' + cleanPat);
 }
 
 export function walkDirectory(targetDir, options = {}) {
@@ -137,7 +137,7 @@ export function walkDirectory(targetDir, options = {}) {
       const relativePath = path.relative(root, fullPath);
 
       if (entry.isDirectory()) {
-        if (!DEFAULT_IGNORED_DIRS.has(entry.name) && !entry.name.startsWith('.git') && !isIgnored(relativePath)) {
+        if (!DEFAULT_IGNORED_DIRS.has(entry.name) && !isIgnored(relativePath)) {
           if (!matchesGitignore(relativePath, entry.name, true, gitignoreRules)) {
             recurse(fullPath);
           }

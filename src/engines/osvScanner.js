@@ -1,5 +1,5 @@
 import { extractDependencies } from './dependencies.js';
-import { checkPackageReachable } from './cveScanner.js';
+import { checkPackageReachable, compareVersions, isVersionAffected } from './cveScanner.js';
 
 /**
  * Online SCA via OSV.dev (opt-in with --online).
@@ -24,15 +24,33 @@ async function fetchJson(fetchImpl, url, init) {
   return res.json();
 }
 
-function fixedVersionFor(vuln, dep) {
+/**
+ * The fixed version of the affected interval that contains dep.version. Advisories often list
+ * one interval per release line (fixed in 1.2.3 and in 2.0.5), so the first "fixed" is not
+ * necessarily the one that applies. Falls back to the lowest fixed version above dep.version.
+ */
+export function fixedVersionFor(vuln, dep) {
+  const laterFixes = [];
   for (const affected of vuln.affected || []) {
     if (affected.package?.name && affected.package.name.toLowerCase() !== dep.name.toLowerCase()) continue;
     for (const range of affected.ranges || []) {
-      const fixed = (range.events || []).map(e => e.fixed).filter(Boolean).pop();
-      if (fixed) return fixed;
+      if (range.type === 'GIT') continue; // commit hashes, not versions
+      let introduced = null;
+      for (const e of range.events || []) {
+        if (e.introduced !== undefined) {
+          introduced = e.introduced;
+        } else if (e.fixed !== undefined || e.last_affected !== undefined) {
+          if (e.fixed !== undefined && compareVersions(dep.version, e.fixed) < 0) laterFixes.push(e.fixed);
+          if (introduced !== null && isVersionAffected(dep.version, [{ introduced, fixed: e.fixed, lastAffected: e.last_affected }])) {
+            return e.fixed ?? null; // last_affected: this release line has no fix
+          }
+          introduced = null;
+        }
+      }
     }
   }
-  return null;
+  laterFixes.sort(compareVersions);
+  return laterFixes[0] ?? null;
 }
 
 const REACHABILITY_ECOSYSTEM = { npm: 'npm', NuGet: 'nuget', Maven: 'maven' };

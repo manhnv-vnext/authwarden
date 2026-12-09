@@ -6,6 +6,18 @@
 - `init-hook` writes a pre-commit hook that runs the npm package (`npx --yes authwarden-cli`) instead of fetching the GitHub source on every commit. Existing hooks keep working.
 - The README installs from npm: `npx authwarden-cli`, `npm install -g authwarden-cli`.
 
+### Fixed
+- `.github/`, `.gitlab/` and other directories whose names start with `.git` are scanned again; only `.git` itself is skipped. Secrets in CI workflow files were not reported.
+- `.vscode/` is scanned, so MCP servers declared in `.vscode/mcp.json` are audited.
+- `ignorePaths` matches whole path segments: `"test"` no longer hides `src/latest/` or `contest/`.
+- `--verify` reads the body of Slack's `auth.test` response. A revoked or invalid token is no longer reported as active, since Slack returns HTTP 200 with `"ok": false` for those.
+- Version comparison treats a missing part as 0 and keeps comparing the parts after it. For example, `4.0` is now lower than `4.0.0.1`, so an advisory fixed in `4.0.0.1` is reported for `4.0`.
+- `--online` suggests the fixed version of the affected range that contains the installed version, instead of the first fixed version in the advisory.
+- A baseline entry suppresses one finding. A new copy of a baselined line in the same file is reported.
+- A `baseline` path set in `.authwardenrc.json` is resolved relative to that file, so `authwarden scan ../repo` finds it.
+- Watch mode re-scans after a change saved during a running scan, instead of dropping the change.
+- NuGet lockfiles (`packages.lock.json`, `Directory.Packages.props`) appear in the detected stack.
+
 ## 1.13.1
 
 ### Fixed

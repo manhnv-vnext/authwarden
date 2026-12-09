@@ -8,7 +8,7 @@ import { generateSarif, generateMarkdown, generateJson } from './reporters/sarif
 import { generateHtml } from './reporters/htmlReporter.js';
 import { colors } from './utils/colors.js';
 import { createStagedSnapshot } from './utils/git.js';
-import { watchTree, isRelevantChange } from './utils/watcher.js';
+import { watchTree, isRelevantChange, coalesceRuns } from './utils/watcher.js';
 import { loadConfig } from './utils/config.js';
 import { saveBaseline, applyBaseline } from './utils/baseline.js';
 import { VERSION } from './utils/version.js';
@@ -103,7 +103,11 @@ export async function cli(args = []) {
     format: getArgValue(args, '--format') || process.env.INPUT_FORMAT || config.format || 'terminal',
     output: getArgValue(args, '--output') || process.env.INPUT_OUTPUT || config.output || null,
     failOn: getArgValue(args, '--fail-on') || process.env['INPUT_FAIL-ON'] || process.env.INPUT_FAIL_ON || config.failOn || 'high',
-    baseline: getArgValue(args, '--baseline') || config.baseline || null,
+    // A baseline named in a config file is relative to that file, not to the working directory
+    baseline: getArgValue(args, '--baseline') ||
+      (typeof config.baseline === 'string' && config.baseline
+        ? (loaded.configPath ? path.resolve(path.dirname(loaded.configPath), config.baseline) : config.baseline)
+        : null),
     saveBaseline: getArgValue(args, '--save-baseline') || null,
     allowSecrets: config.allowSecrets || [],
     authIdentifiers: config.authIdentifiers || [],
@@ -232,12 +236,10 @@ async function startWatchMode(targetDir, options) {
   console.log(colors.cyan(colors.bold(`\n👁️  AuthWarden Watch Mode Active`)));
   console.log(colors.gray(`Watching ${path.resolve(targetDir)} ... (Press Ctrl+C to stop)\n`));
 
-  let isScanning = false;
   let debounceTimer = null;
 
-  async function triggerScan() {
-    if (isScanning) return;
-    isScanning = true;
+  // A change saved while a scan runs queues one more scan instead of being dropped
+  const triggerScan = coalesceRuns(async () => {
     try {
       console.clear();
       console.log(colors.gray(`[${new Date().toLocaleTimeString()}] File change detected, re-scanning...`));
@@ -250,10 +252,8 @@ async function startWatchMode(targetDir, options) {
       printTerminalReport(res);
     } catch (e) {
       console.error(colors.red(`Scan error: ${e.message}`));
-    } finally {
-      isScanning = false;
     }
-  }
+  });
 
   // Initial scan
   await triggerScan();
