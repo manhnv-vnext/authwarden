@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.14.1
 
 ### Added
 - `.pre-commit-hooks.yaml`: use AuthWarden from the [pre-commit](https://pre-commit.com) framework (`id: authwarden`). The hook runs the published npm package, like `init-hook`.
