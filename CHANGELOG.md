@@ -51,9 +51,15 @@
 - LOGIC-002 reports a check-then-act once, on the line of the check. Before, it reported every line up to nine lines above.
 - A generic SEC-010 finding is dropped when a provider rule already reported the same secret on that line.
 - SARIF `artifactLocation.uri` is percent-encoded, so paths with spaces, `#` or `?` are valid.
+- SAST rules match the comment-free code: a rule name in a trailing comment, a `/* ... */` block or a Python docstring no longer produces a finding.
+- SAST-008 counts `verify=False` only in Python. JavaScript or C# `const verify = false` is no longer reported.
+- Taint tracking scopes `var` to its function, so a `var` set inside an `if` and used after it is tracked again (`let` and `const` stay block-scoped).
+- `--output=reports/a=b.html` (and other `--flag=value` forms) keep everything after the first `=`.
+- `init-hook` installs into the directory git actually runs hooks from: `core.hooksPath` when set, and the main repository's hooks from a linked worktree. Outside a repository it says so instead of pointing at `.git`.
 
 ### Performance
 - The SAST engine took 23 s on a 2 MB JavaScript file and now takes 0.17 s.
+- Dependency line lookup is indexed once per file. A `package-lock.json` with 20,000 packages took 22 s to parse and now takes about 0.1 s.
 
 ### Fixed: routes wrongly reported as protected
 - Pages Router handlers that branch on `const { method } = req; if (method === 'POST')` are judged per method. A check in the POST branch no longer protects the DELETE branch.

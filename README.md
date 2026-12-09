@@ -155,7 +155,9 @@ if (user.balance >= amount) {
 ```
 
 ### 4. 🔑 Precision Secret Scanner with Auto-Redaction
-Detects credentials for AWS, GitHub, Stripe, OpenAI, Anthropic, Slack, GCP, database connection URIs, private keys and generic high-entropy tokens. Every secret snippet is automatically redacted (`sk_live_51M***...***`) to prevent leakage into CI build logs.
+Detects credentials for AWS, GitHub, Stripe, OpenAI, Anthropic, Slack, GCP, database connection URIs, private keys (PEM and PGP) and generic high-entropy tokens. Every secret snippet is automatically redacted (`sk_live_51M***...***`) to prevent leakage into CI build logs. A secret is also masked wherever another finding quotes the same line (a SAST snippet or a taint data flow).
+
+Every text file is scanned, including `.github/` workflows and `.vscode/` settings (where VS Code keeps `mcp.json`). Only `.git` itself, dependency and build output folders (`node_modules`, `dist`, `build`, `vendor` and similar) and binary files are skipped.
 
 ```bash
 # Safe read-only active verification against live provider APIs:
@@ -291,7 +293,7 @@ Block broken authorization routes and exposed secrets from ever reaching remote 
 npx authwarden-cli init-hook
 ```
 
-This creates an executable `.git/hooks/pre-commit` hook that scans the staged content before each commit. An existing hook is never overwritten; the command prints the line to add instead.
+This creates an executable `pre-commit` hook in the directory git runs hooks from: `.git/hooks`, the directory named by `core.hooksPath` if you set one, or the main repository's hooks when run from a linked worktree. The hook scans the staged content before each commit. An existing hook is never overwritten; the command prints the line to add instead.
 
 ### 4. 🛑 CI Quality Gate Flags
 
@@ -303,7 +305,7 @@ Fine-tune your build pipeline failure thresholds:
 - `--format sarif`: Generates standard OASIS SARIF v2.1.0 output for GitHub/GitLab Code Quality tabs.
 - `--format json`: Machine-readable JSON output for custom security dashboards.
 - `--format markdown`: Clean markdown table suitable for posting directly as a Pull Request comment or automatically uploaded via `$GITHUB_STEP_SUMMARY`.
-- `--baseline <file>`: Suppress historical known vulnerabilities so CI only blocks newly added issues.
+- `--baseline <file>`: Suppress historical known vulnerabilities so CI only blocks newly added issues. A finding matches a baseline entry by rule, file and code snippet (not line number, so moving code does not break the match). Each entry absorbs one finding, so a new copy of a baselined line is still reported.
 - `--save-baseline <file>`: Create a baseline snapshot file from the current scan findings.
 - `--watch`: Real-time developer watch mode that re-scans files instantaneously upon save.
 - `--untrusted`: Treat the scanned repository as input only (see [Scanning Code You Do Not Trust](#-scanning-code-you-do-not-trust)).
@@ -329,7 +331,7 @@ You can create an optional `.authwardenrc.json` in your repository root to confi
 }
 ```
 
-`allowSecrets` takes regular expressions; a secret whose value or source line matches one is not reported. `authIdentifiers` lists the names of your own auth middleware or dependencies. `output`, `watch`, `verify` and `online` are only honoured from a file passed with `--config`, not from one discovered in the scanned directory.
+`ignorePaths` matches whole path segments: `"test"` skips `test/` and `src/test/` but not `src/latest/`; `"legacy/**"` skips everything under `legacy/` at the repository root; `"*.spec.ts"` matches by suffix. `allowSecrets` takes regular expressions; a secret whose value or source line matches one is not reported. `authIdentifiers` lists the names of your own auth middleware or dependencies. A `baseline` path is relative to the config file. `output`, `watch`, `verify` and `online` are only honoured from a file passed with `--config`, not from one discovered in the scanned directory.
 
 ### 6. 🎚️ Confidence Levels
 

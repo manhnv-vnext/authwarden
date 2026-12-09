@@ -7,7 +7,7 @@ import { printTerminalReport } from './reporters/terminalReporter.js';
 import { generateSarif, generateMarkdown, generateJson } from './reporters/sarifReporter.js';
 import { generateHtml } from './reporters/htmlReporter.js';
 import { colors } from './utils/colors.js';
-import { createStagedSnapshot } from './utils/git.js';
+import { createStagedSnapshot, gitHooksDir } from './utils/git.js';
 import { watchTree, isRelevantChange, coalesceRuns } from './utils/watcher.js';
 import { loadConfig } from './utils/config.js';
 import { saveBaseline, applyBaseline } from './utils/baseline.js';
@@ -318,7 +318,8 @@ function getArgValue(args, flag) {
     return args[idx + 1];
   }
   const eqArg = args.find(a => a.startsWith(flag + '='));
-  if (eqArg) return eqArg.split('=')[1];
+  // Everything after the first "=": --output=reports/a=b.html keeps its full path
+  if (eqArg) return eqArg.slice(flag.length + 1);
   return null;
 }
 
@@ -363,13 +364,22 @@ ${colors.bold('EXAMPLES:')}
 }
 
 function installPreCommitHook() {
-  const hookDir = path.resolve('.git', 'hooks');
-  if (!fs.existsSync(hookDir)) {
-    console.error(colors.red('Error: .git directory not found. Please run this inside a git repository root.'));
+  // Ask git where hooks live: core.hooksPath and linked worktrees (.git is a file) both move them
+  const hookDir = gitHooksDir(process.cwd());
+  if (!hookDir) {
+    console.error(colors.red('Error: not inside a git repository. Run this inside the repository you want to protect.'));
+    return 1;
+  }
+  const shownDir = path.relative(process.cwd(), hookDir) || hookDir;
+  try {
+    fs.mkdirSync(hookDir, { recursive: true }); // a core.hooksPath directory may not exist yet
+  } catch (err) {
+    console.error(colors.red(`Failed to create hooks directory ${shownDir}: ${err.message}`));
     return 1;
   }
 
   const hookFile = path.join(hookDir, 'pre-commit');
+  const shownFile = path.join(shownDir, 'pre-commit');
   const hookScript = `#!/usr/bin/env sh
 # AuthWarden Pre-commit Security Gate
 echo "🛡️  Running AuthWarden pre-commit security check..."
@@ -377,14 +387,14 @@ npx --yes authwarden-cli scan . --staged --fail-on high
 `;
 
   if (fs.existsSync(hookFile)) {
-    console.error(colors.red('Error: .git/hooks/pre-commit already exists. Add this line to it instead:'));
+    console.error(colors.red(`Error: ${shownFile} already exists. Add this line to it instead:`));
     console.error('  npx --yes authwarden-cli scan . --staged --fail-on high');
     return 1;
   }
 
   try {
     fs.writeFileSync(hookFile, hookScript, { mode: 0o755 });
-    console.log(colors.green('✔ Successfully installed AuthWarden pre-commit hook in .git/hooks/pre-commit!'));
+    console.log(colors.green(`✔ Successfully installed AuthWarden pre-commit hook in ${shownFile}!`));
     return 0;
   } catch (err) {
     console.error(colors.red(`Failed to write pre-commit hook: ${err.message}`));

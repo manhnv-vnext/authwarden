@@ -18,21 +18,43 @@ export const DEPENDENCY_FILES = new Set([
 
 const EXACT_VERSION = /^\d+(?:\.\d+)*(?:[-+.][0-9A-Za-z.-]+)?$/;
 
-const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 // Findings and inline ignores are keyed by line, so a dependency has to land on the line that
 // declares it, not the first line that merely contains its name ("ip" in a description, "flask"
 // in "flask-cors"). Parsers that walk lines record the line themselves; JSON formats look up the
 // quoted key.
-function lineMatching(lines, regex, from = 0) {
-  for (let i = Math.max(0, from); i < lines.length; i++) if (regex.test(lines[i])) return i + 1;
-  return null;
+
+/** First index in an ascending array whose value is >= target. */
+function lowerBoundIndex(sorted, target) {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sorted[mid] < target) lo = mid + 1; else hi = mid;
+  }
+  return lo;
 }
 
-function lineAtOffset(content, offset) {
-  let line = 1;
-  for (let i = 0; i < offset && i < content.length; i++) if (content.charCodeAt(i) === 10) line++;
-  return line;
+/** Line number of an offset, from the newline offsets collected once per file. */
+function lineIndexer(content) {
+  const breaks = [];
+  for (let i = content.indexOf('\n'); i !== -1; i = content.indexOf('\n', i + 1)) breaks.push(i);
+  return (offset) => lowerBoundIndex(breaks, offset) + 1;
+}
+
+/**
+ * Every JSON key and the lines it appears on, built in one pass. A lockfile with thousands of
+ * packages used to be searched line by line once per package (quadratic: seconds on monorepos).
+ * Returns key -> [{ idx (0-based line), object (value opens an object) }] in line order.
+ */
+function jsonKeyIndex(lines) {
+  const index = new Map();
+  lines.forEach((line, idx) => {
+    for (const m of line.matchAll(/"((?:[^"\\]|\\.)*)"\s*:(\s*\{)?/g)) {
+      if (!index.has(m[1])) index.set(m[1], []);
+      index.get(m[1]).push({ idx, object: Boolean(m[2]) });
+    }
+  });
+  return index;
 }
 
 // A local directory replacement (./fork, ../x, /abs) has no registry version to look up
@@ -49,10 +71,33 @@ export function extractDependencies(file, allFiles = []) {
   const deps = [];
   const lines = getLines(file);
   // "name": as a JSON key (optionally only where it opens an object), searched from a parent's line
+  let keys = null;
   const keyLine = (key, from = 0, objectValue = false) => {
-    const re = new RegExp(`"${escapeRe(key)}"\\s*:${objectValue ? '\\s*\\{' : ''}`);
-    return lineMatching(lines, re, from) || lineMatching(lines, re) || 1;
+    keys ||= jsonKeyIndex(lines);
+    const hits = (keys.get(key) || []).filter(h => !objectValue || h.object);
+    if (hits.length === 0) return 1;
+    let lo = 0;
+    let hi = hits.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (hits[mid].idx < from) lo = mid + 1; else hi = mid;
+    }
+    return (hits[lo] || hits[0]).idx + 1;
   };
+  // Line of the first `name = "x"` entry per package, indexed once per file
+  let names = null;
+  const nameLine = (regex, value) => {
+    if (!names) {
+      names = new Map();
+      lines.forEach((line, idx) => {
+        const m = line.match(regex);
+        if (m && !names.has(m[1])) names.set(m[1], idx + 1);
+      });
+    }
+    return names.get(value) || null;
+  };
+  let offsetLine = null;
+  const lineAtOffset = (offset) => (offsetLine ||= lineIndexer(content))(offset);
   const add = (ecosystem, pkg, version, extra = {}, line) => {
     const v = String(version || '').trim().replace(/^v/, '');
     if (!pkg || !EXACT_VERSION.test(v)) return;
@@ -120,7 +165,7 @@ export function extractDependencies(file, allFiles = []) {
       const lock = JSON.parse(content);
       for (const p of [...(lock.packages || []), ...(lock['packages-dev'] || [])]) {
         if (typeof p?.name !== 'string') continue;
-        add('Packagist', p.name, p.version, {}, lineMatching(lines, new RegExp(`"name"\\s*:\\s*"${escapeRe(p.name)}"`)));
+        add('Packagist', p.name, p.version, {}, nameLine(/"name"\s*:\s*"([^"]+)"/, p.name));
       }
     } else if (name === 'yarn.lock') {
       // v1:    lodash@^4.17.15:            \n  version "4.17.15"
@@ -163,7 +208,7 @@ export function extractDependencies(file, allFiles = []) {
       for (const block of content.split(/^\[\[package\]\]\s*$/m).slice(1)) {
         const pkg = (block.match(/^name\s*=\s*"([^"]+)"/m) || [])[1];
         const version = (block.match(/^version\s*=\s*"([^"]+)"/m) || [])[1];
-        add('PyPI', pkg, version, {}, pkg && lineMatching(lines, new RegExp(`^name\\s*=\\s*"${escapeRe(pkg)}"`)));
+        add('PyPI', pkg, version, {}, pkg && nameLine(/^name\s*=\s*"([^"]+)"/, pkg));
       }
     } else if (name === 'requirements.txt') {
       lines.forEach((line, idx) => {
@@ -224,7 +269,7 @@ export function extractDependencies(file, allFiles = []) {
         const ref = version && version.trim().match(/^\$\{([\w.-]+)\}$/);
         if (ref) version = props.get(ref[1]);
         const at = Math.max(0, m[0].search(/<artifactId>/i));
-        if (group && artifact) add('Maven', `${group.trim()}:${artifact.trim()}`, version, { importName: artifact.trim() }, lineAtOffset(content, m.index + at));
+        if (group && artifact) add('Maven', `${group.trim()}:${artifact.trim()}`, version, { importName: artifact.trim() }, lineAtOffset(m.index + at));
       }
     } else if (file.ext === '.csproj' || name === 'directory.packages.props') {
       for (const m of content.matchAll(/<(?:PackageReference|PackageVersion)\b[^>]*>/gi)) {
@@ -234,7 +279,7 @@ export function extractDependencies(file, allFiles = []) {
           const rest = content.slice(m.index + m[0].length, m.index + m[0].length + 300).split(/<\/Package(?:Reference|Version)>/i)[0];
           ver = (rest.match(/<Version>([^<]+)<\/Version>/i) || [])[1];
         }
-        add('NuGet', inc, ver, {}, lineAtOffset(content, m.index));
+        add('NuGet', inc, ver, {}, lineAtOffset(m.index));
       }
     }
   } catch {

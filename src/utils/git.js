@@ -18,6 +18,20 @@ function git(cwd, args, options = {}) {
   });
 }
 
+/**
+ * Absolute path of the directory git runs hooks from, or null outside a repository.
+ * `rev-parse --git-path hooks` follows core.hooksPath and resolves linked worktrees (where
+ * .git is a file) to the shared hooks directory.
+ */
+export function gitHooksDir(cwd) {
+  try {
+    const p = git(cwd, ['rev-parse', '--git-path', 'hooks']).trim();
+    return p ? path.resolve(cwd, p) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function getGitChangedFiles(repoDir, { stagedOnly = false } = {}) {
   try {
     const args = stagedOnly

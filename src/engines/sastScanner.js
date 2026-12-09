@@ -1,4 +1,4 @@
-import { readText, getLines, getSkeleton, isTestPath } from '../utils/fileContext.js';
+import { readText, getLines, getCodeLines, getSkeleton, isTestPath } from '../utils/fileContext.js';
 
 /**
  * SAST (Static Application Security Testing) & Taint-Lite Engine
@@ -264,7 +264,30 @@ function blockIndex(skeleton) {
     return k;
   };
   const closeOf = (b) => (b === -1 ? Infinity : closes[b]);
-  return { contains, innermost, closeOf };
+  // A block opened by if/for/while/switch/catch/else/try/do/finally or a bare `{` does not
+  // scope `var`; a function body (`) {` of a function or method, `=> {`) does.
+  const isControl = (b) => {
+    let j = opens[b] - 1;
+    while (j >= 0 && /\s/.test(skeleton[j])) j--;
+    if (skeleton[j] === '>' && skeleton[j - 1] === '=') return false; // => {
+    if (skeleton[j] !== ')') {
+      const word = skeleton.slice(Math.max(0, j - 7), j + 1).match(/[A-Za-z]+$/);
+      return !word || /^(?:else|try|do|finally)$/.test(word[0]) || !/\)\s*:[^{};]*$/.test(skeleton.slice(Math.max(0, j - 200), j + 1));
+    }
+    let depth = 0;
+    for (; j >= 0; j--) {
+      if (skeleton[j] === ')') depth++;
+      else if (skeleton[j] === '(' && --depth === 0) break;
+    }
+    const before = skeleton.slice(Math.max(0, j - 12), Math.max(0, j)).match(/(\w+)\s*$/);
+    return Boolean(before && /^(?:if|for|while|switch|catch|with)$/.test(before[1]));
+  };
+  const functionScope = (off) => {
+    let k = innermost(off);
+    while (k !== -1 && isControl(k)) k = parent[k];
+    return k;
+  };
+  return { contains, innermost, closeOf, functionScope };
 }
 
 const SINK_HINT = /\b(?:exec|execSync|spawn|spawnSync|query|execute|raw|\$queryRawUnsafe|readFile|readFileSync|createReadStream|sendFile|download|fetch|get|post)\s*\(/;
@@ -295,6 +318,7 @@ function scanTaint(content, lines, skeleton, relPath) {
     return sinkRegex.get(key);
   };
   const innermost = (off) => (blocks || (blocks = blockIndex(skeleton))).innermost(off);
+  const functionScope = (off) => (blocks || (blocks = blockIndex(skeleton))).functionScope(off);
   const visible = (name, off, line) => {
     const list = records.get(name);
     if (!list) return null;
@@ -344,9 +368,9 @@ function scanTaint(content, lines, skeleton, relPath) {
     if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
 
     // Declaration: const x = req.body.foo
-    const assign = lineText.match(/\b(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*(.+)$/);
+    const assign = lineText.match(/\b(const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*(.+)$/);
     if (assign) {
-      const [, target, expr] = assign;
+      const [, keyword, target, expr] = assign;
       const off = lineStarts[i] + assign.index;
       const names = target.startsWith('{')
         ? target.slice(1, -1).split(',').map(s => s.split(':').pop().split('=')[0].trim()).filter(Boolean)
@@ -354,7 +378,9 @@ function scanTaint(content, lines, skeleton, relPath) {
       const safe = exprTaint(expr, off, i);
       for (const n of names) {
         // An untainted declaration only matters when it can shadow a tainted one
-        if (safe || records.has(n)) record(n, { line: i, block: innermost(off), tainted: !!safe, safeFor: safe || new Set() });
+        // `var` belongs to the whole function, so a var set inside an if is still seen after it
+        const block = keyword === 'var' ? functionScope(off) : innermost(off);
+        if (safe || records.has(n)) record(n, { line: i, block, tainted: !!safe, safeFor: safe || new Set() });
       }
     } else {
       // Reassignment of a tracked name at the start of a statement: x = ...
@@ -412,6 +438,25 @@ function scanTaint(content, lines, skeleton, relPath) {
   return findings;
 }
 
+/**
+ * 0-based lines covered by a Python docstring or other bare triple-quoted string statement
+ * (the opening quotes start the line). Prose there often names eval(), pickle or MD5.
+ * A triple-quoted string that is assigned or passed (query = """SELECT ...""") is not included.
+ */
+function pythonDocstringLines(content) {
+  const out = new Set();
+  let line = 0;
+  let pos = 0;
+  for (const m of content.matchAll(/^[ \t]*[rRbBuU]{0,2}("""|''')[\s\S]*?\1/gm)) {
+    // Count line breaks incrementally: one pass over the file however many docstrings it has
+    for (let i = content.indexOf('\n', pos); i !== -1 && i < m.index; i = content.indexOf('\n', i + 1)) line++;
+    pos = m.index;
+    const count = m[0].split('\n').length;
+    for (let k = 0; k < count; k++) out.add(line + k);
+  }
+  return out;
+}
+
 export function scanSAST(file) {
   const findings = [];
   const content = readText(file);
@@ -423,6 +468,9 @@ export function scanSAST(file) {
   }
 
   const lines = getLines(file);
+  // Rules match the comment-free view: a trailing `# eval(...)` note or a `/* exec() */` is not code
+  const codeLines = getCodeLines(file);
+  const docLines = file.ext === '.py' ? pythonDocstringLines(content) : null;
   const relPath = file.relative.replace(/\\/g, '/');
 
   // 1. Direct Pattern Rules
@@ -430,9 +478,9 @@ export function scanSAST(file) {
     if (!rule.languages.includes(file.ext)) continue;
 
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const trimmed = line.trim();
-      if (trimmed.startsWith('//') || trimmed.startsWith('#') || trimmed.startsWith('/*') || trimmed.startsWith('*') || /^\s*(?:regex|pattern)\s*[:=]/i.test(line)) {
+      const trimmed = lines[i].trim();
+      const line = codeLines[i] ?? lines[i];
+      if (!line.trim() || docLines?.has(i) || trimmed.startsWith('//') || trimmed.startsWith('#') || trimmed.startsWith('/*') || trimmed.startsWith('*') || /^\s*(?:regex|pattern)\s*[:=]/i.test(line)) {
         continue;
       }
 
@@ -452,7 +500,11 @@ export function scanSAST(file) {
         continue;
       }
 
-      if (rule.regex.test(line)) {
+      const hit = line.match(rule.regex);
+      // `verify=False` is Python's requests/httpx keyword; the rule is case-insensitive for the other
+      // forms, so without this `const verify = false` in JS or C# would count
+      if (hit && rule.id === 'SAST-008' && /^verify\b/i.test(hit[0]) && (file.ext !== '.py' || !/False/.test(hit[0]))) continue;
+      if (hit) {
         findings.push({
           ruleId: rule.id,
           severity: rule.severity,
