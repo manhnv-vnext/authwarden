@@ -1359,7 +1359,7 @@ export function scanApiAuth(file, ctx = {}) {
     if (!line.trim()) continue;
 
     // Pattern: findById(req.params.id) / EF Core FindAsync(id) / Spring Data findById without owner check
-    if (/\.(?:findById|findByPk)\s*\([^)]*?(?:id|req\.params|\$id)|\.find(?:Unique|First)(?:OrThrow)?\s*\(\s*\{\s*where\s*:\s*\{\s*id\b|\.FindAsync\s*\(\s*(?:id|orderId|userId|accountId|itemId)\b|\.FirstOrDefault(?:Async)?\s*\(\s*[a-zA-Z0-9_]+\s*=>\s*[a-zA-Z0-9_]+\.Id\s*==\s*id\b|filter_by\(id=|\.filter\([a-zA-Z_]+\.id\s*==\s*id/i.test(line)) {
+    if (/\.(?:findById|findByPk)\s*\([^)]*?(?:id|req\.params|\$id)|\.find(?:Unique|First|One)(?:OrThrow)?\s*\(\s*\{\s*where\s*:\s*\{\s*id\b|\.FindAsync\s*\(\s*(?:id|orderId|userId|accountId|itemId)\b|\.FirstOrDefault(?:Async)?\s*\(\s*[a-zA-Z0-9_]+\s*=>\s*[a-zA-Z0-9_]+\.Id\s*==\s*id\b|filter_by\(id=|\.filter\([a-zA-Z_]+\.id\s*==\s*id|\.objects\.(?:get|filter)\(\s*(?:id|pk)\s*=\s*[a-zA-Z_]\w*\s*\)/i.test(line)) {
       const contextBlock = codeLines.slice(Math.max(0, i - 10), Math.min(codeLines.length, i + 15)).join('\n');
       // Lookup keyed by the caller's own identity is not an object reference from the client
       const keyedByCaller = /\(\s*(?:req\.user|request\.user|loggedInUser|currentUser|authenticatedUser|authUser|session\.user)\b[\w.?]*\s*\)/.test(line);

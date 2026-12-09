@@ -368,7 +368,8 @@ function scanTaint(content, lines, skeleton, relPath) {
     if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
 
     // Declaration: const x = req.body.foo
-    const assign = lineText.match(/\b(const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*(.+)$/);
+    // A TypeScript annotation may sit between the name and "=": let criteria: any = req.query.q
+    const assign = lineText.match(/\b(const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*(?::\s*[^=;]+?)?\s*=(?![=>])\s*(.+)$/);
     if (assign) {
       const [, keyword, target, expr] = assign;
       const off = lineStarts[i] + assign.index;

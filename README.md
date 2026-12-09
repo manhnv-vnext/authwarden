@@ -81,15 +81,15 @@ authwarden scan .
 
 ## 🎯 Why AuthWarden?
 
-Traditional SAST scanners (SonarQube, Fortify, Snyk) were built two decades ago for monolithic enterprise codebases. Today, they bombard developers with thousands of noisy, irrelevant warnings while missing the **#1 vulnerability category of the modern cloud era: Broken Authorization (OWASP API #1)** and **Business Logic Flaws**.
+General-purpose SAST tools are good at injection bugs: there is a dangerous call to match. Missing authorization is harder to see, because the bug is a check that is *not* there. Yet Broken Object Level Authorization is risk #1 in the [OWASP API Security Top 10](https://owasp.org/API-Security/editions/2023/en/0x11-t10/), and a route that forgot its auth middleware rarely shows up in a SAST report.
 
-**AuthWarden** was purpose-built to solve this gap with these tenets:
+**AuthWarden** focuses on that gap:
 
 1. **Focus on Access Control & Logic:** Understands routing in Next.js (App Router, Pages Router and Server Actions), Express, Fastify, FastAPI, Java Spring Boot, and C# / ASP.NET Core (controllers and Minimal APIs). Flags unauthenticated mutating endpoints and database queries lacking tenant ownership filters (`BOLA / IDOR`).
 2. **Secret Detection with Active Verification:** Provider-specific patterns plus Shannon entropy for generic tokens. Secrets are redacted in every output format (`sk_live_***`), and `--verify` performs read-only live checks against GitHub, Stripe, OpenAI, Anthropic and Slack.
 3. **Import-Aware Dependency Scanner:** Flags known-vulnerable dependencies and tells you whether the package is actually **imported** somewhere in your source (an import-level check, not call-graph analysis). Works offline from a snapshot of OSV.dev advisories for 31 widely used packages; add `--online` to query the full [OSV.dev](https://osv.dev) database.
 4. **AI Agent & Model Context Protocol (MCP) Guard:** Modern AI developer workflows rely on MCP servers (`mcp.json`) and LLM tools. AuthWarden audits tool declarations for unsandboxed shell execution and root filesystem mounts.
-5. **Coverage Transparency (No False Pass):** Unlike legacy tools that report "Pass" on languages they don't assess, AuthWarden explicitly reports active vs limited coverage for every language detected in your repository.
+5. **Coverage Transparency (No False Pass):** AuthWarden reports which languages it covers fully and which only partly, so a clean result on a stack it barely understands is not mistaken for a pass.
 6. **Fast & Zero Dependencies:** Pure JavaScript with no `npm` dependencies. Scanning this repository (about 50 files) takes roughly 30 ms on a laptop; expect time to grow linearly with file count.
 7. **Route Inventory with Upstream Auth Awareness:** `authwarden routes` lists every discovered endpoint with its protection status and the evidence for it. Guards declared one level up are understood: Express `router.use(auth)`, Next.js `middleware.ts` matchers, FastAPI router `dependencies`, ASP.NET Core fallback policies and Spring `SecurityFilterChain`.
 
@@ -293,7 +293,17 @@ Block broken authorization routes and exposed secrets from ever reaching remote 
 npx authwarden-cli init-hook
 ```
 
-This creates an executable `pre-commit` hook in the directory git runs hooks from: `.git/hooks`, the directory named by `core.hooksPath` if you set one, or the main repository's hooks when run from a linked worktree. The hook scans the staged content before each commit. An existing hook is never overwritten; the command prints the line to add instead.
+Using the [pre-commit](https://pre-commit.com) framework instead? Add this to `.pre-commit-config.yaml`:
+
+```yaml
+repos:
+  - repo: https://github.com/manhnv-vnext/authwarden
+    rev: v1.14.1
+    hooks:
+      - id: authwarden
+```
+
+Either way, the hook runs the published npm package with `--staged --fail-on high`. `init-hook` creates an executable `pre-commit` hook in the directory git runs hooks from: `.git/hooks`, the directory named by `core.hooksPath` if you set one, or the main repository's hooks when run from a linked worktree. The hook scans the staged content before each commit. An existing hook is never overwritten; the command prints the line to add instead.
 
 ### 4. 🛑 CI Quality Gate Flags
 
@@ -342,6 +352,8 @@ Every finding carries a `confidence` (`HIGH`, `MEDIUM`, `LOW`) and a CWE id, sho
 ## 🧪 How Accurate Is It?
 
 AuthWarden matches patterns; it does not parse or type-check your code. Treat its output as leads for review, not as proof either way.
+
+**On real vulnerable apps.** [docs/case-studies.md](https://github.com/manhnv-vnext/authwarden/blob/main/docs/case-studies.md) runs AuthWarden on OWASP Juice Shop, OWASP crAPI and VAmPI and compares the results with each project's documented vulnerabilities: what it catches (SQL injection in login and search, basket and mechanic-report BOLA, SSRF, a hard-coded JWT key), what it misses (Python/Java taint, spec-first Connexion routing) and where it is noisy.
 
 **Regression corpus.** The repository ships a labelled corpus (`test/benchmark/corpus.mjs`): 89 small cases, each marked vulnerable or safe for one rule.
 

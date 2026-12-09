@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- `.pre-commit-hooks.yaml`: use AuthWarden from the [pre-commit](https://pre-commit.com) framework (`id: authwarden`). The hook runs the published npm package, like `init-hook`.
+- [docs/case-studies.md](docs/case-studies.md): results on OWASP Juice Shop, OWASP crAPI and VAmPI compared with their documented vulnerabilities, misses and false positives included.
+
+### Fixed
+- Taint tracking follows TypeScript-annotated declarations (`let criteria: any = req.query.q`). The Juice Shop product-search SQL injection is now reported.
+- AUTH-003 recognises Sequelize/TypeORM `findOne({ where: { id } })` and Django `Model.objects.get/filter(id=<variable>)`. Juice Shop's basket and crAPI's mechanic-report BOLA are now reported.
+
+### Changed
+- README: the "Why AuthWarden" section no longer makes claims about other tools' history, and links to the case study.
+
 ## 1.14.0
 
 ### Changed

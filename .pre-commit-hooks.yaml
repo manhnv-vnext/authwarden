@@ -1,0 +1,13 @@
+- id: authwarden
+  name: AuthWarden
+  description: Block commits that add unprotected API routes, BOLA/IDOR patterns, secrets or risky configs.
+  # Runs the published npm package, like `authwarden init-hook` does. A `language: node` hook would
+  # make pre-commit install this repository from git, which npm 11.12+ refuses by default.
+  # It scans the staged snapshot of the whole repository so cross-file context (middleware,
+  # lockfiles) is present; file names from pre-commit are not needed.
+  entry: npx --yes authwarden-cli scan . --staged --fail-on high
+  language: system
+  pass_filenames: false
+  always_run: true
+  stages: [pre-commit]
+  minimum_pre_commit_version: '3.2.0'
