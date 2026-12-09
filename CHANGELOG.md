@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.14.0
 
 ### Changed
 - `init-hook` writes a pre-commit hook that runs the npm package (`npx --yes authwarden-cli`) instead of fetching the GitHub source on every commit. Existing hooks keep working.
 - The README installs from npm: `npx authwarden-cli`, `npm install -g authwarden-cli`.
+- The offline CVE snapshot is refreshed: 730 advisories for 31 packages, generated 2026-12-09.
 
 ### Fixed
 - `.github/`, `.gitlab/` and other directories whose names start with `.git` are scanned again; only `.git` itself is skipped. Secrets in CI workflow files were not reported.
