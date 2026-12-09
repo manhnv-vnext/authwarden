@@ -30,8 +30,9 @@ export function scanIaC(file) {
         hasUser = true;
       }
 
-      // Insecure curl pipe
-      if (/curl\s+[^|]+\|\s*(?:ba)?sh/i.test(line) || /wget\s+[^|]+\|\s*(?:ba)?sh/i.test(line)) {
+      // Insecure curl pipe. The shell must be a whole word: "| sha256sum" is the checksum check
+      // this rule recommends, while "| sudo bash" and "| zsh" run the script all the same.
+      if (/(?:curl|wget)\s+[^|]+\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da)?sh\b/i.test(line)) {
         findings.push({
           ruleId: 'IAC-002',
           severity: 'HIGH',
@@ -162,7 +163,7 @@ export function scanIaC(file) {
   if (file.ext === '.tf') {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (/acl\s*=\s*["']public-read["']/i.test(line) || /allow_public_access\s*=\s*true/i.test(line)) {
+      if (/acl\s*=\s*["']public-read(?:-write)?["']/i.test(line) || /allow_public_access\s*=\s*true/i.test(line)) {
         findings.push({
           ruleId: 'IAC-006',
           severity: 'CRITICAL',

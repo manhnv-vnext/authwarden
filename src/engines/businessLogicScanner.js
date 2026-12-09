@@ -32,7 +32,9 @@ const LOGIC_RULES = [
     test: (line, content, lines, idx) => {
       if (line.includes('test(') || line.includes('ruleId')) return false;
       const window = lines.slice(idx, Math.min(lines.length, idx + 10)).join('\n');
-      return /(?:if\s*\([^)]*balance\s*>=?[^)]*\)[\s\S]{0,120}balance\s*-=|coupon\.isUsed\s*===\s*false[\s\S]{0,120}coupon\.isUsed\s*=\s*true)/i.test(window);
+      const m = /(?:if\s*\([^)]*balance\s*>=?[^)]*\)[\s\S]{0,120}balance\s*-=|coupon\.isUsed\s*===\s*false[\s\S]{0,120}coupon\.isUsed\s*=\s*true)/i.exec(window);
+      // Every window that reaches the check would match; report only the line the check starts on
+      return !!m && m.index < line.length;
     }
   },
   {

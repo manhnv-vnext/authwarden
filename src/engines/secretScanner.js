@@ -33,7 +33,9 @@ export const SECRET_RULES = [
     name: 'Stripe Live Secret Key',
     severity: 'CRITICAL',
     type: 'stripe_key',
-    regex: /\b(sk_live_[0-9a-zA-Z]{24,34}|rk_live_[0-9a-zA-Z]{24,34})\b/g
+    // No upper bound: current keys are sk_live_51 plus ~97 characters, and a match cut
+    // short would be missed by the old \b or leave the tail unmasked
+    regex: /\b[sr]k_live_[0-9a-zA-Z]{24,}(?![0-9a-zA-Z])/g
   },
   {
     id: 'SEC-005',
@@ -63,7 +65,8 @@ export const SECRET_RULES = [
     name: 'Private Cryptographic Key',
     severity: 'CRITICAL',
     type: 'private_key',
-    regex: /-----BEGIN\s+(?:RSA|OPENSSH|EC|PGP|DSA)?\s*PRIVATE\s+KEY-----/g
+    // PGP armor ends in "KEY BLOCK-----" rather than "KEY-----"
+    regex: /-----BEGIN\s+(?:RSA|OPENSSH|EC|PGP|DSA)?\s*PRIVATE\s+KEY(?:\s+BLOCK)?-----/g
   },
   {
     id: 'SEC-009',
@@ -78,7 +81,8 @@ export const SECRET_RULES = [
     severity: 'HIGH',
     type: 'high_entropy_secret',
     entropyThreshold: 3.8,
-    regex: /(?:api[_-]?secret|api[_-]?key|secret[_-]?key|auth[_-]?token|access[_-]?token|private[_-]?key)\s*[:=]\s*['"]([a-zA-Z0-9_\-+/]{24,80})['"]/gi
+    // No upper bound: a longer value is no less secret, and the class cannot cross the quotes
+    regex: /(?:api[_-]?secret|api[_-]?key|secret[_-]?key|auth[_-]?token|access[_-]?token|private[_-]?key)\s*[:=]\s*['"]([a-zA-Z0-9_\-+/]{24,})['"]/gi
   }
 ];
 
@@ -104,7 +108,7 @@ export function redactSecret(secret) {
   return `${prefix}${'*'.repeat(Math.max(6, secret.length - 7))}${suffix}`;
 }
 
-const PRIVATE_KEY_MARKER = /-----BEGIN\s+(?:[A-Z]+\s+)?PRIVATE\s+KEY-----/;
+const PRIVATE_KEY_MARKER = /-----BEGIN\s+(?:[A-Z]+\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/;
 
 /** Masks only the password of a connection string so the host stays readable. */
 function maskConnectionString(value) {
@@ -238,5 +242,8 @@ export function scanSecrets(file, options = {}) {
     f.snippet = redactLine(lines[f.line - 1] || '', byLine.get(f.line));
   }
 
-  return findings;
+  // The generic entropy rule also matches `apiKey: "sk-..."`; a provider rule that already
+  // named the same value on that line says more, so the generic duplicate is dropped
+  return findings.filter(f => f.secretType !== 'high_entropy_secret' ||
+    !findings.some(o => o !== f && o.line === f.line && o.secretType !== 'high_entropy_secret' && o.rawSecret && f.rawSecret.includes(o.rawSecret)));
 }

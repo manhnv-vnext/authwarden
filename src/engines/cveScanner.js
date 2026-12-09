@@ -186,10 +186,14 @@ function getCandidateCodes(allFiles, exts = ['.js', '.jsx', '.ts', '.tsx', '.mjs
     return fileMap.get(extKey);
   }
 
+  // bin/ and obj/ hold generated sources only in .NET builds; elsewhere bin/ is where CLIs live,
+  // so excluding it for every ecosystem hid real imports
+  const dotnet = exts.includes('.cs');
   const codes = [];
   for (const f of allFiles) {
     if (!exts.includes(f.ext)) continue;
-    if (f.relative.includes('node_modules') || f.relative.includes('bin/') || f.relative.includes('obj/')) continue;
+    const rel = '/' + String(f.relative || '').replace(/\\/g, '/');
+    if (rel.includes('/node_modules/') || (dotnet && /\/(?:bin|obj)\//i.test(rel))) continue;
     try {
       const code = fs.readFileSync(f.path, 'utf8');
       codes.push(code);
@@ -243,7 +247,8 @@ export function checkPackageReachable(pkgName, allFiles, ecosystem = 'npm') {
   }
 
   const escaped = pkgName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const importRegex = new RegExp(`(?:from\\s+['"]${escaped}(?:\\/[^'"]*)?['"]|require\\s*\\(\\s*['"]${escaped}(?:\\/[^'"]*)?['"]\\)|import\\s*\\(['"]${escaped}(?:\\/[^'"]*)?['"]\\))`, 'i');
+  // import 'pkg' (side effects only) loads the package as surely as import x from 'pkg'
+  const importRegex = new RegExp(`(?:\\b(?:from|import)\\s*['"]${escaped}(?:\\/[^'"]*)?['"]|require\\s*\\(\\s*['"]${escaped}(?:\\/[^'"]*)?['"]\\)|import\\s*\\(['"]${escaped}(?:\\/[^'"]*)?['"]\\))`, 'i');
 
   const codes = getCandidateCodes(allFiles, ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue']);
   for (const code of codes) {

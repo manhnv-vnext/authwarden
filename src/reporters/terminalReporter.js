@@ -1,6 +1,11 @@
 import { colors, badge } from '../utils/colors.js';
 import { VERSION } from '../utils/version.js';
 
+// Finding text comes from the scanned files. Raw control characters (ESC, CSI, BEL...) would let a
+// hostile repository rewrite the terminal, hide findings or set the window title, so they are
+// printed as visible \xNN escapes instead. Tab is harmless and kept.
+const safe = (v) => String(v ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, c => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+
 export function printTerminalReport(scanResult) {
   const { findings, stats, targetDir } = scanResult;
 
@@ -13,7 +18,7 @@ export function printTerminalReport(scanResult) {
   console.log(colors.gray(' ──────────────────────────────────────────────────────────────────────────'));
   
   // Target & Environment Info
-  console.log(` ${colors.green('✔')} Target: ${colors.bold(targetDir)}`);
+  console.log(` ${colors.green('✔')} Target: ${colors.bold(safe(targetDir))}`);
   if (stats.frameworks?.length) {
     console.log(` ${colors.green('✔')} Frameworks: ${stats.frameworks.map(f => colors.cyan(f)).join(', ')}`);
   }
@@ -35,7 +40,7 @@ export function printTerminalReport(scanResult) {
     console.log(` ${colors.cyan('ℹ')} Suppressed: ${colors.bold(stats.suppressed.config || 0)} by configuration, ${colors.bold(stats.suppressed.inline || 0)} by inline comments`);
   }
   for (const warning of stats.warnings || []) {
-    console.log(` ${colors.yellow('▲')} ${warning}`);
+    console.log(` ${colors.yellow('▲')} ${safe(warning)}`);
   }
 
   // Coverage Transparency Scorecard
@@ -80,23 +85,23 @@ export function printTerminalReport(scanResult) {
         : ` ${colors.gray('(Revoked / Inactive)')}`;
     }
 
-    console.log(` ${sevBadge} ${colors.bold(finding.ruleId)}: ${colors.bold(finding.title)}${verifyBadge}`);
-    console.log(`   ${colors.gray('Location:')} ${colors.cyan(finding.file + ':' + finding.line)}`);
+    console.log(` ${sevBadge} ${colors.bold(safe(finding.ruleId))}: ${colors.bold(safe(finding.title))}${verifyBadge}`);
+    console.log(`   ${colors.gray('Location:')} ${colors.cyan(safe(finding.file + ':' + finding.line))}`);
 
     if (finding.snippet) {
-      console.log(`   ${colors.gray('Snippet:')}  ${colors.red(finding.snippet)}`);
+      console.log(`   ${colors.gray('Snippet:')}  ${colors.red(safe(finding.snippet))}`);
     }
     if (finding.dataFlow) {
-      console.log(`   ${colors.yellow('Data Flow:')} Line ${finding.dataFlow.sourceLine} [${colors.gray(finding.dataFlow.sourceCode)}] ${colors.cyan('➔')} Line ${finding.dataFlow.sinkLine} [${colors.red(finding.dataFlow.sinkCode)}]`);
+      console.log(`   ${colors.yellow('Data Flow:')} Line ${finding.dataFlow.sourceLine} [${colors.gray(safe(finding.dataFlow.sourceCode))}] ${colors.cyan('➔')} Line ${finding.dataFlow.sinkLine} [${colors.red(safe(finding.dataFlow.sinkCode))}]`);
     }
     if (finding.confidence) {
-      console.log(`   ${colors.gray('Confidence:')} ${finding.confidence}${finding.cwe ? colors.gray(' · ' + finding.cwe) : ''}`);
+      console.log(`   ${colors.gray('Confidence:')} ${safe(finding.confidence)}${finding.cwe ? colors.gray(' · ' + safe(finding.cwe)) : ''}`);
     }
     if (finding.description) {
-      console.log(`   ${colors.gray('Detail:')}   ${finding.description}`);
+      console.log(`   ${colors.gray('Detail:')}   ${safe(finding.description)}`);
     }
     if (finding.remediation) {
-      console.log(`   ${colors.green('Fix:')}      ${finding.remediation}`);
+      console.log(`   ${colors.green('Fix:')}      ${safe(finding.remediation)}`);
     }
     console.log('');
   });

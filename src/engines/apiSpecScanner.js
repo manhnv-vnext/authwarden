@@ -46,7 +46,8 @@ export async function scanApiSpecs(file, allFiles = [], options = {}) {
   // Check 2: Credential Defined in Query Parameter (SPEC-003)
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
-    if (/(?:name\s*:\s*|["']name["']\s*:\s*)["']?(?:api_?key|token|access_?token|secret|auth)["']?/i.test(line)) {
+    // The name has to end where the credential word ends, or "author" reads as "auth"
+    if (/(?:name\s*:\s*|["']name["']\s*:\s*)["']?(?:api_?key|token|access_?token|secret|auth)["']?(?=[\s,}\]]|$)/i.test(line)) {
       // Check surrounding lines for 'in: query'
       const window = lines.slice(Math.max(0, idx - 5), Math.min(lines.length, idx + 6)).join('\n');
       if (/(?:in\s*:\s*|["']in["']\s*:\s*)["']?query["']?/i.test(window)) {
@@ -130,7 +131,10 @@ export async function scanApiSpecs(file, allFiles = [], options = {}) {
     // Zero-dependency YAML Spec Auditor
     const hasGlobalSecurity = /(?:^|\n)security\s*:\s*\n\s*-\s*\w+/m.test(content) || /(?:^|\n)security\s*:\s*\[\s*\{/m.test(content);
     let currentRoute = null;
+    let routeIndent = 0;
+    let childIndent = null;
     let currentMethod = null;
+    let methodIndent = 0;
     let currentMethodLine = 0;
     let methodHasSecurity = false;
 
@@ -151,24 +155,44 @@ export async function scanApiSpecs(file, allFiles = [], options = {}) {
       methodHasSecurity = false;
     };
 
+    // Indentation is relative to the path line, so specs indented by 2, 4 or any other width
+    // all work: operations are the path's direct children, security keys sit below an operation.
+    const indentOf = (l) => l.match(/^ */)[0].length;
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      if (!line.trim() || /^\s*#/.test(line)) continue;
       const routeMatch = line.match(/^\s{2,4}(['"]?(\/(?:api\/)?[a-zA-Z0-9_\-\/{}]*)['"]?)\s*:/);
       if (routeMatch) {
         flushMethod();
         const rPath = routeMatch[2];
         currentRoute = /(?:admin|internal|payment|credit|vault)/i.test(rPath) ? rPath : null;
+        routeIndent = indentOf(line);
+        childIndent = null;
         continue;
       }
       if (currentRoute) {
-        const methodMatch = line.match(/^\s{4,6}(get|post|put|delete|patch)\s*:/i);
+        const indent = indentOf(line);
+        if (indent <= routeIndent) {
+          // Back at the path's level or above (next top-level key such as components:)
+          flushMethod();
+          currentRoute = null;
+          continue;
+        }
+        if (childIndent === null) childIndent = indent;
+        const methodMatch = indent === childIndent && line.match(/^\s*(get|post|put|delete|patch)\s*:/i);
         if (methodMatch) {
           flushMethod();
           currentMethod = methodMatch[1].toLowerCase();
           currentMethodLine = i + 1;
+          methodIndent = indent;
           continue;
         }
-        if (currentMethod && /^\s{6,10}security\s*:/i.test(line)) {
+        if (currentMethod && indent <= methodIndent) {
+          // A sibling of the operation (parameters:, summary:) ends it
+          flushMethod();
+          continue;
+        }
+        if (currentMethod && /^\s*security\s*:/i.test(line) && indent > methodIndent) {
           methodHasSecurity = true;
         }
       }

@@ -1,4 +1,4 @@
-import { readText, getLines, isTestPath } from '../utils/fileContext.js';
+import { readText, getLines, getSkeleton, isTestPath } from '../utils/fileContext.js';
 
 /**
  * SAST (Static Application Security Testing) & Taint-Lite Engine
@@ -27,7 +27,10 @@ export const SAST_RULES = [
     cwe: 'CWE-78',
     owasp: 'A03:2021-Injection',
     languages: ['.js', '.jsx', '.ts', '.tsx', '.py', '.php', '.cs'],
-    regex: /(?:\bchild_process\.|(?<![\w$.]))(?:exec|execSync|system|popen)\s*\([^)]*?(?:\breq\.(?:query|body|params)|\brequest\.|\$_(?:GET|POST|REQUEST))|\bProcess\.Start\s*\([^)]*?\+/i,
+    // Bare calls (PHP system/exec), child_process.* and Python os.system / os.popen; other
+    // dotted calls stay excluded so obj.exec() / re.exec() are not shell calls. Python's
+    // subprocess only goes through a shell with shell=True (getoutput always does).
+    regex: /(?:\bchild_process\.|\bos\.|(?<![\w$.]))(?:exec|execSync|system|popen)\s*\([^)]*?(?:\breq\.(?:query|body|params)|\brequest\.|\$_(?:GET|POST|REQUEST))|\bsubprocess\.(?:run|call|Popen|check_call|check_output)\s*\((?=[^\n]*\bshell\s*=\s*True\b)[^)]*?\brequest\.|\bsubprocess\.(?:getoutput|getstatusoutput)\s*\([^)]*?\brequest\.|\bProcess\.Start\s*\([^)]*?\+/i,
     description: 'Untrusted user input passed directly to system shell execution.',
     remediation: 'Avoid executing shell commands. Use `execFile` or `spawn` with an argument array instead of a shell string.'
   },
@@ -92,7 +95,8 @@ export const SAST_RULES = [
     cwe: 'CWE-502',
     owasp: 'A08:2021-Software and Data Integrity Failures',
     languages: ['.py', '.cs'],
-    regex: /(?:pickle\.loads|pickle\.load|yaml\.load)\s*\([^)]*?(?:request|input|file|data)|TypeNameHandling\s*=\s*TypeNameHandling\.(?:All|Auto|Objects)|BinaryFormatter\.(?:Deserialize)\s*\(/i,
+    // yaml.load with SafeLoader / CSafeLoader / BaseLoader builds no Python objects, so it is safe
+    regex: /(?:pickle\.loads?\s*\(|yaml\.load\s*\((?![^\n]*\bC?(?:Safe|Base)Loader\b))[^)]*?(?:request|input|file|data)|TypeNameHandling\s*=\s*TypeNameHandling\.(?:All|Auto|Objects)|BinaryFormatter\.(?:Deserialize)\s*\(/i,
     description: 'Deserializing untrusted data with pickle, unsafe yaml.load, or TypeNameHandling.All allows remote code execution.',
     remediation: 'Use safe serialization formats like JSON, avoid TypeNameHandling.All, or use `yaml.safe_load()` in PyYAML.'
   },
@@ -196,6 +200,218 @@ function escapeRegex(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const ALL_SINKS = TAINT_SINKS.map(s => s.id);
+
+// A value that is wholly one of these calls is safe for the listed sinks. A numeric cast
+// is safe everywhere; basename only strips directories, so it protects file paths alone;
+// encodeURIComponent keeps quotes and "..", so it protects only URLs.
+const SANITISERS = [
+  { re: /^(?:path\.)?basename$/, sinks: ['TAINT-003'] },
+  { re: /^(?:parseInt|parseFloat|Number|Math\.(?:floor|round|trunc|ceil))$/, sinks: ALL_SINKS },
+  { re: /^encodeURIComponent$/, sinks: ['TAINT-004'] }
+];
+
+/** Sink ids the expression is sanitised for when it is a single sanitiser call (optionally `|| constant`). */
+function sanitisedFor(expr) {
+  const text = expr.replace(/\/\/.*$/, '').trim().replace(/;$/, '').trim();
+  const m = text.match(/^(?:await\s+)?([A-Za-z_$][\w$.]*)\s*\(/);
+  if (!m) return [];
+  const rule = SANITISERS.find(r => r.re.test(m[1]));
+  if (!rule) return [];
+  let depth = 0;
+  let close = -1;
+  for (let k = m[0].length - 1; k < text.length; k++) {
+    if (text[k] === '(') depth++;
+    else if (text[k] === ')' && --depth === 0) { close = k; break; }
+  }
+  if (close === -1) return [];
+  const rest = text.slice(close + 1).trim();
+  if (rest && !/^(?:\|\||\?\?)\s*(?:-?\d+(?:\.\d+)?|null|undefined|'[^'\\]*'|"[^"\\]*")$/.test(rest)) return [];
+  return rule.sinks;
+}
+
+/**
+ * Brace blocks of a skeleton indexed for "innermost block around an offset" lookups in
+ * O(log n + depth), so scoping every tracked declaration stays linear on large files.
+ * Block -1 is the whole file; an unclosed block runs to the end.
+ */
+function blockIndex(skeleton) {
+  const opens = [];
+  const closes = [];
+  const parent = [];
+  const stack = [];
+  for (let i = 0; i < skeleton.length; i++) {
+    const c = skeleton.charCodeAt(i);
+    if (c === 123) { // {
+      parent.push(stack.length ? stack[stack.length - 1] : -1);
+      stack.push(opens.length);
+      opens.push(i);
+      closes.push(skeleton.length);
+    } else if (c === 125 && stack.length) { // }
+      closes[stack.pop()] = i;
+    }
+  }
+  const contains = (b, off) => b === -1 || (opens[b] < off && off < closes[b]);
+  const innermost = (off) => {
+    let lo = 0;
+    let hi = opens.length - 1;
+    let k = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (opens[mid] < off) { k = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    while (k !== -1 && !contains(k, off)) k = parent[k];
+    return k;
+  };
+  const closeOf = (b) => (b === -1 ? Infinity : closes[b]);
+  return { contains, innermost, closeOf };
+}
+
+const SINK_HINT = /\b(?:exec|execSync|spawn|spawnSync|query|execute|raw|\$queryRawUnsafe|readFile|readFileSync|createReadStream|sendFile|download|fetch|get|post)\s*\(/;
+
+/**
+ * Line-based taint tracking for JS/TS. Each declaration of a tracked name is recorded with
+ * the brace block it lives in; a sink sees the latest earlier record whose block encloses
+ * it, so a same-named variable in another function, or one reassigned to a constant, is
+ * not mistaken for request input.
+ */
+function scanTaint(content, lines, skeleton, relPath) {
+  const findings = [];
+  let blocks = null; // built on first need: most files never assign from request input
+  const lineStarts = [0];
+  for (let k = 0; k < content.length; k++) if (content.charCodeAt(k) === 10) lineStarts.push(k + 1);
+
+  const records = new Map(); // name -> [{ line, block, tainted, safeFor }] in line order
+  const taintedNames = new Set();
+  const nameRegex = new Map();
+  const sinkRegex = new Map();
+  const wordRe = (v) => {
+    if (!nameRegex.has(v)) nameRegex.set(v, new RegExp(`\\b${escapeRegex(v)}\\b`));
+    return nameRegex.get(v);
+  };
+  const sinkRe = (rule, v) => {
+    const key = rule.id + '\u0000' + v;
+    if (!sinkRegex.has(key)) sinkRegex.set(key, rule.sinkRegex(escapeRegex(v)));
+    return sinkRegex.get(key);
+  };
+  const innermost = (off) => (blocks || (blocks = blockIndex(skeleton))).innermost(off);
+  const visible = (name, off, line) => {
+    const list = records.get(name);
+    if (!list) return null;
+    const idx = blocks || (blocks = blockIndex(skeleton));
+    // Records whose block closed before this line can never be seen again (lines only move
+    // forward), so they are dropped as they are passed over; this keeps lookups amortised
+    // linear when many functions reuse one name.
+    const kept = [];
+    let hit = null;
+    let k = list.length - 1;
+    for (; k >= 0; k--) {
+      const r = list[k];
+      if (r.line >= line) { kept.push(r); continue; }
+      if (idx.contains(r.block, off)) { hit = r; break; }
+      if (idx.closeOf(r.block) >= lineStarts[line]) kept.push(r);
+    }
+    if (kept.length !== list.length - 1 - k) {
+      list.length = k + 1;
+      for (let j = kept.length - 1; j >= 0; j--) list.push(kept[j]);
+    }
+    return hit;
+  };
+  const record = (name, rec) => {
+    if (!records.has(name)) records.set(name, []);
+    records.get(name).push(rec);
+    if (rec.tainted) taintedNames.add(name);
+  };
+
+  /** null when the expression carries no request input, else the sink ids it is safe for. */
+  const exprTaint = (expr, off, line) => {
+    let safe = null;
+    if (TAINT_SOURCE.test(expr)) safe = new Set();
+    for (const v of taintedNames) {
+      if (!wordRe(v).test(expr)) continue;
+      const r = visible(v, off, line);
+      if (!r || !r.tainted) continue;
+      safe = safe === null ? new Set(r.safeFor) : new Set([...safe].filter(id => r.safeFor.has(id)));
+    }
+    if (safe === null) return null;
+    for (const id of sanitisedFor(expr)) safe.add(id);
+    return ALL_SINKS.every(id => safe.has(id)) ? null : safe;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const lineText = lines[i];
+    const trimmed = lineText.trim();
+    if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+
+    // Declaration: const x = req.body.foo
+    const assign = lineText.match(/\b(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*(.+)$/);
+    if (assign) {
+      const [, target, expr] = assign;
+      const off = lineStarts[i] + assign.index;
+      const names = target.startsWith('{')
+        ? target.slice(1, -1).split(',').map(s => s.split(':').pop().split('=')[0].trim()).filter(Boolean)
+        : [target];
+      const safe = exprTaint(expr, off, i);
+      for (const n of names) {
+        // An untainted declaration only matters when it can shadow a tainted one
+        if (safe || records.has(n)) record(n, { line: i, block: innermost(off), tainted: !!safe, safeFor: safe || new Set() });
+      }
+    } else {
+      // Reassignment of a tracked name at the start of a statement: x = ...
+      const re = lineText.match(/^\s*([A-Za-z_$][\w$]*)\s*=(?![=>])\s*(.+)$/);
+      if (re && records.has(re[1])) {
+        const [, name, expr] = re;
+        const off = lineStarts[i] + re.index + re[0].indexOf(name);
+        const prev = visible(name, off, i);
+        if (prev) {
+          const safe = exprTaint(expr, off, i);
+          if (safe) {
+            record(name, { line: i, block: prev.block, tainted: true, safeFor: safe });
+          } else if (prev.tainted && innermost(off) === prev.block) {
+            // Unconditional overwrite in the declaring block; one inside an if / loop may not run
+            record(name, { line: i, block: prev.block, tainted: false, safeFor: new Set() });
+          }
+        }
+      }
+    }
+
+    if (taintedNames.size === 0 || !SINK_HINT.test(lineText)) continue;
+
+    for (const variable of taintedNames) {
+      for (const sinkRule of TAINT_SINKS) {
+        // SQL text is a plain string literal and the variable is a bound parameter: not injectable
+        if (sinkRule.id === 'TAINT-002' && /\.(?:query|execute|raw)\s*\(\s*(['"])(?:(?!\1)[^\\])*\1\s*,/.test(lineText)) {
+          continue;
+        }
+        const m = sinkRe(sinkRule, variable).exec(lineText);
+        if (!m) continue;
+        // Only a record made before this line and in scope here counts
+        const src = visible(variable, lineStarts[i] + m.index, i);
+        if (!src || !src.tainted || src.safeFor.has(sinkRule.id)) continue;
+        const assignedLine = src.line;
+        findings.push({
+          ruleId: sinkRule.id,
+          severity: sinkRule.severity,
+          title: sinkRule.title,
+          file: relPath,
+          line: i + 1,
+          snippet: trimmed,
+          dataFlow: {
+            sourceLine: assignedLine + 1,
+            sourceCode: lines[assignedLine].trim(),
+            sinkLine: i + 1,
+            sinkCode: trimmed,
+            variable
+          },
+          description: `${sinkRule.description} (Variable \`${variable}\` assigned from request input at line ${assignedLine + 1} reaches sink at line ${i + 1}).`,
+          remediation: sinkRule.remediation
+        });
+      }
+    }
+  }
+  return findings;
+}
+
 export function scanSAST(file) {
   const findings = [];
   const content = readText(file);
@@ -254,58 +470,7 @@ export function scanSAST(file) {
   // 2. Intra-File Taint Tracking
   const taintExts = ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs'];
   if (taintExts.includes(file.ext)) {
-    const tainted = new Map(); // varName -> lineIndex
-
-    for (let i = 0; i < lines.length; i++) {
-      const lineText = lines[i];
-      const trimmed = lineText.trim();
-      if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
-
-      // Variable assignment tracking: const x = req.body.foo
-      const assign = lineText.match(/\b(?:const|let|var)\s+(\{[^}]*\}|[A-Za-z_$][\w$]*)\s*=\s*(.+)$/);
-      if (assign) {
-        const [, target, expr] = assign;
-        const fromTainted = [...tainted.keys()].some(v => new RegExp(`\\b${escapeRegex(v)}\\b`).test(expr));
-        if (TAINT_SOURCE.test(expr) || fromTainted) {
-          const names = target.startsWith('{')
-            ? target.slice(1, -1).split(',').map(s => s.split(':').pop().split('=')[0].trim()).filter(Boolean)
-            : [target];
-          names.forEach(n => tainted.set(n, i));
-        }
-      }
-
-      // Check sinks
-      for (const [variable, assignedLine] of tainted) {
-        // Only evaluate sinks that appear after the assignment
-        if (i <= assignedLine) continue;
-
-        for (const sinkRule of TAINT_SINKS) {
-          // SQL text is a plain string literal and the variable is a bound parameter: not injectable
-          if (sinkRule.id === 'TAINT-002' && /\.(?:query|execute|raw)\s*\(\s*(['"])(?:(?!\1)[^\\])*\1\s*,/.test(lineText)) {
-            continue;
-          }
-          if (sinkRule.sinkRegex(escapeRegex(variable)).test(lineText)) {
-            findings.push({
-              ruleId: sinkRule.id,
-              severity: sinkRule.severity,
-              title: sinkRule.title,
-              file: relPath,
-              line: i + 1,
-              snippet: trimmed,
-              dataFlow: {
-                sourceLine: assignedLine + 1,
-                sourceCode: lines[assignedLine].trim(),
-                sinkLine: i + 1,
-                sinkCode: trimmed,
-                variable
-              },
-              description: `${sinkRule.description} (Variable \`${variable}\` assigned from request input at line ${assignedLine + 1} reaches sink at line ${i + 1}).`,
-              remediation: sinkRule.remediation
-            });
-          }
-        }
-      }
-    }
+    findings.push(...scanTaint(content, lines, getSkeleton(file), relPath));
   }
 
   return findings;

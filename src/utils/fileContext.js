@@ -83,14 +83,15 @@ const SLASH_COMMENT_EXTS = new Set([
 const JS_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
 
 // A "/" after one of these starts a regex literal rather than a division
-const REGEX_PRECEDERS = new Set(['', '(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';', '+', '-', '*', '%', '~', '^']);
+// ('=>' is an arrow: `l => /re/.test(l)` returns a regex, it does not divide)
+const REGEX_PRECEDERS = new Set(['', '(', ',', '=', '=>', ':', '[', '!', '&', '|', '?', '{', '}', ';', '+', '-', '*', '%', '~', '^']);
 const REGEX_KEYWORDS = new Set(['return', 'typeof', 'case', 'in', 'of', 'void', 'delete', 'throw', 'new', 'do', 'else', 'yield', 'await']);
 
 /**
  * Produces the `code` and `skeleton` views of a source text.
  * Understands line / block comments, quoted strings, JS template literals
  * (including `${}` expressions), JS regex literals, Python triple-quoted
- * strings and C# verbatim strings. Unterminated single-line strings end at the
+ * strings, C# verbatim strings and Go raw (backtick) strings. Unterminated single-line strings end at the
  * line break, so prose such as JSX text with an apostrophe cannot swallow the file.
  */
 export function maskSource(content, ext = '.js') {
@@ -101,6 +102,7 @@ export function maskSource(content, ext = '.js') {
   const python = e === '.py';
   const csharp = e === '.cs';
   const rawTriple = csharp || e === '.java' || e === '.kt';
+  const go = e === '.go';
 
   const n = content.length;
   const code = content.split('');
@@ -206,6 +208,17 @@ export function maskSource(content, ext = '.js') {
       lastSig = ch;
       continue;
     }
+    // Go raw strings: `...` may span lines and has no escapes or interpolation, so a
+    // regexp such as `^/assets/*` must not be read as the start of a block comment
+    if (go && ch === '`') {
+      const close = content.indexOf('`', i + 1);
+      if (close !== -1) {
+        blank(skel, i + 1, close);
+        i = close + 1;
+        lastSig = '`';
+        continue;
+      }
+    }
     if (jsLike && ch === '`') {
       stack.push({ type: 'template' });
       i++;
@@ -252,7 +265,7 @@ export function maskSource(content, ext = '.js') {
       lastWord = /[A-Za-z0-9_$]/.test(prev || '') ? lastWord + ch : ch;
       lastSig = ch;
     } else {
-      lastSig = ch;
+      lastSig = ch === '>' && content[i - 1] === '=' ? '=>' : ch;
       lastWord = '';
     }
     i++;

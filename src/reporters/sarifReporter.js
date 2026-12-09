@@ -12,6 +12,12 @@ const HELP_URI = 'https://github.com/manhnv-vnext/authwarden#-rule-catalog';
 const SECURITY_SEVERITY = { CRITICAL: '9.5', HIGH: '8.0', MEDIUM: '5.5', LOW: '3.0' };
 const PRECISION = { HIGH: 'high', MEDIUM: 'medium', LOW: 'low' };
 
+// SARIF wants artifactLocation.uri to be a URI reference: a "#" or "?" in a file name would
+// otherwise be read as a fragment or query and spaces are not allowed at all.
+function artifactUri(file) {
+  return encodeURI(String(file ?? '').replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
+}
+
 function sarifLevel(severity) {
   return severity === 'CRITICAL' || severity === 'HIGH' ? 'error' : 'warning';
 }
@@ -52,7 +58,7 @@ export function generateSarif(scanResult) {
     locations: [
       {
         physicalLocation: {
-          artifactLocation: { uri: f.file },
+          artifactLocation: { uri: artifactUri(f.file) },
           region: {
             startLine: Math.max(1, f.line || 1)
           }
@@ -84,10 +90,12 @@ export function generateSarif(scanResult) {
   }, null, 2);
 }
 
-// Report text comes from scanned files, so nothing may break out of its Markdown context
-const mdText = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+// Report text comes from scanned files, so nothing may break out of its Markdown context. Control
+// characters are shown as \xNN so a step summary printed to a terminal cannot carry escape sequences.
+const ctrl = (v) => String(v ?? '').replace(/[\r\n]+/g, ' ').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, c => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+const mdText = (v) => ctrl(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/([\\`*_\[\]()|!#])/g, '\\$1');
-const mdCode = (v) => '`' + String(v ?? '').replace(/[\r\n]+/g, ' ').replace(/`/g, "'").replace(/\|/g, '\\|').replace(/</g, '‹').replace(/>/g, '›').slice(0, 300) + '`';
+const mdCode = (v) => '`' + ctrl(v).replace(/`/g, "'").replace(/\|/g, '\\|').replace(/</g, '‹').replace(/>/g, '›').slice(0, 300) + '`';
 
 export function generateMarkdown(scanResult) {
   const { findings, stats } = scanResult;

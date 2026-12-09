@@ -22,12 +22,48 @@
 - Long OpenAI keys (`sk-proj-…`, about 164 characters with inner dashes) are masked in full. Before, SEC-003 stopped at 80 characters, so the rest of the key appeared in snippets, SARIF and HTML reports.
 - A connection-string password that contains spaces is masked in full.
 - SAST, TAINT, LOGIC and custom-rule findings no longer print secrets. A secret found on a line is masked in every other finding's snippet and data-flow code. A baseline entry for such a line no longer matches, because its snippet changed.
+- The terminal and Markdown reports print control characters from scanned files as visible `\xNN` text. Before, a repository could hide findings with ANSI escape codes, even with `--untrusted`.
 - SEC-007 (ADO.NET connection strings) no longer backtracks for seconds on long lines that have `Server=` and `User` but no password. 60 repeated connection strings on one line took 4.3 s and now take 1 ms.
+
+### Fixed: missed routes and secrets
+- ASP.NET Core actions with nullable, array or nested generic return types, `virtual`/`override`/`new`/`sealed` modifiers, or attribute lists such as `[HttpPost("x"), AllowAnonymous]` are inventoried and checked.
+- `[controller]` and `[action]` in ASP.NET Core route templates are replaced with the controller and action names. `AdminController` with `[Route("api/[controller]")]` is now `/api/Admin/...` and gets the admin-route check. Baseline entries for these routes will not match.
+- Express and Fastify routes on variables with other names (`const adminRouter = express.Router()`, `const server = Fastify()`) are inventoried and checked.
+- Stripe live keys longer than 34 characters (current `sk_live_51...` keys), generic secrets longer than 80 characters, and PGP private key blocks are detected.
+- Go raw strings (backticks) and a regex right after `=>` in JavaScript no longer hide the rest of the file from every engine.
+- SAST-002 covers Python `os.system`, `os.popen`, `subprocess.getoutput`, and `subprocess.*` calls with `shell=True` when they receive request input.
+- package-lock v1 nested dependencies are checked.
+- MCP-001 judges each MCP server on its own. Before, a `docker` server anywhere in the file hid an unsandboxed shell server.
+- IAC-006 flags `acl = "public-read-write"`.
+- SPEC-001 works with OpenAPI YAML indented by four spaces.
+- SUPPLY-002 flags GitHub shorthand (`org/repo#ref`), `git://`, `git@`, `gitlab:`, `bitbucket:` and `gist:` dependencies.
+
+### Fixed: false findings and wrong locations
+- Dependency findings point at the line that declares the package. Before, they pointed at the first line containing its name, so `"ip"` in a description or `flask-cors` above `flask` took the finding and inline ignores had no effect. Baseline entries for these findings may stop matching.
+- go.mod: only `require` entries are dependencies, and `replace` targets are applied. `exclude`, `retract` and the left side of `replace` no longer produce CVE findings.
+- Reachability counts imports from `bin/` outside .NET projects, and side-effect imports such as `import 'pkg'`.
+- MCP-003 ignores env values that only reference a variable (`${GITHUB_TOKEN}`, `${env:X}`, `${input:x}`).
+- IAC-002 no longer fires on `| sha256sum` and other pipes into commands whose name starts with "sh".
+- SPEC-003 no longer treats parameter names such as `author` as credentials.
+- SUPPLY-001 no longer matches script names such as `fetch-prebuilt.js`.
+- SAST-007 no longer flags `yaml.load` with `SafeLoader`, `CSafeLoader` or `BaseLoader`.
+- Taint tracking is scoped to the enclosing block. A reassignment to a constant clears taint. `path.basename` counts as a sanitiser for file sinks, numeric casts count for all sinks, and `encodeURIComponent` counts for HTTP sinks. TAINT findings that crossed function boundaries are gone. A `var` declared inside a block and used after it is no longer tracked.
+- LOGIC-002 reports a check-then-act once, on the line of the check. Before, it reported every line up to nine lines above.
+- A generic SEC-010 finding is dropped when a provider rule already reported the same secret on that line.
+- SARIF `artifactLocation.uri` is percent-encoded, so paths with spaces, `#` or `?` are valid.
+
+### Performance
+- The SAST engine took 23 s on a 2 MB JavaScript file and now takes 0.17 s.
 
 ### Fixed: routes wrongly reported as protected
 - Pages Router handlers that branch on `const { method } = req; if (method === 'POST')` are judged per method. A check in the POST branch no longer protects the DELETE branch.
 - In `const { data: { user } } = await supabase.auth.getUser()`, only `user` holds the caller's identity. A later `if (!data)` on an unrelated query result is no longer taken as an auth check.
 - FastAPI `from . import users` resolves to the module next to the importing file. Before, it resolved to the first `users.py` anywhere in the project, so `include_router` prefixes and dependencies attached to the wrong router.
+
+### Fixed: routes wrongly reported as unprotected
+- Express `router.route(p).all(requireAuth).get(...)` protects the verbs chained after `.all()`.
+- Flask views with a comment on the `def` line, or in CRLF files, keep their in-view auth check. A one-line `def f(): return x` body no longer runs into the next function.
+- A TypeScript return type such as `): Promise<{ ok: boolean }> {` is no longer taken for the function body.
 
 ## 1.13.1
 

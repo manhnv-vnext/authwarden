@@ -897,13 +897,43 @@ function resolvePyModule(pyRels, dotted, fromRel) {
     .find(c => pyRels.includes(c.replace(/^\//, ''))) || null;
 }
 
-/** Body of a Python function whose `def` starts at defIndex: the lines indented deeper than the def. */
+/**
+ * Index of the colon that ends a `def` / `class` header starting at `from`, or -1.
+ * Brackets are balanced so a default (x={}), a lambda or a `-> dict[str, int]` return
+ * annotation does not end the header early; strings and comments are skipped.
+ */
+function pyHeaderColon(text, from) {
+  let depth = 0;
+  const max = Math.min(text.length, from + 5000);
+  for (let i = from; i < max; i++) {
+    const ch = text[i];
+    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    else if (ch === ')' || ch === ']' || ch === '}') depth--;
+    else if (ch === ':' && depth <= 0) return i;
+    else if (ch === '#') { const nl = text.indexOf('\n', i); if (nl === -1) return -1; i = nl; }
+    else if (ch === '"' || ch === "'") {
+      let j = i + 1;
+      while (j < max && text[j] !== ch && text[j] !== '\n') j += text[j] === '\\' ? 2 : 1;
+      i = j;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Body of a Python function whose `def` starts at defIndex: the lines indented deeper than the def.
+ * The header may end in a comment (blanked to spaces in the code view) or a CRLF line break.
+ */
 export function pyFunctionBody(text, defIndex) {
   const lineStart = text.lastIndexOf('\n', defIndex) + 1;
   const indent = (text.slice(lineStart, defIndex).match(/^[ \t]*/) || [''])[0].length;
-  const colon = text.indexOf(':\n', defIndex);
+  const colon = pyHeaderColon(text, defIndex);
   if (colon === -1) return '';
-  let end = colon + 2;
+  const lineEnd = text.indexOf('\n', colon);
+  if (lineEnd === -1) return text.slice(colon);
+  // def f(): return x — the body is the rest of the header line
+  if (text.slice(colon + 1, lineEnd).replace(/#.*/, '').trim()) return text.slice(colon, lineEnd);
+  let end = lineEnd + 1;
   for (;;) {
     const next = text.indexOf('\n', end);
     const line = text.slice(end, next === -1 ? text.length : next);

@@ -41,6 +41,43 @@ const RATE_LIMIT_SIGNALS = [
 const JS_ROUTE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
 
 
+/**
+ * Index of the `{` that opens the body of a function whose parameter list closes at `close`,
+ * or -1 when none follows within `limit` characters. A TypeScript return annotation may sit in
+ * between, `(req): Promise<{ ok: boolean }> {`, and its object-type braces are not the body:
+ * a `{` at depth 0 opens the body only once a type has been read (not right after `:`, `|`,
+ * `&`, `,`, `(`, `<` or a function-type `=>`). For an arrow function the body follows the `=>`.
+ */
+function bodyBraceAfter(skeleton, close, { arrow = false, limit = 300 } = {}) {
+  const max = Math.min(skeleton.length, close + 1 + limit);
+  let i = close + 1;
+  while (i < max && /\s/.test(skeleton[i])) i++;
+  if (skeleton[i] !== ':') {
+    const b = skeleton.indexOf('{', close);
+    return b !== -1 && b - close <= limit ? b : -1;
+  }
+  let depth = 0;
+  let last = ':';
+  for (i++; i < max; i++) {
+    const ch = skeleton[i];
+    if (/\s/.test(ch)) continue;
+    if (ch === '=' && skeleton[i + 1] === '>') {
+      if (arrow && depth === 0) {
+        const b = skeleton.indexOf('{', i);
+        return b !== -1 && b < max ? b : -1;
+      }
+      i++;
+      last = '=';
+      continue;
+    }
+    if (ch === '{' && depth === 0 && !arrow && !/[:|&,(<=?]/.test(last)) return i;
+    if (ch === '{' || ch === '(' || ch === '[' || ch === '<') depth++;
+    else if (ch === '}' || ch === ')' || ch === ']' || ch === '>') depth--;
+    last = ch;
+  }
+  return -1;
+}
+
 /** Body range [open, close] of a function named `name` (or the default export when name is null) in a skeleton. */
 function functionBodyIn(skeleton, name) {
   let decl;
@@ -52,10 +89,8 @@ function functionBodyIn(skeleton, name) {
   }
   if (!decl) return null;
   const [, close] = balancedRange(skeleton, decl.index + decl[0].length - 1);
-  const rest = skeleton.slice(close, close + 300);
-  const brace = rest.search(/\{/);
-  if (brace === -1) return null;
-  return balancedRange(skeleton, close + brace);
+  const brace = bodyBraceAfter(skeleton, close, { arrow: !/\bfunction\b/.test(decl[0]) });
+  return brace === -1 ? null : balancedRange(skeleton, brace);
 }
 
 // C# attributes, also inside a list: [ApiController, AllowAnonymous]
@@ -100,26 +135,51 @@ function declStart(skeleton, index) {
 }
 
 /**
+ * Receivers that register Express / Fastify routes in a file: name -> 'express' | 'fastify'.
+ * router/app/fastify are always accepted; any other variable counts once it is bound to
+ * express(), express.Router(), Router() (with express imported), Fastify() / fastify(),
+ * or the require('express') / require('fastify') forms of the same.
+ */
+function routeReceivers(code, skeleton) {
+  const receivers = new Map([['router', 'express'], ['app', 'express'], ['fastify', 'fastify']]);
+  const importsExpress = /(?:\bfrom\s*|\brequire\s*\(\s*)['"]express['"]/.test(code);
+  const decl = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::\s*[\w$.<>]+\s*)?=\s*(?:await\s+)?(express\s*(?:\.\s*Router\s*)?\(|Router\s*\(|[Ff]astify\s*\(|require\s*\(\s*['"](express|fastify)['"]\s*\)\s*(?:\.\s*Router\s*)?\()/g;
+  for (const m of code.matchAll(decl)) {
+    if (!/\w/.test(skeleton[m.index])) continue; // inside a string or comment
+    if (receivers.has(m[1])) continue;
+    const kind = m[3] ? m[3] : /^[Ff]astify/.test(m[2]) ? 'fastify' : 'express';
+    if (/^Router/.test(m[2]) && !importsExpress) continue; // another library's Router()
+    receivers.set(m[1], kind);
+  }
+  return receivers;
+}
+
+const escapeRe = (s) => s.replace(/[$]/g, '\\$');
+
+/**
  * router.use(auth) / app.use('/prefix', auth) / fastify.addHook guards declared in a JS file.
  * A guard only covers routes registered later on the same receiver, inside the
  * same block (so a hook inside a Fastify plugin or another function's router
  * does not leak out), and under its path prefix when it has one.
  */
-function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth, localFunction = null) {
+function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth, localFunction = null, receivers = routeReceivers(code, skeleton)) {
   const guards = [];
+  const namesOf = (kind) => [...receivers].filter(([, k]) => k === kind).map(([n]) => escapeRe(n)).join('|');
   let blocks = null;
   const scopeOf = (index) => enclosingBlock(blocks || (blocks = braceBlocks(skeleton)), index, skeleton.length);
   const enforcing = (s, e) => guardArgEnforces(skeleton.slice(s, e), code.slice(s, e), isAuthName, extraAuth, localFunction);
 
-  for (const h of code.matchAll(/\bfastify\.addHook\s*\(\s*['"](?:onRequest|preHandler|preValidation)['"]\s*,/g)) {
+  const hookRe = new RegExp(`(?<![\\w$])(${namesOf('fastify')})\\.addHook\\s*\\(\\s*['"](?:onRequest|preHandler|preValidation)['"]\\s*,`, 'g');
+  for (const h of code.matchAll(hookRe)) {
     if (!/\w/.test(skeleton[h.index])) continue;
     const [, end] = balancedRange(skeleton, h.index + h[0].indexOf('('));
     if (enforcing(h.index + h[0].length, end)) {
-      guards.push({ receiver: 'fastify', prefixes: null, index: h.index, scope: scopeOf(h.index), line: lineOf(code, h.index), label: 'fastify.addHook(auth)' });
+      guards.push({ receiver: h[1], prefixes: null, index: h.index, scope: scopeOf(h.index), line: lineOf(code, h.index), label: `${h[1]}.addHook(auth)` });
     }
   }
   // app.all('/admin/*', requireAuth) runs the guard for every method under the path, like use
-  for (const m of skeleton.matchAll(/\b(router|app)\.(?:use|all)\s*\(/g)) {
+  const useRe = new RegExp(`(?<![\\w$])(${namesOf('express')})\\.(?:use|all)\\s*\\(`, 'g');
+  for (const m of skeleton.matchAll(useRe)) {
     const open = m.index + m[0].length - 1;
     const [, end] = balancedRange(skeleton, open);
     const parts = splitRanges(skeleton, open + 1, end);
@@ -219,9 +279,8 @@ export function scanApiAuth(file, ctx = {}) {
   /** Range of the function body that follows a parameter list opening at parenIdx. */
   const bodyAfterParams = (parenIdx) => {
     const [, paramsEnd] = balancedRange(skeleton, parenIdx);
-    const brace = skeleton.indexOf('{', paramsEnd);
-    if (brace === -1 || brace - paramsEnd > 300) return null;
-    return balancedRange(skeleton, brace);
+    const brace = bodyBraceAfter(skeleton, paramsEnd);
+    return brace === -1 ? null : balancedRange(skeleton, brace);
   };
 
   /** End of the statement starting at `from`: first `;` or line break at bracket depth 0. */
@@ -244,9 +303,8 @@ export function scanApiAuth(file, ctx = {}) {
     if (!decl) return null;
     const open = decl.index + decl[0].length - 1;
     const [, close] = balancedRange(skeleton, open);
-    const brace = skeleton.slice(close, close + 300).search(/\{/);
-    if (brace === -1) return null;
-    return balancedRange(skeleton, close + brace);
+    const brace = bodyBraceAfter(skeleton, close, { arrow: !/\bfunction\b/.test(decl[0]) });
+    return brace === -1 ? null : balancedRange(skeleton, brace);
   };
 
   /** Relative imports of this file: local name -> { file: relative path, exported: name | null (default) }. */
@@ -579,27 +637,38 @@ export function scanApiAuth(file, ctx = {}) {
   }
 
   // 3. Express / Fastify routes: (router|app|fastify).(get|post|put|delete|patch)('/path', ...middleware, handler)
-  if (JS_ROUTE_EXTS.has(file.ext) && /\b(router|app|fastify)\.(get|post|put|delete|patch|route)\s*\(/i.test(code)) {
-    const expressGuards = collectExpressGuards(code, skeleton, isAuthName, project?.expressRouterVars?.get(relPath), extraAuth, localFunction);
+  const receivers = JS_ROUTE_EXTS.has(file.ext) ? routeReceivers(code, skeleton) : null;
+  const receiverNames = receivers ? [...receivers.keys()].map(escapeRe).join('|') : '';
+  if (receivers && new RegExp(`(?<![\\w$])(?:${receiverNames})\\.(?:get|post|put|delete|patch|route)\\s*\\(`, 'i').test(code)) {
+    const expressGuards = collectExpressGuards(code, skeleton, isAuthName, project?.expressRouterVars?.get(relPath), extraAuth, localFunction, receivers);
     const mountPrefix = project?.expressMountPrefixes?.get(relPath) || '';
     const mountGuard = project?.expressMountGuards?.get(relPath) || null;
     const hasRateLimit = RATE_LIMIT_SIGNALS.some(s => s.test(skeleton));
     // Route sites: app.get('/p', ...mw, handler)  and  router.route('/p').get(...mw, handler).delete(handler)
     const sites = [];
-    for (const m of code.matchAll(/\b(router|app|fastify)\.(get|post|put|delete|patch)\s*\(\s*['"`]([^'"`\n]+)['"`]\s*,/g)) {
+    const isGuardArg = (arg) => guardArgEnforces(arg.text, code.slice(arg.start, arg.end), isAuthName, extraAuth, localFunction) && !unlessPaths(code.slice(arg.start, arg.end));
+    for (const m of code.matchAll(new RegExp(`(?<![\\w$])(${receiverNames})\\.(get|post|put|delete|patch)\\s*\\(\\s*['"\`]([^'"\`\\n]+)['"\`]\\s*,`, 'g'))) {
       // The same text inside a string literal (docs, examples) is blank in the skeleton
       if (skeleton[m.index] !== code[m.index] || !/\w/.test(skeleton[m.index])) continue;
       sites.push({ receiver: m[1], method: m[2], localPath: m[3], index: m.index, open: m.index + m[0].indexOf('('), pathInArgs: true });
     }
-    for (const m of code.matchAll(/\b(router|app)\.route\s*\(\s*['"`]([^'"`\n]+)['"`]\s*\)/g)) {
-      if (!/\w/.test(skeleton[m.index])) continue;
+    for (const m of code.matchAll(new RegExp(`(?<![\\w$])(${receiverNames})\\.route\\s*\\(\\s*['"\`]([^'"\`\\n]+)['"\`]\\s*\\)`, 'g'))) {
+      if (!/\w/.test(skeleton[m.index]) || receivers.get(m[1]) !== 'express') continue;
       let pos = m.index + m[0].length;
+      // .all(requireAuth) runs before every verb chained after it, like inline middleware
+      let allGuard = false;
       for (;;) {
         const call = skeleton.slice(pos).match(/^\s*\.\s*(get|post|put|delete|patch|all)\s*\(/);
         if (!call) break;
         const open = pos + call[0].length - 1;
-        if (call[1] !== 'all') sites.push({ receiver: m[1], method: call[1], localPath: m[2], index: pos + call[0].indexOf(call[1]), open, pathInArgs: false });
-        pos = balancedRange(skeleton, open)[1] + 1;
+        const close = balancedRange(skeleton, open)[1];
+        if (call[1] === 'all') {
+          const args = splitRanges(skeleton, open + 1, close).map(([s, e]) => ({ start: s, end: e, text: skeleton.slice(s, e) }));
+          allGuard = allGuard || args.some(isGuardArg);
+        } else {
+          sites.push({ receiver: m[1], method: call[1], localPath: m[2], index: pos + call[0].indexOf(call[1]), open, pathInArgs: false, allGuard });
+        }
+        pos = close + 1;
       }
     }
     sites.sort((x, y) => x.index - y.index);
@@ -622,8 +691,7 @@ export function scanApiAuth(file, ctx = {}) {
       const handlerIsInline = handler ? /=>|\bfunction\b/.test(handler.text) : false;
       const wrappedHandler = handler && !handlerIsInline && /^\s*[\w$.]+\s*\(/.test(handler.text) &&
         isAuthName(handler.text.slice(0, handler.text.indexOf('(')));
-      const isGuardArg = (arg) => guardArgEnforces(arg.text, code.slice(arg.start, arg.end), isAuthName, extraAuth, localFunction) && !unlessPaths(code.slice(arg.start, arg.end));
-      const inChain = Boolean(wrappedHandler) || middlewares.some(isGuardArg);
+      const inChain = Boolean(wrappedHandler) || Boolean(site.allGuard) || middlewares.some(isGuardArg);
 
       const guard = inChain ? null : expressGuards.find(g =>
         g.receiver === receiver && g.index < expMatch.index &&
@@ -646,7 +714,7 @@ export function scanApiAuth(file, ctx = {}) {
       const unknownMiddleware = hasAuth ? [] : middlewares.map(arg => arg.text.trim().replace(/\s+/g, ' ').slice(0, 40)).filter(Boolean);
       const isUnknown = unknownMiddleware.length > 0;
       recordRoute({
-        method, path: routePath, line: lineNo, framework: receiver === 'fastify' ? 'Fastify' : 'Express',
+        method, path: routePath, line: lineNo, framework: receivers.get(receiver) === 'fastify' ? 'Fastify' : 'Express',
         auth: hasAuth ? 'protected' : isUnknown ? 'unknown' : 'unprotected',
         evidence: inChain ? 'auth middleware in route chain'
           : guard ? `${guard.label || `${guard.receiver}.use(${guard.prefixes ? `'${guard.prefixes.join("', '")}', ` : ''}auth)`} at line ${guard.line}`
@@ -851,7 +919,10 @@ export function scanApiAuth(file, ctx = {}) {
     if (isController) {
       const globalControllerAuth = aspnet.fallback || aspnet.controllers || null;
 
-      const actionRegex = /\[(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route)(?:\((?:\s*"([^"]*)")?[^)\]]*\))?\](?:\s*\[[^\]]+\])*\s*(?:public|protected)\s+(?:async\s+)?(?:Task<[A-Za-z0-9_<>,\s]+>|[A-Za-z0-9_<>]+)\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)/g;
+      // The verb may share an attribute list with others ([HttpPost("x"), AllowAnonymous]); the
+      // method may carry virtual/override/new/sealed, and its return type may be nullable,
+      // an array or a nested generic (Task<ActionResult<UserDto?>>, ActionResult<string[]>).
+      const actionRegex = /\[(?:[^\][\n]{0,200},\s*)?(HttpGet|HttpPost|HttpPut|HttpDelete|HttpPatch|Route)(?:\((?:\s*"([^"]*)")?[^)\]]*\))?(?:\s*,[^\]]*)?\](?:\s*\[[^\]]+\])*\s*(?:public|protected)\s+(?:(?:async|virtual|override|new|sealed|static)\s+)*[\w.]+(?:\s*<[\w.<>,?\[\]\s]*>)?\??(?:\[\])*\??\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)/g;
       let actMatch;
       while ((actMatch = actionRegex.exec(code)) !== null) {
         const httpAttr = actMatch[1];
@@ -874,7 +945,11 @@ export function scanApiAuth(file, ctx = {}) {
         const classAttrAuthorize = ownAuthorize || Boolean(inherited?.authorize);
         const classHasAuthorize = classAttrAuthorize || (Boolean(globalControllerAuth) && !classAllowAnonymous);
 
-        const fullRoute = ('/' + classRoute + '/' + subRoute).replace(/\/+/g, '/').replace(/\/$/, '');
+        // ASP.NET Core route tokens: [controller] is the class name without "Controller", [action] the method name
+        const controllerName = owner ? owner.name.replace(/Controller$/, '') : '';
+        const fullRoute = ('/' + classRoute + '/' + subRoute)
+          .replace(/\[controller\]/gi, controllerName).replace(/\[action\]/gi, actionName)
+          .replace(/\/+/g, '/').replace(/\/$/, '');
         const methodAttributes = skeleton.slice(declStart(skeleton, actMatch.index), actMatch.index) + skeleton.slice(actMatch.index, actMatch.index + actMatch[0].length).split(/\b(?:public|protected)\b/)[0];
         const methodHasAuthorize = CS_AUTHORIZE.test(methodAttributes);
         const methodHasAllowAnonymous = CS_ALLOW_ANONYMOUS.test(methodAttributes);
