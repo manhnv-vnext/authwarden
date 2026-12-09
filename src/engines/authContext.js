@@ -103,9 +103,64 @@ function identityVariables(skel) {
     const lookup = [...rhs.matchAll(/[\w$.]+\s*\(([^()]*)\)/g)].some(c => LOOKUP_ARGS.test(c[1]));
     const isIdentity = (IDENTITY_CALL.test(rhs) || AUTH_CALL.test(rhs) || IDENTITY_REF.test(rhs)) && !lookup;
     if (!isIdentity) continue;
-    for (const id of m[1].matchAll(/[A-Za-z_$][\w$]*/g)) vars.add(id[0]);
+    for (const id of patternBindings(m[1])) vars.add(id);
   }
   return vars;
+}
+
+/** Splits at top-level commas (outside (), [], {}). */
+function splitTopLevel(text) {
+  const parts = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    else if (ch === ')' || ch === ']' || ch === '}') depth--;
+    else if (ch === ',' && depth === 0) { parts.push(text.slice(from, i)); from = i + 1; }
+  }
+  parts.push(text.slice(from));
+  return parts.map(p => p.trim()).filter(Boolean);
+}
+
+/** Index of the first top-level ':' or '=' (property separator or default), or -1. */
+function topLevelIndex(text, chars) {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(' || ch === '[' || ch === '{') depth++;
+    else if (ch === ')' || ch === ']' || ch === '}') depth--;
+    else if (depth === 0 && chars.includes(ch)) return i;
+  }
+  return -1;
+}
+
+/**
+ * Names a declaration binds. In `{ data: { user } }` only `user` is bound; `data` is a
+ * property key, so a later `if (!data)` about some other value is not an identity check.
+ */
+export function patternBindings(pattern) {
+  const text = String(pattern || '').trim();
+  const open = text[0];
+  if (open !== '{' && open !== '[') {
+    const name = text.match(/^(?:\.\.\.)?\s*([A-Za-z_$][\w$]*)/);
+    return name ? [name[1]] : [];
+  }
+  const [, close] = balancedRange(text, 0);
+  const inner = text.slice(1, close);
+  const names = [];
+  for (let part of splitTopLevel(inner)) {
+    if (open === '{' && !part.startsWith('...')) {
+      const sep = topLevelIndex(part, ':=');
+      if (sep !== -1 && part[sep] === ':') { names.push(...patternBindings(part.slice(sep + 1))); continue; }
+      if (sep !== -1) part = part.slice(0, sep); // { user = null }
+    } else if (open === '[') {
+      const eq = topLevelIndex(part, '=');
+      if (eq !== -1) part = part.slice(0, eq);
+    }
+    names.push(...patternBindings(part.replace(/^\.\.\./, '')));
+  }
+  return names;
 }
 
 /** [start, end] of try blocks whose catch swallows the error (no rethrow, no rejection). */
@@ -822,7 +877,24 @@ export function pyOptionalSchemes(code) {
 function findPyModule(pyRels, dotted) {
   const p = String(dotted || '').replace(/^\.+/, '').replace(/\./g, '/');
   if (!p) return null;
-  return pyRels.find(r => r === p + '.py' || r.endsWith('/' + p + '.py') || r === p + '/__init__.py' || r.endsWith('/' + p + '/__init__.py')) || null;
+  // An exact path from the project root wins over a file that merely ends the same way
+  return pyRels.find(r => r === p + '.py' || r === p + '/__init__.py') ||
+    pyRels.find(r => r.endsWith('/' + p + '.py') || r.endsWith('/' + p + '/__init__.py')) || null;
+}
+
+/**
+ * Project file for a module named in `fromRel`'s imports. Leading dots are relative to
+ * fromRel's package (`from . import users` in app/main.py is app/users.py), never a search.
+ */
+function resolvePyModule(pyRels, dotted, fromRel) {
+  const name = String(dotted || '');
+  const dots = name.match(/^\.*/)[0].length;
+  if (dots === 0) return findPyModule(pyRels, name);
+  let dir = path.posix.dirname(fromRel);
+  for (let i = 1; i < dots; i++) dir = path.posix.dirname(dir);
+  const base = (dir === '.' ? '' : dir + '/') + name.slice(dots).replace(/\./g, '/');
+  return [base + '.py', base.replace(/\/$/, '') + '/__init__.py', (base ? base + '/' : '') + '__init__.py']
+    .find(c => pyRels.includes(c.replace(/^\//, ''))) || null;
 }
 
 /** Body of a Python function whose `def` starts at defIndex: the lines indented deeper than the def. */
@@ -921,18 +993,8 @@ export function importedPyRouter(project, code, name, relPath = '') {
     const names = m[2].split(',').map(x => x.trim().split(/\s+as\s+/));
     const hit = names.find(([orig, alias]) => (alias || orig) === esc);
     if (!hit) continue;
-    let module;
-    const dots = m[1].match(/^\.*/)[0].length;
-    if (dots > 0) {
-      // from . import bp  /  from .admin import bp  — relative to this file's package
-      let dir = path.posix.dirname(relPath);
-      for (let i = 1; i < dots; i++) dir = path.posix.dirname(dir);
-      const restPath = m[1].slice(dots).replace(/\./g, '/');
-      const base = (dir === '.' ? '' : dir + '/') + restPath;
-      module = [base + '.py', (base ? base + '/' : '') + '__init__.py', base.replace(/\/$/, '') + '/__init__.py'].find(c => project.pyRels.includes(c)) || null;
-    } else {
-      module = findPyModule(project.pyRels, m[1]);
-    }
+    // from . import bp  /  from .admin import bp  — relative to this file's package
+    const module = resolvePyModule(project.pyRels, m[1], relPath);
     const decl = module ? project.pyRouterDecls.get(module)?.get(hit[0]) : null;
     if (decl) return { ...decl, module };
   }
@@ -943,7 +1005,6 @@ export function importedPyRouter(project, code, name, relPath = '') {
 function collectPyIncludes(files, extraAuth) {
   const pyFiles = files.filter(f => f.ext === '.py');
   const pyRels = pyFiles.map(rel);
-  const findModule = (dotted) => findPyModule(pyRels, dotted);
   const sites = new Map(); // target -> [{ guarded, prefix, evidence }]
   for (const file of pyFiles) {
     const code = getCode(file);
@@ -957,7 +1018,8 @@ function collectPyIncludes(files, extraAuth) {
         if (!orig) continue;
         // from x.admin import router as admin_router -> the module is x.admin, the variable is router
         const isVar = /router$/i.test(orig.trim());
-        modules.set((alias || orig).trim(), isVar ? m[1] : `${m[1]}.${orig.trim()}`);
+        // from . import users -> ".users" (not "..users", which would mean the parent package)
+        modules.set((alias || orig).trim(), isVar ? m[1] : m[1].endsWith('.') ? m[1] + orig.trim() : `${m[1]}.${orig.trim()}`);
         if (isVar) importedNames.set((alias || orig).trim(), orig.trim());
       }
     }
@@ -976,7 +1038,7 @@ function collectPyIncludes(files, extraAuth) {
       if (dot !== -1 && modules.has(first.slice(0, dot))) { local = first.slice(0, dot); routerVar = first.slice(dot + 1); }
       else if (importedNames.has(first)) routerVar = importedNames.get(first);
       const dotted = modules.get(local);
-      const target = dotted ? findModule(dotted) : null;
+      const target = dotted ? resolvePyModule(pyRels, dotted, rel(file)) : null;
       if (!target) continue;
       const deps = (() => {
         const d = /\bdependencies\s*=\s*\[/.exec(argsSkel);

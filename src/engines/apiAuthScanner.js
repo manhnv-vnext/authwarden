@@ -435,7 +435,8 @@ export function scanApiAuth(file, ctx = {}) {
       const bodyCode = body ? code.slice(body[0], body[1] + 1) : '';
       const branches = new Map(); // method -> [start, end] (absolute)
       if (body) {
-        for (const m of bodyCode.matchAll(/\bif\s*\(\s*req\.method\s*===?\s*['"](GET|POST|PUT|DELETE|PATCH)['"]\s*\)\s*\{/g)) {
+        // req.method, or a variable taken from it: const { method } = req
+        for (const m of bodyCode.matchAll(/\bif\s*\(\s*(?:[A-Za-z_$][\w$]*\.)?method\s*===?\s*['"](GET|POST|PUT|DELETE|PATCH)['"]\s*\)\s*\{/g)) {
           const open = body[0] + m.index + m[0].length - 1;
           if (!branches.has(m[1])) branches.set(m[1], balancedRange(skeleton, open));
         }

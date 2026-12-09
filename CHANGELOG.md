@@ -18,6 +18,17 @@
 - Watch mode re-scans after a change saved during a running scan, instead of dropping the change.
 - NuGet lockfiles (`packages.lock.json`, `Directory.Packages.props`) appear in the detected stack.
 
+### Security
+- Long OpenAI keys (`sk-proj-…`, about 164 characters with inner dashes) are masked in full. Before, SEC-003 stopped at 80 characters, so the rest of the key appeared in snippets, SARIF and HTML reports.
+- A connection-string password that contains spaces is masked in full.
+- SAST, TAINT, LOGIC and custom-rule findings no longer print secrets. A secret found on a line is masked in every other finding's snippet and data-flow code. A baseline entry for such a line no longer matches, because its snippet changed.
+- SEC-007 (ADO.NET connection strings) no longer backtracks for seconds on long lines that have `Server=` and `User` but no password. 60 repeated connection strings on one line took 4.3 s and now take 1 ms.
+
+### Fixed: routes wrongly reported as protected
+- Pages Router handlers that branch on `const { method } = req; if (method === 'POST')` are judged per method. A check in the POST branch no longer protects the DELETE branch.
+- In `const { data: { user } } = await supabase.auth.getUser()`, only `user` holds the caller's identity. A later `if (!data)` on an unrelated query result is no longer taken as an auth check.
+- FastAPI `from . import users` resolves to the module next to the importing file. Before, it resolved to the first `users.py` anywhere in the project, so `include_router` prefixes and dependencies attached to the wrong router.
+
 ## 1.13.1
 
 ### Fixed

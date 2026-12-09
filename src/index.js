@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs';
 import { walkDirectory, matchesPathPattern } from './utils/fileWalker.js';
 import { scanApiAuth } from './engines/apiAuthScanner.js';
-import { scanSecrets } from './engines/secretScanner.js';
+import { scanSecrets, redactText } from './engines/secretScanner.js';
 import { scanIaC } from './engines/iacScanner.js';
 import { scanSupplyChain } from './engines/supplyChainScanner.js';
 import { scanMcpAgent } from './engines/mcpAgentScanner.js';
@@ -17,6 +17,29 @@ import { getLines, getCodeLines } from './utils/fileContext.js';
 import { buildProjectAuthContext } from './engines/authContext.js';
 import { scanOsv } from './engines/osvScanner.js';
 import { DEPENDENCY_FILES } from './engines/dependencies.js';
+
+/** Masks secrets (as found by the secret scanner) in the snippets and data-flow code of every other finding. */
+function redactQuotedSecrets(findings) {
+  const secretsAt = new Map(); // "file:line" -> [{ value, type }]
+  for (const f of findings) {
+    if (!f.rawSecret) continue;
+    const key = `${f.file}:${f.line}`;
+    if (!secretsAt.has(key)) secretsAt.set(key, []);
+    secretsAt.get(key).push({ value: f.rawSecret, type: f.secretType });
+  }
+  if (secretsAt.size === 0) return;
+  for (const f of findings) {
+    if (f.rawSecret) continue; // the secret scanner builds its own snippets
+    const at = (line) => secretsAt.get(`${f.file}:${line}`);
+    if (f.snippet && at(f.line)) f.snippet = redactText(f.snippet, at(f.line));
+    if (f.dataFlow) {
+      const src = at(f.dataFlow.sourceLine);
+      const sink = at(f.dataFlow.sinkLine);
+      if (src && f.dataFlow.sourceCode) f.dataFlow.sourceCode = redactText(f.dataFlow.sourceCode, src);
+      if (sink && f.dataFlow.sinkCode) f.dataFlow.sinkCode = redactText(f.dataFlow.sinkCode, sink);
+    }
+  }
+}
 
 export async function runScan(targetPath = '.', options = {}) {
   const startTime = Date.now();
@@ -201,6 +224,10 @@ export async function runScan(targetPath = '.', options = {}) {
     warnings.push(...custom.warnings);
     allFindings.push(...custom.findings);
   }
+
+  // 10b. Other engines quote source lines verbatim: mask every secret found on a quoted line.
+  // Runs before suppression so a secret whose own finding is ignored is still masked elsewhere.
+  redactQuotedSecrets(allFindings);
 
   // 11. Filter out findings by ignoreRules, ignorePaths, or inline comments
   const ignoredRules = options.ignoreRules && Array.isArray(options.ignoreRules) ? new Set(options.ignoreRules) : null;

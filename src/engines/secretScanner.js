@@ -24,7 +24,9 @@ export const SECRET_RULES = [
     name: 'OpenAI API Secret Key',
     severity: 'CRITICAL',
     type: 'openai_key',
-    regex: /\bsk-(?:proj-|live-)?[a-zA-Z0-9_-]{32,80}\b/g
+    // No upper bound: sk-proj- keys are ~164 characters with inner dashes, and a match that
+    // stopped early would leave the rest of the key unmasked in every report
+    regex: /\bsk-(?:proj-|live-)?[a-zA-Z0-9_-]{32,}(?![a-zA-Z0-9_-])/g
   },
   {
     id: 'SEC-004',
@@ -52,7 +54,9 @@ export const SECRET_RULES = [
     name: 'Database Connection String with Credentials',
     severity: 'CRITICAL',
     type: 'db_uri',
-    regex: /\b(?:postgres|postgresql|mysql|mongodb|mongodb\+srv|redis):\/\/[a-zA-Z0-9_]+:[^@\s/:]+@[a-zA-Z0-9.-]+(?::[0-9]+)?(?:\/[a-zA-Z0-9_.-]*)?|(?:Server|Data Source)\s*=[^\"'\r\n]+?;[^\"'\r\n]*?(?:User\s*Id|Uid|User)\s*=[^\"'\r\n]+?;[^\"'\r\n]*?(?:Password|Pwd)\s*=[^;\"'\r\n]+/gi
+    // ADO.NET form: one lookahead for the user and one lazy run to the password, so each
+    // "Server=" start costs linear time (chained lazy segments backtracked polynomially)
+    regex: /\b(?:postgres|postgresql|mysql|mongodb|mongodb\+srv|redis):\/\/[a-zA-Z0-9_]+:[^@\s/:]+@[a-zA-Z0-9.-]+(?::[0-9]+)?(?:\/[a-zA-Z0-9_.-]*)?|(?:Server|Data Source)\s*=(?=[^"'\r\n]*?(?:User\s*Id|Uid|User)\s*=)[^"'\r\n]*?(?:Password|Pwd)\s*=[^;"'\r\n]+/gi
   },
   {
     id: 'SEC-008',
@@ -106,7 +110,33 @@ const PRIVATE_KEY_MARKER = /-----BEGIN\s+(?:[A-Z]+\s+)?PRIVATE\s+KEY-----/;
 function maskConnectionString(value) {
   return value
     .replace(/(:\/\/[^:@\s/]+:)[^@\s]+(@)/, '$1***$2')
-    .replace(/((?:Password|Pwd)\s*=\s*)[^;"'\s]+/gi, '$1***');
+    // A password may contain spaces (detection allows them), so mask up to the next separator
+    .replace(/((?:Password|Pwd)\s*=\s*)[^;"'\r\n]+/gi, '$1***');
+}
+
+/**
+ * Masks the given secrets in any text built from a source line (a snippet that may
+ * have been trimmed or cut short): whole occurrences, and a secret's prefix left at
+ * the end of a truncated text.
+ * @param secrets  [{ value, type }] as found by scanSecrets
+ */
+export function redactText(text, secrets) {
+  if (!text || !secrets || secrets.length === 0) return text;
+  let out = String(text);
+  const ordered = [...secrets].filter(s => s.value && s.type !== 'private_key').sort((a, b) => b.value.length - a.value.length);
+  for (const { value, type } of ordered) {
+    out = out.split(value).join(type === 'db_uri' ? maskConnectionString(value) : redactSecret(value));
+    // Cut short in the middle of the secret: mask the visible part
+    for (let n = Math.min(value.length - 1, out.length); n >= 8; n--) {
+      if (out.endsWith(value.slice(0, n))) {
+        out = out.slice(0, out.length - n) + value.slice(0, 4) + '*'.repeat(n - 4);
+        break;
+      }
+    }
+  }
+  const key = out.match(PRIVATE_KEY_MARKER);
+  if (key) out = out.slice(0, key.index + key[0].length) + ' [key material redacted]';
+  return out;
 }
 
 /**
@@ -115,16 +145,7 @@ function maskConnectionString(value) {
  * key header is printed.
  */
 function redactLine(lineText, secretsOnLine) {
-  let out = lineText;
-  const ordered = [...secretsOnLine].sort((a, b) => b.value.length - a.value.length);
-  for (const { value, type } of ordered) {
-    if (type === 'private_key' || !value) continue;
-    const masked = type === 'db_uri' ? maskConnectionString(value) : redactSecret(value);
-    out = out.split(value).join(masked);
-  }
-  const key = out.match(PRIVATE_KEY_MARKER);
-  if (key) out = out.slice(0, key.index + key[0].length) + ' [key material redacted]';
-  return out.trim().slice(0, 300);
+  return redactText(lineText, secretsOnLine).trim().slice(0, 300);
 }
 
 function compileAllowlist(patterns) {
