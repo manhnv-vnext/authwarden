@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.14.2
+
+### Fixed
+- AUTH-003 no longer treats ownership words in neighbouring code as an owner check. It used to read a fixed window of about 10 lines above and 15 below the query, so a `req.user` in another route of the same file could hide an unscoped `findOne({ where: { id } })`. The window is now cut to the function that runs the query, in JavaScript/TypeScript, Java, C#, Go, PHP and Python, and a long handler does not widen it. (Reported by Sunnatulla E. in a comment on the Medium write-up.)
+
 ## 1.14.1
 
 ### Added
