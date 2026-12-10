@@ -1353,6 +1353,72 @@ export function scanApiAuth(file, ctx = {}) {
 
   // 8. BOLA / IDOR Pattern & Sensitive Data Exposure
   const codeLines = getCodeLines(file);
+
+  // Ownership evidence has to come from the function that runs the query. A fixed window of
+  // nearby lines let a req.user in a neighbouring route hide an unscoped lookup.
+  const lineStarts = [0];
+  for (let k = 0; k < code.length; k++) if (code.charCodeAt(k) === 10) lineStarts.push(k + 1);
+  let sortedBlocks = null;
+  const CONTROL_BEFORE_PAREN = /\b(?:if|for|foreach|while|switch|catch|with|using|lock|synchronized)\s*$/;
+  /** True when the brace at `open` starts a function or method body, not an if/for/else/class block. */
+  const opensFunctionBody = (open) => {
+    let j = open - 1;
+    while (j >= 0 && /\s/.test(skeleton[j])) j--;
+    if ((skeleton[j] === '>' && (skeleton[j - 1] === '=' || skeleton[j - 1] === '-'))) return true; // => {  -> {
+    // Allow a short return-type or throws clause between ")" and "{": ): Promise<T> {  ) throws IOException {
+    const tail = skeleton.slice(Math.max(0, j - 160), j + 1);
+    const close = tail.search(/\)\s*(?::[^;{}()]*|\s+throws\s+[\w.,\s]+)?$/);
+    if (close === -1) return false;
+    let k = Math.max(0, j - 160) + close;
+    let depth = 0;
+    for (; k >= 0; k--) {
+      if (skeleton[k] === ')') depth++;
+      else if (skeleton[k] === '(' && --depth === 0) break;
+    }
+    return k >= 0 && !CONTROL_BEFORE_PAREN.test(skeleton.slice(Math.max(0, k - 20), k));
+  };
+  const indentOf = (s) => (s.match(/^[ \t]*/) || [''])[0].length;
+  /** [first, last] line of the function enclosing line i, or null when it cannot be told (top-level code). */
+  const enclosingFunctionLines = (i) => {
+    if (file.ext === '.py') {
+      const ind = indentOf(lines[i] || '');
+      let start = -1;
+      let defIndent = 0;
+      for (let k = i - 1; k >= 0; k--) {
+        const m = (codeLines[k] || '').match(/^([ \t]*)(?:async\s+)?def\s/);
+        if (m && m[1].length < ind) { start = k; defIndent = m[1].length; break; }
+      }
+      if (start === -1) return null;
+      let end = i;
+      for (let k = i + 1; k < codeLines.length; k++) {
+        const l = codeLines[k] || '';
+        if (l.trim() && indentOf(l) <= defIndent) break;
+        end = k;
+      }
+      return [start, end];
+    }
+    if (!skeleton.includes('{')) return null;
+    sortedBlocks ||= braceBlocks(skeleton).sort((a, b) => b[0] - a[0]); // innermost first
+    const off = lineStarts[i] ?? 0;
+    for (const [o, c] of sortedBlocks) {
+      if (o < off && off < c && opensFunctionBody(o)) return [lineAt(code, o) - 1, lineAt(code, c) - 1];
+    }
+    return null;
+  };
+  /**
+   * Lines read for ownership evidence: the usual window around the query, cut to the function
+   * that runs it. A long handler does not widen the window, and a neighbour route is left out.
+   */
+  const ownerScope = (i) => {
+    let from = Math.max(0, i - 10);
+    let to = Math.min(codeLines.length, i + 15);
+    const fn = enclosingFunctionLines(i);
+    if (fn) {
+      from = Math.max(from, fn[0]);
+      to = Math.min(to, fn[1] + 1);
+    }
+    return codeLines.slice(from, to).join('\n');
+  };
   for (let i = 0; i < lines.length; i++) {
     const line = codeLines[i] || '';
     const rawLine = lines[i];
@@ -1360,7 +1426,7 @@ export function scanApiAuth(file, ctx = {}) {
 
     // Pattern: findById(req.params.id) / EF Core FindAsync(id) / Spring Data findById without owner check
     if (/\.(?:findById|findByPk)\s*\([^)]*?(?:id|req\.params|\$id)|\.find(?:Unique|First|One)(?:OrThrow)?\s*\(\s*\{\s*where\s*:\s*\{\s*id\b|\.FindAsync\s*\(\s*(?:id|orderId|userId|accountId|itemId)\b|\.FirstOrDefault(?:Async)?\s*\(\s*[a-zA-Z0-9_]+\s*=>\s*[a-zA-Z0-9_]+\.Id\s*==\s*id\b|filter_by\(id=|\.filter\([a-zA-Z_]+\.id\s*==\s*id|\.objects\.(?:get|filter)\(\s*(?:id|pk)\s*=\s*[a-zA-Z_]\w*\s*\)/i.test(line)) {
-      const contextBlock = codeLines.slice(Math.max(0, i - 10), Math.min(codeLines.length, i + 15)).join('\n');
+      const contextBlock = ownerScope(i);
       // Lookup keyed by the caller's own identity is not an object reference from the client
       const keyedByCaller = /\(\s*(?:req\.user|request\.user|loggedInUser|currentUser|authenticatedUser|authUser|session\.user)\b[\w.?]*\s*\)/.test(line);
       const hasOwnerCheck = keyedByCaller || /user_id|userId|tenant_id|tenantId|owner_id|ownerId|org_id|accountId|req\.user|current_user|User\.FindFirst|ClaimsPrincipal|User\.Identity/i.test(contextBlock);
