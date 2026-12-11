@@ -138,3 +138,127 @@ test('a long handler does not widen the window: a UserId far below the lookup do
   });
   assert.deepEqual(found, ['routes/order.ts:4']);
 });
+
+// Load-then-check through a helper: the owner check sits at the call site, not in the helper.
+
+async function auth003Severity(files) {
+  const dir = tmpTree(files);
+  const res = await runScan(dir);
+  fs.rmSync(dir, { recursive: true, force: true });
+  return res.findings.filter(f => f.ruleId === 'AUTH-003').map(f => `${f.file}:${f.line}:${f.severity}`);
+}
+
+const HELPER = [
+  "const express = require('express');",
+  'const router = express.Router();',
+  'async function loadOrder(id) {',
+  '  return Order.findOne({ where: { id } });',
+  '}'
+];
+
+test('a helper whose callers check ownership is a LOW hint, not a HIGH finding', async () => {
+  const checked = await auth003Severity({
+    'routes.js': [
+      ...HELPER,
+      "router.get('/orders/:id', requireAuth, async (req, res) => {",
+      '  const order = await loadOrder(req.params.id);',
+      '  if (!order || order.userId !== req.user.id) return res.sendStatus(404);',
+      '  res.json(order);',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(checked, ['routes.js:4:LOW']);
+
+  const unchecked = await auth003Severity({
+    'routes.js': [
+      ...HELPER,
+      "router.get('/orders/:id', async (req, res) => {",
+      '  res.json(await loadOrder(req.params.id));',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(unchecked, ['routes.js:4:HIGH']);
+});
+
+test('one unchecked caller, or no caller in the file, keeps the helper HIGH', async () => {
+  const mixed = await auth003Severity({
+    'routes.js': [
+      ...HELPER,
+      "router.get('/orders/:id', requireAuth, async (req, res) => {",
+      '  const order = await loadOrder(req.params.id);',
+      '  if (order.userId !== req.user.id) return res.sendStatus(404);',
+      '  res.json(order);',
+      '});',
+      "router.get('/public/orders/:id', async (req, res) => {",
+      '  res.json(await loadOrder(req.params.id));',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(mixed, ['routes.js:4:HIGH']);
+
+  const exportedOnly = await auth003Severity({
+    'orders.js': [...HELPER, 'module.exports = { loadOrder };', ''].join('\n')
+  });
+  assert.deepEqual(exportedOnly, ['orders.js:4:HIGH']);
+});
+
+test('helper calls through this./self. and C#/Python helpers are followed', async () => {
+  const cls = await auth003Severity({
+    'svc.ts': [
+      'export class OrderService {',
+      '  private async loadOrder(id: string): Promise<Order> {',
+      '    return this.repo.findOne({ where: { id } });',
+      '  }',
+      '  async get(id: string, user: User) {',
+      '    const order = await this.loadOrder(id);',
+      '    if (order.ownerId !== user.id) throw new ForbiddenException();',
+      '    return order;',
+      '  }',
+      '}',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(cls, ['svc.ts:3:LOW']);
+
+  const cs = await auth003Severity({
+    'OrdersController.cs': [
+      '[Authorize]',
+      '[Route("api/orders")]',
+      'public class OrdersController : ControllerBase',
+      '{',
+      '    private async Task<Order> LoadOrder(int id)',
+      '    {',
+      '        return await _db.Orders.FindAsync(id);',
+      '    }',
+      '    [HttpGet("{id}")]',
+      '    public async Task<IActionResult> Get(int id)',
+      '    {',
+      '        var order = await LoadOrder(id);',
+      '        if (order.UserId != User.FindFirst("sub").Value) return Forbid();',
+      '        return Ok(order);',
+      '    }',
+      '}',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(cs, ['OrdersController.cs:7:LOW']);
+
+  const py = await auth003Severity({
+    'views.py': [
+      'def load_order(id):',
+      '    return Order.objects.get(id=id)',
+      '',
+      '',
+      'def order_detail(request, id):',
+      '    order = load_order(id)',
+      '    if order.owner_id != request.user.id:',
+      '        raise PermissionDenied',
+      '    return JsonResponse(order.as_dict())',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(py, ['views.py:2:LOW']);
+});

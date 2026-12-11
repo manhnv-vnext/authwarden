@@ -1419,6 +1419,45 @@ export function scanApiAuth(file, ctx = {}) {
     }
     return codeLines.slice(from, to).join('\n');
   };
+  const OWNER_EVIDENCE = /user_id|userId|tenant_id|tenantId|owner_id|ownerId|org_id|accountId|req\.user|current_user|User\.FindFirst|ClaimsPrincipal|User\.Identity/i;
+  /** Name of a plain helper (not an inline route callback) whose body starts on line `start`. */
+  const HELPER_SIGNATURES = [
+    /\b(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\([^)]*\)[^{]*\{?\s*$/,
+    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b[^(]*)?\([^)]*\)\s*(?:=>)?[^{]*\{?\s*$/,
+    /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/,
+    /^\s*(?:(?:public|private|protected|internal|static|async|virtual|override|final)\s+)*(?:[\w<>\[\],.?]+\s+)?([A-Za-z_]\w*)\s*\([^)]*\)\s*(?::\s*[^{]+)?\{?\s*$/
+  ];
+  /** Name and signature line of a named function or method (not an inline route callback) whose body starts on line `start`. */
+  const helperName = (start) => {
+    // The signature may sit a line or two above the brace (C#/Java style, wrapped parameters).
+    for (let k = start; k >= Math.max(0, start - 2); k--) {
+      const head = codeLines.slice(k, start + 1).join(' ');
+      for (const re of HELPER_SIGNATURES) {
+        const name = head.match(re)?.[1];
+        if (name && !/^(?:if|for|while|switch|catch|function|return)$/.test(name)) return { name, line: k };
+      }
+    }
+    return null;
+  };
+  /**
+   * When the lookup sits in a helper and every call to that helper in this file is followed by an
+   * owner check, the lines of those calls; otherwise null.
+   */
+  const ownerCheckedCallers = (i) => {
+    const fn = enclosingFunctionLines(i);
+    if (!fn) return null;
+    const helper = helperName(fn[0]);
+    if (!helper) return null;
+    // loadOrder(…), this.loadOrder(…), self.load_order(…); not other.loadOrder(…), which may be another function.
+    const callRe = new RegExp(`(?:^|[^\\w$.]|\\b(?:this|self)\\.)${helper.name.replace(/\$/g, '\\$')}\\s*\\(`);
+    const calls = [];
+    for (let k = 0; k < codeLines.length; k++) {
+      if (k >= helper.line && k <= fn[1]) continue;
+      if (callRe.test(codeLines[k] || '')) calls.push(k);
+    }
+    if (!calls.length || !calls.every(k => OWNER_EVIDENCE.test(ownerScope(k)))) return null;
+    return calls.map(k => k + 1);
+  };
   for (let i = 0; i < lines.length; i++) {
     const line = codeLines[i] || '';
     const rawLine = lines[i];
@@ -1429,20 +1468,27 @@ export function scanApiAuth(file, ctx = {}) {
       const contextBlock = ownerScope(i);
       // Lookup keyed by the caller's own identity is not an object reference from the client
       const keyedByCaller = /\(\s*(?:req\.user|request\.user|loggedInUser|currentUser|authenticatedUser|authUser|session\.user)\b[\w.?]*\s*\)/.test(line);
-      const hasOwnerCheck = keyedByCaller || /user_id|userId|tenant_id|tenantId|owner_id|ownerId|org_id|accountId|req\.user|current_user|User\.FindFirst|ClaimsPrincipal|User\.Identity/i.test(contextBlock);
+      const hasOwnerCheck = keyedByCaller || OWNER_EVIDENCE.test(contextBlock);
 
       if (!hasOwnerCheck &&
           !/^\s*['"`]/.test(line) &&
           !/(?:vulnerableCode|content|example|sample|snippet|pattern|description|hypothesis|title|lineNumber|isTarget)\s*[:=]/i.test(line)) {
+        // Load-then-check through a helper: the callers here check ownership, so this is a hint
+        // to confirm callers elsewhere do too, not a missing check.
+        const callers = ownerCheckedCallers(i);
         findings.push({
           ruleId: 'AUTH-003',
-          severity: 'HIGH',
+          severity: callers ? 'LOW' : 'HIGH',
           title: 'Potential BOLA / IDOR: Object Query without Ownership Scope',
           file: relPath,
           line: i + 1,
           snippet: rawLine.trim(),
-          description: 'Database query queries an object directly by identifier without validating ownership against the authenticated user/tenant session.',
-          remediation: 'Scope the query to the authenticated user: db.item.findFirst({ where: { id, userId: req.user.id } })'
+          description: callers
+            ? `Helper queries an object by identifier without an ownership filter. ${callers.length > 1 ? `Its callers in this file (lines ${callers.join(', ')}) check` : `Its caller in this file (line ${callers[0]}) checks`} ownership after the lookup; make sure every other caller does too.`
+            : 'Database query queries an object directly by identifier without validating ownership against the authenticated user/tenant session.',
+          remediation: callers
+            ? 'Keep the owner check at every call site, or move it into the helper: findOne({ where: { id, userId } }).'
+            : 'Scope the query to the authenticated user: db.item.findFirst({ where: { id, userId: req.user.id } })'
         });
       }
     }
