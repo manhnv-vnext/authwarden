@@ -28,7 +28,7 @@ const CATEGORIES = [
     ['LOGIC-001', 'HIGH', 'MEDIUM', 'CWE-841', 'Multi-Step Workflow / Payment Status Evasion via Client Payload'],
     ['LOGIC-002', 'HIGH', 'LOW', 'CWE-367', 'Potential TOCTOU Race Condition on Balance / Coupon State'],
     ['LOGIC-003', 'HIGH', 'MEDIUM', 'CWE-20', 'Unchecked Numeric Input: Negative Price / Quantity Tampering'],
-    ['LOGIC-004', 'HIGH', 'MEDIUM', 'CWE-347', 'Insecure JWT Verification: Missing Algorithm Whitelist'],
+    ['LOGIC-004', 'MEDIUM', 'MEDIUM', 'CWE-347', 'Insecure JWT Verification: Missing Algorithm Whitelist'],
     ['LOGIC-005', 'MEDIUM', 'LOW', 'CWE-613', 'Client-Only Logout: Missing Server-Side Session Revocation'],
     ['LOGIC-006', 'CRITICAL', 'HIGH', 'CWE-347', 'Disabled JWT Signature or Expiration Validation']
   ]],
@@ -66,7 +66,8 @@ const CATEGORIES = [
     ['SEC-007', 'CRITICAL', 'MEDIUM', 'CWE-798', 'Database Connection String with Credentials'],
     ['SEC-008', 'CRITICAL', 'HIGH', 'CWE-321', 'Private Cryptographic Key in Source'],
     ['SEC-009', 'CRITICAL', 'HIGH', 'CWE-798', 'Anthropic API Key Exposure'],
-    ['SEC-010', 'HIGH', 'LOW', 'CWE-798', 'Generic High-Entropy Secret / Token Exposure']
+    ['SEC-010', 'HIGH', 'LOW', 'CWE-798', 'Generic High-Entropy Secret / Token Exposure'],
+    ['SEC-011', 'HIGH', 'MEDIUM', 'CWE-798', 'Hardcoded Application Secret (Session / JWT Signing Key)']
   ]],
   ['Container & Cloud IaC', [
     ['IAC-001', 'MEDIUM', 'HIGH', 'CWE-250', 'Container Default Execution as Root'],

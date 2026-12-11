@@ -1,4 +1,4 @@
-import { readText } from '../utils/fileContext.js';
+import { readText, getLines } from '../utils/fileContext.js';
 
 /**
  * Supply Chain Security Scanner
@@ -20,6 +20,15 @@ export function scanSupplyChain(file) {
 
   if (fileName !== 'package.json') return findings;
 
+  const lines = getLines(file);
+  /** Line of a JSON key, searched from its section when there is one; 1 when not found. */
+  const keyLine = (key, section) => {
+    const esc = (k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const from = section ? Math.max(0, lines.findIndex(l => new RegExp(`"${esc(section)}"\\s*:`).test(l))) : 0;
+    const idx = lines.findIndex((l, i) => i >= from && new RegExp(`"${esc(key)}"\\s*:`).test(l));
+    return idx === -1 ? 1 : idx + 1;
+  };
+
   let pkg;
   try {
     pkg = JSON.parse(readText(file));
@@ -40,7 +49,7 @@ export function scanSupplyChain(file) {
             severity: 'CRITICAL',
             title: `Suspicious Lifecycle Script Detected in "${hook}"`,
             file: relPath,
-            line: 1,
+            line: keyLine(hook, 'scripts'),
             snippet: `"${hook}": "${script}"`,
             description: `Package lifecycle script "${hook}" executes network or evaluation commands that can be used for supply chain exfiltration.`,
             remediation: 'Inspect the script closely. If unintended, remove the lifecycle hook or run npm install with --ignore-scripts in CI/CD.'
@@ -64,7 +73,7 @@ export function scanSupplyChain(file) {
               severity: 'HIGH',
               title: `Unpinned Git Dependency: ${depName}`,
               file: relPath,
-              line: 1,
+              line: keyLine(depName, section),
               snippet: `"${depName}": "${version}"`,
               description: `Dependency "${depName}" is fetched from a remote git branch/tag without an immutable 40-character commit hash pin. Upstream changes can break builds or inject malicious code.`,
               remediation: `Pin the dependency to a specific commit SHA: "${depName}": "git+https://github.com/org/repo.git#<full-commit-sha>"`

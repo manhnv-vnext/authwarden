@@ -3,7 +3,15 @@
  * Respects NO_COLOR env variable and non-interactive TTY environments.
  */
 
-const isColorSupported = !process.env.NO_COLOR && (process.stdout.isTTY || process.env.FORCE_COLOR);
+/** NO_COLOR wins; FORCE_COLOR=0 / false turns colour off, any other value turns it on; otherwise a TTY decides. */
+export function colorEnabled(env = process.env, isTTY = process.stdout.isTTY) {
+  if (env.NO_COLOR) return false;
+  const force = env.FORCE_COLOR;
+  if (force !== undefined && force !== '') return force !== '0' && force.toLowerCase() !== 'false';
+  return Boolean(isTTY);
+}
+
+const isColorSupported = colorEnabled();
 
 const code = (open, close) => isColorSupported ? (str) => `\x1b[${open}m${str}\x1b[${close}m` : (str) => String(str);
 

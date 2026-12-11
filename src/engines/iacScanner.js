@@ -81,13 +81,16 @@ export function scanIaC(file) {
     }
 
     if (!hasUser) {
+      // The final stage is the image that runs: anchor there, not on a comment or a build stage
+      let fromIdx = -1;
+      lines.forEach((l, idx) => { if (/^\s*FROM\s/i.test(l)) fromIdx = idx; });
       findings.push({
         ruleId: 'IAC-001',
         severity: 'MEDIUM',
         title: 'Container Default Execution as Root',
         file: relPath,
-        line: 1,
-        snippet: lines[0] || 'FROM ...',
+        line: fromIdx === -1 ? 1 : fromIdx + 1,
+        snippet: (fromIdx === -1 ? lines[0] : lines[fromIdx]) || 'FROM ...',
         description: 'Dockerfile does not specify a non-root USER directive. If the application is compromised, the attacker has root privileges.',
         remediation: 'Add a non-privileged user: RUN addgroup -S app && adduser -S app -G app \\n USER app'
       });

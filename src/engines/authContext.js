@@ -61,7 +61,7 @@ export const UPSTREAM_AUTH_MIDDLEWARE = AUTH_IDENT;
  *   auth.optional, optionalAuth, { config: { auth: false } }, body('x').isJWT(),
  *   passport.authenticate('session') (restores a session, never rejects)
  */
-export const NON_ENFORCING = /optional|\bensure_?(?:logged_?out|not_?logged_?in|guest|anonymous)\w*|\bguest_?only\b|\bredirect_?if_?auth\w*|\bauth\s*:\s*false\b|\bauthRequired\s*:\s*false\b|\bcredentialsRequired\s*:\s*false\b|\.isJWT\s*\(|\bpassport\.authenticate\s*\(\s*['"]session['"]\s*\)|\bpassport\.authenticate\s*\([^)]*['"]anonymous['"]|\bpassport\.session\s*\(|\bclerkMiddleware\s*\(/i;
+export const NON_ENFORCING = /optional|\bensure_?(?:logged_?out|not_?logged_?in|guest|anonymous)\w*|\bguest_?only\b|\bredirect_?if_?auth\w*|\bauth\s*:\s*false\b|\bauthRequired\s*:\s*false\b|\bcredentialsRequired\s*:\s*false\b|\.isJWT\s*\(|\bpassport\.authenticate\s*\(\s*['"]session['"]\s*\)|\bpassport\.authenticate\s*\([^)]*['"]anonymous['"]|\bpassport\.session\s*\(|\bclerkMiddleware\s*\(|\b(?:is_?)?not_?authenticated\b|\bis_?guest\b|\bpassport\.authenticate\s*\(\s*['"](?:local|login|signin|sign-in|signup|sign-up|register)[\w-]*['"]/i;
 
 /* ─────────────────────── does a function body enforce auth? ─────────────────────── */
 
@@ -398,8 +398,18 @@ function collectExpressMounts(files, isAuthName) {
     const inScope = (g, index) => g.scope[0] < index && index < g.scope[1];
     const receiverGuards = [];
     const prefixGuards = [];
-    for (const m of skeleton.matchAll(/\b([A-Za-z_$][\w$]*)\.use\s*\(/g)) {
-      const receiver = m[1];
+    const localMounts = new Map(); // local router variable -> mount records made on it in this file
+    const joinPrefix = (a, b) => ((a || '').replace(/\/$/, '') + (b || '')) || null;
+    /** Variable a use() call belongs to: its receiver, or the variable a Router().use().use() chain is assigned to. */
+    const ownerOf = (m) => {
+      if (m[1]) return m[1];
+      const stmt = skeleton.slice(Math.max(0, m.index - 600), m.index);
+      const start = Math.max(stmt.lastIndexOf(';'), stmt.lastIndexOf('}\n'));
+      const head = stmt.slice(start + 1);
+      return (head.match(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/) || [])[1] || (/\bexport\s+default\b|\bmodule\.exports\s*=/.test(head) ? '(default)' : ')');
+    };
+    for (const m of skeleton.matchAll(/(?:\b([A-Za-z_$][\w$]*)|\))\s*\.\s*use\s*\(/g)) {
+      const receiver = ownerOf(m);
       const globalGuard = receiverGuards.some(g => g.receiver === receiver && inScope(g, m.index));
       const [open, close] = balancedRange(skeleton, m.index + m[0].length - 1);
       const args = skeleton.slice(open + 1, close);
@@ -416,6 +426,20 @@ function collectExpressMounts(files, isAuthName) {
       rest = rest.replace(/\brequire\s*\([^)]*\)/g, '');
       const inline = isAuthName(rest) && !NON_ENFORCING.test(argsCode) && unlessPaths(argsCode) === null &&
         !/^\s*(?:async\s*)?(?:function\b|\([^()]*\)\s*=>)/.test(rest);
+      // A router built in this file and mounted again: Router().use('/api', api) adds its prefix
+      // (and any guard) to everything already mounted on `api`.
+      let remounted = false;
+      for (const [v, records] of localMounts) {
+        if (v === receiver || !new RegExp('(?:^|[^\\w$.])' + v.replace(/[$()]/g, '\\$&') + '(?![\\w$])').test(args)) continue;
+        remounted = true;
+        for (const r of records) {
+          r.prefix = joinPrefix(prefix, r.prefix);
+          if ((inline || globalGuard) && !r.guarded) { r.guarded = true; r.evidence = `auth middleware where the router is mounted (${fromRel})`; }
+        }
+        if (!localMounts.has(receiver)) localMounts.set(receiver, []);
+        localMounts.get(receiver).push(...records);
+      }
+      if (remounted) continue;
       if (mounted.length === 0) {
         const enforces = guardArgEnforces(args, argsCode, isAuthName) && unlessPaths(argsCode) === null;
         if (!enforces) continue;
@@ -427,25 +451,78 @@ function collectExpressMounts(files, isAuthName) {
         if (!target) continue;
         const byPrefix = prefix !== null && prefixGuards.some(g => g.receiver === receiver && inScope(g, m.index) && prefixCovers(g.prefix, prefix, { caseInsensitive: true }));
         if (!mounts.has(target)) mounts.set(target, []);
-        mounts.get(target).push({
+        const record = {
           guarded: inline || globalGuard || byPrefix,
           prefix,
+          from: fromRel,
           evidence: inline ? `auth middleware where the router is mounted (${fromRel})`
             : byPrefix ? `app.use('${prefix}', auth) before the router is mounted (${fromRel})`
             : `app.use(auth) before the router is mounted (${fromRel})`
-        });
+        };
+        mounts.get(target).push(record);
+        if (!localMounts.has(receiver)) localMounts.set(receiver, []);
+        localMounts.get(receiver).push(record);
+      }
+    }
+
+    // [{ path: '/auth', route: authRoute }, ...].forEach((r) => router.use(r.path, r.route))
+    const loopMount = skeleton.match(/\.use\s*\(\s*([A-Za-z_$][\w$]*)\.path\s*,\s*\1\.([A-Za-z_$][\w$]*)\s*\)/);
+    if (loopMount) {
+      const entry = new RegExp(`\\{\\s*path\\s*:\\s*['"]([^'"]*)['"]\\s*,\\s*${loopMount[2]}\\s*:\\s*([A-Za-z_$][\\w$]*)\\s*,?\\s*\\}`, 'g');
+      for (const e of code.matchAll(entry)) {
+        const target = routers.has(e[2]) ? imports.get(e[2]).target : null;
+        if (!target) continue;
+        if (!mounts.has(target)) mounts.set(target, []);
+        mounts.get(target).push({ guarded: false, prefix: e[1], from: fromRel, evidence: '' });
       }
     }
   }
 
+  // A router file mounted by another router file inherits that file's own prefix and guard:
+  // app.use('/v1', routes) + router.use('/auth', authRoute) -> /v1/auth
   const guards = new Map();
   const prefixes = new Map();
-  for (const [target, list] of mounts) {
-    if (list.length > 0 && list.every(x => x.guarded)) guards.set(target, list[0].evidence);
+  const resolved = new Map(); // target -> { prefix, guard }
+  const resolveMount = (target, seen = new Set()) => {
+    if (resolved.has(target)) return resolved.get(target);
+    const out = { prefix: '', guard: null };
+    const list = mounts.get(target);
+    if (!list || list.length === 0 || seen.has(target)) return out;
+    seen.add(target);
+    const sameParent = list.every(x => x.from === list[0].from) && list[0].from !== target;
+    const parent = sameParent ? resolveMount(list[0].from, seen) : { prefix: '', guard: null };
     const p = list[0].prefix;
-    if (p && p !== '/' && list.every(x => x.prefix === p)) prefixes.set(target, p.replace(/\/$/, ''));
+    const own = list.every(x => x.prefix === p) ? (p && p !== '/' ? p.replace(/\/$/, '') : '') : null;
+    out.prefix = own === null ? '' : parent.prefix + own;
+    out.guard = list.every(x => x.guarded) ? list[0].evidence : parent.guard;
+    resolved.set(target, out);
+    return out;
+  };
+  for (const target of mounts.keys()) {
+    const r = resolveMount(target);
+    if (r.guard) guards.set(target, r.guard);
+    if (r.prefix) prefixes.set(target, r.prefix);
   }
-  return { guards, prefixes, routerVars };
+  return { guards, prefixes, routerVars, rateLimits: collectExpressRateLimits(files) };
+}
+
+/** app.use(limiter) / app.use('/v1/auth', authLimiter) anywhere in the project: { global, prefixes }. */
+function collectExpressRateLimits(files) {
+  const out = { global: false, prefixes: [] };
+  for (const file of files) {
+    if (!JS_EXTS.has(file.ext)) continue;
+    const code = getCode(file);
+    if (!code || !/\.use\s*\(/.test(code) || !/rate_?limit|limiter|throttle|slowdown/i.test(code)) continue;
+    const skeleton = getSkeleton(file);
+    for (const m of skeleton.matchAll(/\.use\s*\(/g)) {
+      const [open, close] = balancedRange(skeleton, m.index + m[0].length - 1);
+      if (!/rate_?limit|limiter|throttle|slowdown/i.test(skeleton.slice(open + 1, close))) continue;
+      const prefix = (code.slice(open + 1, close).match(/^\s*(['"`])([^'"`]*)\1\s*,/) || [])[2];
+      if (prefix && prefix !== '/') out.prefixes.push(prefix);
+      else out.global = true;
+    }
+  }
+  return out;
 }
 
 /* ───────────────────────────── Next.js ───────────────────────────── */
@@ -1026,7 +1103,7 @@ export function importedPyRouter(project, code, name, relPath = '') {
     // from . import bp  /  from .admin import bp  — relative to this file's package
     const module = resolvePyModule(project.pyRels, m[1], relPath);
     const decl = module ? project.pyRouterDecls.get(module)?.get(hit[0]) : null;
-    if (decl) return { ...decl, module };
+    if (decl) return { ...decl, module, name: hit[0] };
   }
   return null;
 }
@@ -1036,9 +1113,16 @@ function collectPyIncludes(files, extraAuth) {
   const pyFiles = files.filter(f => f.ext === '.py');
   const pyRels = pyFiles.map(rel);
   const sites = new Map(); // target -> [{ guarded, prefix, evidence }]
+  // UPPER_CASE string constants (API_V1_STR: str = "/api/v1"), for prefix=settings.API_V1_STR
+  const constants = new Map();
+  for (const file of pyFiles) {
+    for (const m of (getCode(file) || '').matchAll(/^\s*([A-Z][A-Z0-9_]{2,})\s*(?::\s*[\w\[\], |.]+)?\s*=\s*['"](\/[^'"]*)['"]\s*$/gm)) {
+      constants.set(m[1], constants.has(m[1]) && constants.get(m[1]) !== m[2] ? null : m[2]);
+    }
+  }
   for (const file of pyFiles) {
     const code = getCode(file);
-    if (!code || !code.includes('include_router')) continue;
+    if (!code || !/include_router|register_blueprint/.test(code)) continue;
     const skeleton = getSkeleton(file);
     const modules = new Map(); // local name -> module path (dotted)
     const importedNames = new Map(); // local alias -> router variable name in its module
@@ -1047,7 +1131,7 @@ function collectPyIncludes(files, extraAuth) {
         const [orig, alias] = part.trim().split(/\s+as\s+/);
         if (!orig) continue;
         // from x.admin import router as admin_router -> the module is x.admin, the variable is router
-        const isVar = /router$/i.test(orig.trim());
+        const isVar = /(?:router|bp|blueprint)$/i.test(orig.trim());
         // from . import users -> ".users" (not "..users", which would mean the parent package)
         modules.set((alias || orig).trim(), isVar ? m[1] : m[1].endsWith('.') ? m[1] + orig.trim() : `${m[1]}.${orig.trim()}`);
         if (isVar) importedNames.set((alias || orig).trim(), orig.trim());
@@ -1055,7 +1139,7 @@ function collectPyIncludes(files, extraAuth) {
     }
     for (const m of code.matchAll(/^\s*import\s+([\w.]+)(?:\s+as\s+(\w+))?/gm)) modules.set(m[2] || m[1], m[1]);
 
-    for (const m of skeleton.matchAll(/\.include_router\s*\(/g)) {
+    for (const m of skeleton.matchAll(/(?:\b(\w+)\s*)?\.(?:include_router|register_blueprint)\s*\(/g)) {
       const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
       const argsSkel = skeleton.slice(o + 1, c);
       const argsCode = code.slice(o + 1, c);
@@ -1076,21 +1160,40 @@ function collectPyIncludes(files, extraAuth) {
         const [dO, dC] = balancedRange(argsSkel, d.index + d[0].length - 1);
         return argsSkel.slice(dO, dC + 1);
       })();
-      const prefix = (argsCode.match(/\bprefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] ?? null;
+      let prefix = (argsCode.match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] ?? null;
+      if (prefix === null) {
+        const named = (argsCode.match(/\b(?:url_)?prefix\s*=\s*([\w.]+)/) || [])[1];
+        const value = named ? constants.get(named.split('.').pop()) : null;
+        if (value) prefix = value;
+      }
       const key = `${target}#${routerVar}`;
       if (!sites.has(key)) sites.set(key, []);
       sites.get(key).push({
         guarded: pyHasAuth(deps, pyOptionalSchemes(code), pySchemeNames(code)) || Boolean(extraAuth && extraAuth.test(deps)),
         prefix,
+        parent: m[1] ? `${rel(file)}#${m[1]}` : null,
         evidence: `include_router dependencies (${rel(file)})`
       });
     }
   }
+  // A router included into another router inherits that router's own prefix and dependencies
   const out = new Map();
-  for (const [target, list] of sites) {
-    const prefix = list.every(x => x.prefix !== null && x.prefix === list[0].prefix) ? list[0].prefix : null;
-    out.set(target, { guarded: list.every(x => x.guarded), prefix, evidence: list[0].evidence });
-  }
+  const resolveInclude = (key, seen = new Set()) => {
+    if (out.has(key)) return out.get(key);
+    const list = sites.get(key);
+    if (!list || seen.has(key)) return null;
+    seen.add(key);
+    const sameParent = list[0].parent && list.every(x => x.parent === list[0].parent) && list[0].parent !== key;
+    const parent = sameParent ? resolveInclude(list[0].parent, seen) : null;
+    const same = list.every(x => x.prefix === list[0].prefix);
+    const own = same ? list[0].prefix : null;
+    const prefix = same ? ((parent?.prefix || '') + (own || '')) || null : null;
+    const ownGuard = list.every(x => x.guarded);
+    const value = { guarded: ownGuard || Boolean(parent?.guarded), prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
+    out.set(key, value);
+    return value;
+  };
+  for (const key of sites.keys()) resolveInclude(key);
   return out;
 }
 
@@ -1165,6 +1268,7 @@ export function buildProjectAuthContext(files = [], options = {}) {
     expressMountGuards: express.guards,
     expressMountPrefixes: express.prefixes,
     expressRouterVars: express.routerVars,
+    expressRateLimits: express.rateLimits,
     filesByRel: new Map(files.map(f => [rel(f), f])),
     pyIncludes: collectPyIncludes(files, extraAuth),
     pyRels: files.filter(f => f.ext === '.py').map(rel),

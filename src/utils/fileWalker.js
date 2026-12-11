@@ -137,7 +137,10 @@ export function walkDirectory(targetDir, options = {}) {
       const relativePath = path.relative(root, fullPath);
 
       if (entry.isDirectory()) {
-        if (!DEFAULT_IGNORED_DIRS.has(entry.name) && !isIgnored(relativePath)) {
+        // "env" is skipped as a Python virtualenv only when it is one: config/env/ holds real settings
+        const ignoredByDefault = DEFAULT_IGNORED_DIRS.has(entry.name) &&
+          (entry.name !== 'env' || fs.existsSync(path.join(fullPath, 'pyvenv.cfg')) || fs.existsSync(path.join(fullPath, 'bin', 'activate')) || fs.existsSync(path.join(fullPath, 'Scripts', 'activate')));
+        if (!ignoredByDefault && !isIgnored(relativePath)) {
           if (!matchesGitignore(relativePath, entry.name, true, gitignoreRules)) {
             recurse(fullPath);
           }

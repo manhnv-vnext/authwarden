@@ -461,7 +461,7 @@ AuthWarden ships with 68 rules across 10 categories (run `authwarden rules` for 
 | **Business Logic**| `LOGIC-001` | Multi-Step Workflow / Payment Status Evasion via Client Payload | `HIGH` |
 | **Business Logic**| `LOGIC-002` | Potential TOCTOU Race Condition on Balance / Coupon State | `HIGH` |
 | **Business Logic**| `LOGIC-003` | Unchecked Numeric Input: Negative Price / Quantity Tampering | `HIGH` |
-| **Business Logic**| `LOGIC-004` | Insecure JWT Verification: Missing Algorithm Whitelist | `HIGH` |
+| **Business Logic**| `LOGIC-004` | Insecure JWT Verification: Missing Algorithm Whitelist | `MEDIUM` |
 | **Business Logic**| `LOGIC-005` | Client-Only Logout: Missing Server-Side Session Revocation | `MEDIUM` |
 | **Business Logic**| `LOGIC-006` | Disabled JWT Signature or Expiration Validation in Token Config | `CRITICAL` |
 | **API Contract** | `SPEC-001` | Unprotected Sensitive Operation in API Specification | `HIGH` |
@@ -494,6 +494,7 @@ AuthWarden ships with 68 rules across 10 categories (run `authwarden rules` for 
 | **Secrets** | `SEC-008` | Private Cryptographic Key in Source | `CRITICAL` |
 | **Secrets** | `SEC-009` | Anthropic API Key Exposure | `CRITICAL` |
 | **Secrets** | `SEC-010` | Generic High-Entropy Secret / Token Exposure | `HIGH` |
+| **Secrets** | `SEC-011` | Hardcoded Application Secret (Session / JWT Signing Key) | `HIGH` |
 | **IaC & Cloud** | `IAC-001` | Container Default Execution as Root | `MEDIUM` |
 | **IaC & Cloud** | `IAC-002` | Insecure Remote Script Pipe (`curl \| sh`) | `HIGH` |
 | **IaC & Cloud** | `IAC-003` | Exposed Database Port in Container Manifest | `HIGH` |

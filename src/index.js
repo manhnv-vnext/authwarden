@@ -1,5 +1,4 @@
 import path from 'path';
-import fs from 'fs';
 import { walkDirectory, matchesPathPattern } from './utils/fileWalker.js';
 import { scanApiAuth } from './engines/apiAuthScanner.js';
 import { scanSecrets, redactText } from './engines/secretScanner.js';
@@ -13,10 +12,23 @@ import { scanApiSpecs } from './engines/apiSpecScanner.js';
 import { verifySecret } from './verifier/secretVerifier.js';
 import { enrichFinding } from './rules/catalog.js';
 import { loadCustomRules, runCustomRules } from './utils/customRules.js';
-import { getLines, getCodeLines } from './utils/fileContext.js';
+import { getLines, getCodeLines, readText } from './utils/fileContext.js';
 import { buildProjectAuthContext } from './engines/authContext.js';
 import { scanOsv } from './engines/osvScanner.js';
+import { scanConnexion } from './engines/connexionScanner.js';
 import { DEPENDENCY_FILES } from './engines/dependencies.js';
+
+const JS_SOURCE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
+
+// Frameworks whose routing AuthWarden does not model. A project built on one gets a LIMITED row
+// in the coverage scorecard, so "no findings" is not read as "no unprotected routes".
+const PARTIAL_FRAMEWORKS = [
+  { target: 'NestJS', exts: JS_SOURCE_EXTS, signal: /['"]@nestjs\/(?:common|core)['"]/, detail: 'Controllers & guards not analysed: no route inventory or missing-auth findings' },
+  { target: 'Django / DRF', exts: new Set(['.py']), signal: /^\s*(?:from|import)\s+(?:django|rest_framework)\b/m, detail: 'URL conf & views not analysed for missing auth (other rules apply)' },
+  { target: 'Connexion', exts: new Set(['.py']), signal: /^\s*(?:from|import)\s+connexion\b/m, detail: 'Routes and auth read from the OpenAPI spec and handlers; object-level checks by pattern only' },
+  { target: 'Koa', exts: JS_SOURCE_EXTS, signal: /['"](?:koa|@koa\/router|koa-router)['"]/, detail: 'Routes read Express-style; Koa middleware not modelled' },
+  { target: 'Hono', exts: JS_SOURCE_EXTS, signal: /['"]hono['"]/, detail: 'Routes read Express-style; Hono middleware not modelled' }
+];
 
 /** Masks secrets (as found by the secret scanner) in the snippets and data-flow code of every other finding. */
 function redactQuotedSecrets(findings) {
@@ -96,7 +108,7 @@ export async function runScan(targetPath = '.', options = {}) {
       let netAdded = false;
       if (f.ext === '.csproj') {
         try {
-          const csprojContent = fs.readFileSync(f.path, 'utf8');
+          const csprojContent = readText(f) || '';
           const tfMatch = csprojContent.match(/<TargetFramework>(net[\d.]+)<\/TargetFramework>/i);
           if (tfMatch) {
             frameworks.add(`ASP.NET Core (.NET ${tfMatch[1].replace(/^net/i, '')})`);
@@ -120,7 +132,7 @@ export async function runScan(targetPath = '.', options = {}) {
       }
       if (f.ext === '.cs') {
         try {
-          const csContent = fs.readFileSync(f.path, 'utf8');
+          const csContent = readText(f) || '';
           if (/\b(?:app|endpoints|routes)\.Map(?:Get|Post|Put|Delete)\b|\bWebApplication\.CreateBuilder\b/i.test(csContent)) {
             frameworks.add('ASP.NET Core Minimal APIs');
           }
@@ -198,14 +210,20 @@ export async function runScan(targetPath = '.', options = {}) {
     allFindings.push(...specFindings);
   }
 
+  // 9a. Connexion: routes declared in an OpenAPI document, handlers named by operationId
+  allFindings.push(...scanConnexion(files, authCtx));
+
   // 9b. Online SCA via OSV.dev (opt-in: sends package names and versions only)
   let osvStatus;
   if (options.online) {
     const osv = await scanOsv(files, options);
     osvStatus = osv.status;
-    const known = new Set(allFindings.map(f => `${f.ruleId}|${f.file}`));
+    // One advisory often covers several packages in the same lockfile (lodash and lodash-es),
+    // so the package and version are part of the key.
+    const depKey = (f) => `${f.ruleId}|${f.file}|${f.package || ''}|${f.packageVersion || ''}`;
+    const known = new Set(allFindings.map(depKey));
     for (const f of osv.findings) {
-      const key = `${f.ruleId}|${f.file}`;
+      const key = depKey(f);
       if (known.has(key)) continue; // already reported by the offline database
       known.add(key);
       allFindings.push(f);
@@ -325,10 +343,15 @@ export async function runScan(targetPath = '.', options = {}) {
   }
   if (detectedExts.has('.py')) {
     coverageScorecard.push({
-      target: 'Python (FastAPI / Django)',
+      target: 'Python (FastAPI / Flask)',
       status: 'ACTIVE',
       detail: 'Auth & SAST rules'
     });
+  }
+  for (const fw of PARTIAL_FRAMEWORKS) {
+    if (files.some(f => fw.exts.has(f.ext) && fw.signal.test(readText(f) || ''))) {
+      coverageScorecard.push({ target: fw.target, status: 'LIMITED', detail: fw.detail });
+    }
   }
   if (detectedExts.has('.go')) {
     coverageScorecard.push({

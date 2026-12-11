@@ -134,6 +134,8 @@ export async function scanOsv(files, options = {}) {
           file: dep.file,
           line: dep.line,
           snippet: `${dep.name}@${dep.version}`,
+          package: dep.name,
+          packageVersion: dep.version,
           source: 'osv.dev',
           advisoryId: id,
           cwe: vuln.database_specific?.cwe_ids?.[0],

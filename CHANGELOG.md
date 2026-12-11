@@ -1,5 +1,57 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- AUTH-002 now covers Express, Fastify, FastAPI and Flask (function and class-based views): a `POST`/`PUT`/`PATCH`/`DELETE` route with no auth middleware, guard, dependency, decorator or in-handler check is reported. Until now these routes only showed as `UNPROTECTED` in `authwarden routes`, and the scan passed. Sign-in flows, webhooks, health checks and similar public-by-design paths are skipped; a route whose middleware is present but not recognised as auth is reported as MEDIUM with LOW confidence. Next.js `PATCH` handlers are covered as well.
+- AUTH-002 details: `POST /users` (and `/accounts`, `/members`, `/customers`) is usually registration and is reported as MEDIUM with LOW confidence; password recovery, token refresh and e-mail verification paths count as public by design; an Express route registered several times is reported once, and auth middleware on an earlier registration (`app.post('/cards', requireAuth)`) covers the later ones.
+- AUTH-001 treats `/private` like `/admin` and `/internal`.
+- Express / Fastify middleware defined in another project file is judged by its body instead of its name: a middleware that answers 401 / 403, calls `next()` otherwise and reads the caller's identity (`security.appendUserId()`, `isAccounting()`) now makes a route `protected` without an `authIdentifiers` entry. ES imports, namespace imports and CommonJS `require` are followed.
+- Validation, upload, rate-limit, CORS and body-parsing middleware no longer turn a route into `unknown`; the route is `unprotected` when nothing else guards it.
+- AUTH-003 covers writes by id: `findByIdAndUpdate` / `findByIdAndDelete`, `delete` / `update` / `destroy({ where: { id } })` and Mongoose `deleteOne` / `updateOne` / `findOneAndUpdate({ _id })`.
+- The coverage scorecard adds a `LIMITED` row for NestJS, Django / DRF, Connexion, Koa and Hono, whose routing is not modelled, so a clean result on those stacks is not read as "no unprotected routes". The Python row is now labelled "FastAPI / Flask".
+- Dependency findings carry `package` and `packageVersion` fields.
+
+### Added (from scanning open-source projects)
+Found by reading eight open-source projects (Juice Shop, NodeGoat, dvna, node-express-boilerplate, RealWorld, full-stack-fastapi-template, microblog, VAmPI) against the scanner's output. The shapes are covered by `test/realWorldShapes.test.js`.
+- SEC-011 (new rule): a session, cookie or JWT signing secret written into the code (`secret: 'keyboard cat'`, `app.config['SECRET_KEY'] = '...'`), HIGH; or used as the fallback of an environment lookup (`process.env.JWT_SECRET || '...'`, `os.environ.get('SECRET_KEY') or '...'`), MEDIUM.
+- Route paths include every mount prefix above the router: Express routers mounted from another router file (`app.use('/v1', routes)` then `router.use('/auth', authRoute)`), from an array of `{ path, route }` objects, or through `Router().use(a).use(b)` chains; FastAPI `include_router` through nested routers and `prefix=settings.API_V1_STR`; Flask `register_blueprint(bp, url_prefix=...)`. Guards declared at a parent mount are inherited.
+- An imported Express handler that rejects anonymous callers in its own body makes the route `protected`, also behind wrappers such as `asyncHandler(updateProfile())`.
+- AUTH-003 reads a lookup whose arguments start on the following lines as one statement, and covers `find` / `findAll({ where: { id } })`, a quoted `'id'` key and MongoDB `update` / `remove({ _id: req... })`.
+- SAST-007 reports `node-serialize` `unserialize()`.
+
+- Connexion (spec-first Flask) is read: operations come from the OpenAPI document, `operationId` is matched to its handler function, and a route is `protected` when the operation declares `security` or the handler rejects callers without a token. Unprotected admin and state-changing operations are reported as AUTH-001 / AUTH-002.
+- Fastify `fastify.route({ method, url, preHandler, handler })` is discovered like the shorthand methods.
+- AUTH-001 treats `/_debug` like `/admin`.
+- SAST-001 reports a value interpolated between quotes in a SQL string (`f"... WHERE name = '{name}'"`, `` `... WHERE name = '${name}'` ``) even when the request object is not on the line.
+- AUTH-003 covers Sequelize `Model.update(values, { where: { id } })`.
+- SEC-002 covers `gho_`, `ghu_`, `ghs_` and `ghr_` GitHub tokens; SEC-005 covers `xoxp-`, `xoxa-`, `xoxr-`, `xoxs-` and `xapp-` Slack tokens.
+
+### Changed
+- SEC-007 reports a database URL with a stock password on a local host or bare service name (user and password both `postgres`, host `db`) as MEDIUM with LOW confidence instead of CRITICAL.
+- CI workflows declare `permissions: contents: read` and test on Node.js 24 as well.
+- LOGIC-004 (JWT verified without an algorithm list) is MEDIUM instead of HIGH: current `jsonwebtoken` versions refuse `none` and key confusion for a symmetric secret.
+- IAC-001 points at the last `FROM` line (the stage that runs) and SUPPLY-001 / SUPPLY-002 at the script or dependency line, instead of line 1.
+
+### Fixed
+- Guest-only middleware (`isNotAuthenticated`), `auth.optional`, the passport login strategy (`passport.authenticate('login')`) and a bare `login()` handler are no longer read as authentication; such routes are `unprotected`, not `protected` or `unknown`.
+- AUTH-006 takes a rate limiter applied where the router is mounted (`app.use('/v1/auth', authLimiter)`) or globally into account.
+- LOGIC-005 no longer reports a logout route whose handler is defined in another file.
+- AUTH-003 no longer reports `findByPk(user.id)`, a lookup inside `passport.deserializeUser`, or a service function that every caller in the project calls with the authenticated user's id.
+- SAST-009 no longer reports an MD5 digest used for a Gravatar URL, ETag, cache key or checksum.
+- AUTH-003 no longer takes values passed to `res.render(...)` (`userId: req.user.id`) for an ownership check.
+- A directory named `env` was always skipped as a Python virtualenv, hiding `config/env/*.js`; it is now skipped only when it is a virtualenv.
+- Express routes declared as a `router.route('/x')` chain starting on its own line (`router\n  .route('/x')\n  .get(...)`) were not discovered at all.
+- AUTH-003 skips seed, migration and fixture scripts.
+- AUTH-003 no longer takes an owner word for an ownership check when it is the client-supplied key itself (`findById(req.params.userId)`), part of a route path (`'/users/:userId'`), on a log line, or a dependency that only authenticates (`user=Depends(get_current_user)`). A property such as `title:` on the query line no longer hides the finding.
+- `--online` dropped all but one finding when an advisory covered several packages in the same lockfile (for example `lodash` and `lodash-es`).
+- `authwarden scan <file>.json` read the target file as the configuration file, so keys such as `ignoreRules` in it suppressed its own findings; scanning a single source file printed a config parse warning.
+- An unknown option (`--stagd`) or a value option without its value (`--fail-on`) now stops with exit code 2 instead of being ignored.
+- `FORCE_COLOR=0` and `FORCE_COLOR=false` turn colour off instead of on.
+
+### Upgrade notes
+- Expect new AUTH-002 and AUTH-003 findings on existing projects. Use a baseline (`--save-baseline`) to adopt them gradually, or an `authwarden-disable-line` comment for endpoints that are public by design.
+
 ## 1.14.3
 
 ### Fixed

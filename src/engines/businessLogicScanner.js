@@ -50,7 +50,7 @@ const LOGIC_RULES = [
   },
   {
     id: 'LOGIC-004',
-    severity: 'HIGH',
+    severity: 'MEDIUM',
     title: 'Insecure JWT Verification: Missing Algorithm Whitelist',
     description: 'jwt.verify() is called without explicitly specifying allowed algorithms, making the application vulnerable to algorithm confusion attacks or "none" algorithm bypass.',
     remediation: 'Pass an explicit algorithm whitelist: jwt.verify(token, secret, { algorithms: ["HS256"] }).',
@@ -68,6 +68,8 @@ const LOGIC_RULES = [
     test: (line, content) => {
       if (line.includes('test(') || line.includes('ruleId')) return false;
       return /(?:router|app)\.(?:post|get)\s*\(\s*['"]\/(?:api\/)?(?:auth\/)?(?:log(?:out|off|in-out)|sign(?:out|-out))/i.test(line) &&
+        // A handler defined elsewhere (authController.logout) cannot be judged from this file
+        /=>|\bfunction\b/.test(line) &&
         !content.includes('logout(') && !content.includes('handleLogout') && !content.includes('invalidate') &&
         !content.includes('revoke') && !content.includes('blacklist') && !content.includes('destroy') && !content.includes('deleteSession');
     }

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import { extractDependencies } from './dependencies.js';
+import { readText } from '../utils/fileContext.js';
 
 /**
  * Software Composition Analysis (SCA) & CVE Vulnerability Scanner
@@ -161,6 +162,8 @@ export async function scanCVEs(file, allFiles = [], options = {}) {
         file: relPath,
         line: dep.line,
         snippet: dep.declaredRange ? `"${dep.name}": "${dep.declaredRange}"` : `${dep.name}@${dep.version}`,
+        package: dep.name,
+        packageVersion: dep.version,
         ...(isReachable === undefined ? {} : { isReachable }),
         description: `${match.description} (Affected: ${match.affectedVersion}). ${origin}.` +
           (isReachable ? ' Package is imported in application code.' : ''),
@@ -194,12 +197,9 @@ function getCandidateCodes(allFiles, exts = ['.js', '.jsx', '.ts', '.tsx', '.mjs
     if (!exts.includes(f.ext)) continue;
     const rel = '/' + String(f.relative || '').replace(/\\/g, '/');
     if (rel.includes('/node_modules/') || (dotnet && /\/(?:bin|obj)\//i.test(rel))) continue;
-    try {
-      const code = fs.readFileSync(f.path, 'utf8');
-      codes.push(code);
-    } catch {
-      // skip
-    }
+    // Through the shared per-file cache: the other engines have already read this file
+    const code = readText(f);
+    if (code !== null) codes.push(code);
   }
   fileMap.set(extKey, codes);
   return codes;

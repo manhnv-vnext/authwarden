@@ -37,18 +37,36 @@ export async function cli(args = []) {
 
   const routesOnly = command === 'routes';
 
-  // Parse options and positional target argument
+  // Parse options and positional target argument. A mistyped flag (--stagd) or a flag left
+  // without its value must stop the run: ignoring it silently changes what gets scanned or gated.
   const valFlags = new Set(['--format', '--output', '--fail-on', '--baseline', '--save-baseline', '--config']);
+  const boolFlags = new Set(['--watch', '--staged', '--online', '--untrusted', '--verify']);
   const positionals = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if ((arg === 'scan' || arg === 'routes') && i === 0) continue;
     if (valFlags.has(arg)) {
+      const value = args[i + 1];
+      if (value === undefined || value.startsWith('-')) {
+        console.error(colors.red(`Option ${arg} needs a value. Run "authwarden --help" for usage.`));
+        return 2;
+      }
       i++; // skip next arg (its value)
       continue;
     }
-    if (arg.startsWith('--') || arg.startsWith('-')) {
-      continue; // boolean flag or flag=value
+    if (arg.startsWith('-')) {
+      const eq = arg.indexOf('=');
+      const name = eq === -1 ? arg : arg.slice(0, eq);
+      if (eq !== -1 && valFlags.has(name)) {
+        if (eq === arg.length - 1) {
+          console.error(colors.red(`Option ${name} needs a value. Run "authwarden --help" for usage.`));
+          return 2;
+        }
+        continue;
+      }
+      if (eq === -1 && boolFlags.has(arg)) continue;
+      console.error(colors.red(`Unknown option "${arg}". Run "authwarden --help" for usage.`));
+      return 2;
     }
     positionals.push(arg);
   }
@@ -75,7 +93,15 @@ export async function cli(args = []) {
     console.error(colors.red(`Config file not found: ${customConfigPath}`));
     return 2;
   }
-  const loaded = customConfigPath || !untrusted ? loadConfig(customConfigPath || targetDir) : { config: {}, configPath: null };
+  // loadConfig reads a file path as the config itself, so a single-file target (scan mcp.json)
+  // is searched from its directory instead of being parsed as configuration.
+  let configSearchDir = targetDir;
+  try {
+    if (fs.statSync(targetDir).isFile()) configSearchDir = path.dirname(targetDir);
+  } catch {
+    // a missing target is reported by the scan
+  }
+  const loaded = customConfigPath || !untrusted ? loadConfig(customConfigPath || configSearchDir) : { config: {}, configPath: null };
   const config = loaded.config;
 
   // A config discovered inside the scanned repository may tune the scan, but it may not

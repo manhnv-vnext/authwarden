@@ -17,7 +17,8 @@ export const SECRET_RULES = [
     name: 'GitHub Personal Access Token',
     severity: 'CRITICAL',
     type: 'github_pat',
-    regex: /\b(ghp_[A-Za-z0-9_]{36}|github_pat_[A-Za-z0-9_]{82})\b/g
+    // ghp_ personal, gho_ OAuth, ghu_ / ghs_ app user and server, ghr_ refresh
+    regex: /\b(gh[pousr]_[A-Za-z0-9]{36,}(?![A-Za-z0-9_])|github_pat_[A-Za-z0-9_]{82})\b/g
   },
   {
     id: 'SEC-003',
@@ -42,7 +43,8 @@ export const SECRET_RULES = [
     name: 'Slack Bot / Webhook Token',
     severity: 'HIGH',
     type: 'slack_token',
-    regex: /\b(xoxb-[0-9]{10,13}-[0-9]{10,13}-[a-zA-Z0-9]{24}|https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[a-zA-Z0-9]+)\b/g
+    // xoxb- bot, xoxp- user, xoxa- / xoxr- / xoxs- legacy and refresh, xapp- app-level
+    regex: /\b(xoxb-[0-9]{10,13}-[0-9]{10,13}-[a-zA-Z0-9]{24}|xox[aprs]-[0-9]{8,}-[0-9A-Za-z-]{20,}|xapp-[0-9]-[A-Z0-9]{8,}-[0-9]{8,}-[a-f0-9]{32,}|https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[a-zA-Z0-9]+)\b/g
   },
   {
     id: 'SEC-006',
@@ -86,6 +88,16 @@ export const SECRET_RULES = [
   }
 ];
 
+const APP_SECRET_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.py']);
+const APP_SECRET_PATTERNS = [
+  // process.env.JWT_SECRET || 'superSecret'
+  { fallback: true, regex: /\bprocess\.env\.\w*(?:SECRET|PASSWORD|PASSWD|TOKEN|API_?KEY|PRIVATE_?KEY)\w*\s*(?:\|\||\?\?)\s*(['"`])([^'"`\n]{4,})\1/gi },
+  // os.environ.get('SECRET_KEY') or 'x'   os.getenv('SECRET_KEY', 'x')
+  { fallback: true, regex: /\bos\.(?:environ\.get|getenv)\s*\(\s*['"]\w*(?:SECRET|PASSWORD|TOKEN|API_?KEY)\w*['"]\s*(?:\)\s*or\s*|,\s*)(['"])([^'"\n]{4,})\1/gi },
+  // secret: 'keyboard cat'   cookieSecret: "..."   app.config['SECRET_KEY'] = 'random'   SECRET_KEY = 'x'
+  { fallback: false, regex: /\b(?:secret|cookieSecret|sessionSecret|jwtSecret|secretOrKey|secretOrPrivateKey|cryptoKey|SECRET_KEY|JWT_SECRET(?:_KEY)?)\b['"]?\s*\]?\s*[:=]\s*(['"])([^'"\n]{4,})\1/g }
+];
+
 export function calculateShannonEntropy(str) {
   if (!str || str.length === 0) return 0;
   const frequencies = {};
@@ -106,6 +118,16 @@ export function redactSecret(secret) {
   const prefix = secret.slice(0, 4);
   const suffix = secret.slice(-3);
   return `${prefix}${'*'.repeat(Math.max(6, secret.length - 7))}${suffix}`;
+}
+
+const DEFAULT_DB_PASSWORDS = new Set(['postgres', 'password', 'pass', 'passwd', 'root', 'secret', 'admin', 'example', 'changeme', 'test', 'mysql', 'mongo', 'redis', 'user', 'dev', 'devpassword', 'docker']);
+/** scheme://user:pass@host where the host is local or a bare service name and the password is a stock default. */
+function isLocalDefaultConnection(uri) {
+  const m = String(uri).match(/:\/\/([^:@\s/]+):([^@\s]+)@([a-zA-Z0-9.-]+)/);
+  if (!m) return false;
+  const [, user, pass, host] = m;
+  const localHost = host === 'localhost' || host === '127.0.0.1' || host === '0.0.0.0' || host === 'host.docker.internal' || !host.includes('.');
+  return localHost && (pass.toLowerCase() === user.toLowerCase() || DEFAULT_DB_PASSWORDS.has(pass.toLowerCase()));
 }
 
 const PRIVATE_KEY_MARKER = /-----BEGIN\s+(?:[A-Z]+\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/;
@@ -215,10 +237,13 @@ export function scanSecrets(file, options = {}) {
         continue;
       }
 
+      // A stock user / password pair on a compose service host is a local default, not a leaked credential
+      const devDefault = rule.type === 'db_uri' && isLocalDefaultConnection(secretValue);
       const finding = {
         ruleId: rule.id,
-        severity: rule.severity,
-        title: `${rule.name} Exposed in Source`,
+        severity: devDefault ? 'MEDIUM' : rule.severity,
+        ...(devDefault ? { confidence: 'LOW' } : {}),
+        title: devDefault ? `${rule.name} (Local Development Default)` : `${rule.name} Exposed in Source`,
         file: file.relative.replace(/\\/g, '/'),
         line: lineNo,
         secretType: rule.type,
@@ -229,6 +254,39 @@ export function scanSecrets(file, options = {}) {
       // serialized into JSON / SARIF / baseline output.
       Object.defineProperty(finding, 'rawSecret', { value: secretValue, enumerable: false });
       findings.push(finding);
+    }
+  }
+
+  // SEC-011: a signing or session secret written into the code, directly or as the fallback of
+  // an environment lookup. Short and low-entropy by nature, so the generic rule cannot see it.
+  if (APP_SECRET_EXTS.has(file.ext) && !isTestPath(file.relative) && !/(?:\.(?:spec|test)\.[cm]?[jt]sx?|(?:^|\/)test_[^/]*\.py|_test\.py)$/i.test(file.relative.replace(/\\/g, '/'))) {
+    for (const { regex: source, fallback } of APP_SECRET_PATTERNS) {
+      const regex = new RegExp(source);
+      let match;
+      while ((match = regex.exec(content)) !== null) {
+        const value = match[2];
+        if (/\$\{|<|>|process\.env|^\s*$/.test(value) || /^(.)\1*$/.test(value)) continue;
+        if (/example|dummy|placeholder|your[_-]|12345678/i.test(value)) continue;
+        const lineNo = lineAt(content, match.index);
+        const lineText = lines[lineNo - 1] || '';
+        if (/^\s*(?:\/\/|#|\*)/.test(lineText)) continue;
+        if (findings.some(f => f.line === lineNo)) continue; // a more specific rule already named it
+        if (allowlist.some(rx => rx.test(value) || rx.test(lineText))) continue;
+        const finding = {
+          ruleId: 'SEC-011',
+          severity: fallback ? 'MEDIUM' : 'HIGH',
+          title: fallback ? 'Hardcoded Fallback for a Secret Environment Variable' : 'Hardcoded Application Secret Exposed in Source',
+          file: file.relative.replace(/\\/g, '/'),
+          line: lineNo,
+          secretType: 'app_secret',
+          description: fallback
+            ? 'A secret read from the environment falls back to a literal in the code. When the variable is unset, sessions or tokens are signed with a value anyone can read.'
+            : 'A session, cookie or token signing secret is written directly in the code. Anyone who can read the repository can forge sessions or tokens.',
+          remediation: 'Load the secret from the environment or a secret manager and fail at startup when it is missing; rotate the value that was committed.'
+        };
+        Object.defineProperty(finding, 'rawSecret', { value, enumerable: false });
+        findings.push(finding);
+      }
     }
   }
 

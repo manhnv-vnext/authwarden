@@ -14,7 +14,7 @@ export const SAST_RULES = [
     cwe: 'CWE-89',
     owasp: 'A03:2021-Injection',
     languages: ['.js', '.jsx', '.ts', '.tsx', '.py', '.php', '.go', '.java', '.cs'],
-    regex: /(?:\bSELECT\b[^;]*?\bFROM\b|\bINSERT\s+INTO\b|\bUPDATE\b[^;]*?\bSET\b|\bDELETE\s+FROM\b)[^;]*?(?:['"`]\s*\+|\+\s*['"`]|\$\{|\.concat\s*\(|%s['"]\s*%).*?(?:\breq\.(?:query|body|params)\b|\brequest\.(?:args|form|GET|POST)\b|\$_(?:GET|POST|REQUEST)\b)|(?:\bFromSqlRaw|\bExecuteSqlRawAsync|\bExecuteSqlInterpolatedAsync)\s*\(\s*\$["']|new\s+SqlCommand\s*\([^)]*?\+/i,
+    regex: /(?:\bSELECT\b[^;]*?\bFROM\b|\bINSERT\s+INTO\b|\bUPDATE\b[^;]*?\bSET\b|\bDELETE\s+FROM\b)[^;]*?(?:['"`]\s*\+|\+\s*['"`]|\$\{|\.concat\s*\(|%s['"]\s*%).*?(?:\breq\.(?:query|body|params)\b|\brequest\.(?:args|form|GET|POST)\b|\$_(?:GET|POST|REQUEST)\b)|(?:\bFromSqlRaw|\bExecuteSqlRawAsync|\bExecuteSqlInterpolatedAsync)\s*\(\s*\$["']|new\s+SqlCommand\s*\([^)]*?\+|\bf["'](?:SELECT\b[^"\n]*\bFROM\b|INSERT\s+INTO\b|UPDATE\b[^"\n]*\bSET\b|DELETE\s+FROM\b)[^"\n]*'\{[^}\n]+\}'|`\s*(?:SELECT\b[^`\n]*\bFROM\b|INSERT\s+INTO\b|UPDATE\b[^`\n]*\bSET\b|DELETE\s+FROM\b)[^`\n]*'\$\{[^}\n]+\}'/i,
     description: 'Dynamic SQL query constructed directly with untrusted user input without parameterized placeholders.',
     remediation: 'Use parameterized queries, prepared statements (e.g. $1, $2 or ?), or an ORM (Prisma, TypeORM, SQLAlchemy, EF Core).'
   },
@@ -94,9 +94,9 @@ export const SAST_RULES = [
     title: 'Insecure Deserialization (pickle / unsafe yaml / TypeNameHandling)',
     cwe: 'CWE-502',
     owasp: 'A08:2021-Software and Data Integrity Failures',
-    languages: ['.py', '.cs'],
+    languages: ['.py', '.cs', '.js', '.ts', '.mjs', '.cjs'],
     // yaml.load with SafeLoader / CSafeLoader / BaseLoader builds no Python objects, so it is safe
-    regex: /(?:pickle\.loads?\s*\(|yaml\.load\s*\((?![^\n]*\bC?(?:Safe|Base)Loader\b))[^)]*?(?:request|input|file|data)|TypeNameHandling\s*=\s*TypeNameHandling\.(?:All|Auto|Objects)|BinaryFormatter\.(?:Deserialize)\s*\(/i,
+    regex: /(?:pickle\.loads?\s*\(|yaml\.load\s*\((?![^\n]*\bC?(?:Safe|Base)Loader\b))[^)]*?(?:request|input|file|data)|TypeNameHandling\s*=\s*TypeNameHandling\.(?:All|Auto|Objects)|BinaryFormatter\.(?:Deserialize)\s*\(|\b(?:node)?[sS]erialize\.unserialize\s*\(/i,
     description: 'Deserializing untrusted data with pickle, unsafe yaml.load, or TypeNameHandling.All allows remote code execution.',
     remediation: 'Use safe serialization formats like JSON, avoid TypeNameHandling.All, or use `yaml.safe_load()` in PyYAML.'
   },
@@ -488,7 +488,12 @@ export function scanSAST(file) {
       if (rule.id === 'SAST-006' && /DOMPurify\.sanitize/i.test(line)) {
         continue;
       }
-      if (rule.id === 'SAST-009' && (/^\s*['"`]/.test(line) || /^\s*(?:description|hypothesis|message|summary|detail|doc|comment|prompt|title)\w*\s*[:=]/i.test(line))) {
+      // js-yaml's load() builds plain data only; in JavaScript the rule is about node-serialize
+      if (rule.id === 'SAST-007' && !['.py', '.cs'].includes(file.ext) && !/unserialize\s*\(/.test(line)) {
+        continue;
+      }
+      // A digest used for an avatar URL, cache key or checksum is not a security use
+      if (rule.id === 'SAST-009' && (/gravatar|etag|checksum|cache|fingerprint|content[-_]?hash/i.test(lines.slice(Math.max(0, i - 1), i + 3).join(' ')) || /^\s*['"`]/.test(line) || /^\s*(?:description|hypothesis|message|summary|detail|doc|comment|prompt|title)\w*\s*[:=]/i.test(line))) {
         continue;
       }
       if (rule.id === 'SAST-012' && (/Path\.GetFileName/i.test(line) || /secure_filename/i.test(line) || /Guid\.NewGuid/i.test(line))) {
