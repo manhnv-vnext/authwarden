@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.3
+
+### Fixed
+- AUTH-003 is a LOW hint, not a HIGH finding, when the lookup sits in a helper and every call to it in the same file checks ownership right after (`const order = await loadOrder(id); if (order.userId !== req.user.id) …`). 1.14.2 reported these HIGH because its window stops at the function that runs the query. Only helpers that cannot be routed to or called from another file count: a non-exported function, a `private` or `#private` method, or a `_private` Python function, with no decorator and no request parameter. Endpoints, exported or public functions, overloads, and helpers passed by reference (`router.get(path, getOrder)`) stay HIGH. (Reported by Sunnatulla E. in a comment on the Medium write-up.)
+- AUTH-003 reads ownership checks from the handler around a callback passed to `transaction`, `then`/`catch`/`finally`, an array iterator or `Promise.all`, so a lookup inside `sequelize.transaction(async (t) => …)` is no longer reported when the handler checks the owner. Route, socket and queue callbacks keep their own scope.
+
 ## 1.14.2
 
 ### Fixed
