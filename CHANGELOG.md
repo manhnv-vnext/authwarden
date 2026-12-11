@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15.0
 
 ### Added
 - AUTH-002 now covers Express, Fastify, FastAPI and Flask (function and class-based views): a `POST`/`PUT`/`PATCH`/`DELETE` route with no auth middleware, guard, dependency, decorator or in-handler check is reported. Until now these routes only showed as `UNPROTECTED` in `authwarden routes`, and the scan passed. Sign-in flows, webhooks, health checks and similar public-by-design paths are skipped; a route whose middleware is present but not recognised as auth is reported as MEDIUM with LOW confidence. Next.js `PATCH` handlers are covered as well.
