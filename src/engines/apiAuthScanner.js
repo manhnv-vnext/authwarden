@@ -1,5 +1,5 @@
 import path from 'path';
-import { readText, getLines, getCode, getSkeleton, getCodeLines, isTestPath, lineAt, balancedRange, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLines, isTestPath, lineAt, balancedRange, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
 import {
   findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, pyHasAuth, pyOptionalSchemes, pySchemeNames, pyHookGuard, pyFunctionBody, importedPyRouter, pyHookGuards,
   AUTH_IDENT, NON_ENFORCING, bodyEnforces, guardArgEnforces, unlessPaths
@@ -1358,7 +1358,11 @@ export function scanApiAuth(file, ctx = {}) {
   // nearby lines let a req.user in a neighbouring route hide an unscoped lookup.
   const lineStarts = [0];
   for (let k = 0; k < code.length; k++) if (code.charCodeAt(k) === 10) lineStarts.push(k + 1);
-  let sortedBlocks = null;
+  let blocks = null;
+  let blockParent = null;
+  const fnMemo = new Map(); // line -> enclosing function lines
+  const callerMemo = new Map(); // helper start line -> checked call lines, or null
+  const blockKind = new Map(); // brace offset -> 0 not a function, 1 function, 2 inner callback
   const CONTROL_BEFORE_PAREN = /\b(?:if|for|foreach|while|switch|catch|with|using|lock|synchronized)\s*$/;
   /** True when the brace at `open` starts a function or method body, not an if/for/else/class block. */
   const opensFunctionBody = (open) => {
@@ -1377,9 +1381,58 @@ export function scanApiAuth(file, ctx = {}) {
     }
     return k >= 0 && !CONTROL_BEFORE_PAREN.test(skeleton.slice(Math.max(0, k - 20), k));
   };
+  /** Offset of the "(" matching the ")" at `close` in the skeleton, or -1. */
+  const openParenOf = (close) => {
+    let depth = 0;
+    for (let k = close; k >= 0; k--) {
+      if (skeleton[k] === ')') depth++;
+      else if (skeleton[k] === '(' && --depth === 0) return k;
+    }
+    return -1;
+  };
+  /**
+   * Head of the function whose body opens at `open`: whether it is an arrow, the offset where
+   * its parameters start, and the text just before them. Null when the head cannot be read (a
+   * return type holding braces, for example); every use of it then fails safe.
+   */
+  const functionHead = (open) => {
+    let j = open - 1;
+    while (j >= 0 && /\s/.test(skeleton[j])) j--;
+    const arrow = skeleton[j] === '>' && (skeleton[j - 1] === '=' || skeleton[j - 1] === '-');
+    if (arrow) {
+      j -= 2;
+      while (j >= 0 && /\s/.test(skeleton[j])) j--;
+    }
+    const base = Math.max(0, j - 160);
+    const tail = skeleton.slice(base, j + 1);
+    // ) {   ): Promise<T> {   ) throws IOException {   (req: Request): void =>
+    const close = tail.search(arrow ? /\)\s*(?::[^;{}()=]*)?$/ : /\)\s*(?::[^;{}()]*|\s+throws\s+[\w.,\s]+)?$/);
+    let start;
+    if (close !== -1) {
+      start = openParenOf(base + close);
+      if (start < 0) return null;
+    } else {
+      const m = arrow && tail.match(/[A-Za-z_$][\w$]*$/); // t => {
+      if (!m) return null;
+      start = j + 1 - m[0].length;
+    }
+    return { arrow, start, before: skeleton.slice(Math.max(0, start - 120), start) };
+  };
+  // Calls that run their callback inside the caller: a lookup in the callback belongs to the
+  // handler around it. Only the first argument counts: transaction(async (t) => {, .then(function (row) {.
+  const INNER_WRAPPER = /\b(?:\$?transaction|withTransaction|runInTransaction|then|catch|finally|map|flatMap|forEach|filter|reduce|some|every|find|findIndex|Promise\s*\.\s*(?:all|allSettled|race|any))\s*\(\s*(?:async\s*)?(?:function\s*\*?\s*)?$/;
+  /** True when the body at `open` is an unnamed callback passed straight to one of INNER_WRAPPER. */
+  const isInnerCallback = (open) => {
+    const head = functionHead(open);
+    return !!head && (head.arrow || /\bfunction\s*\*?\s*$/.test(head.before)) && INNER_WRAPPER.test(head.before);
+  };
   const indentOf = (s) => (s.match(/^[ \t]*/) || [''])[0].length;
   /** [first, last] line of the function enclosing line i, or null when it cannot be told (top-level code). */
   const enclosingFunctionLines = (i) => {
+    if (!fnMemo.has(i)) fnMemo.set(i, findEnclosingFunction(i));
+    return fnMemo.get(i);
+  };
+  const findEnclosingFunction = (i) => {
     if (file.ext === '.py') {
       const ind = indentOf(lines[i] || '');
       let start = -1;
@@ -1398,12 +1451,39 @@ export function scanApiAuth(file, ctx = {}) {
       return [start, end];
     }
     if (!skeleton.includes('{')) return null;
-    sortedBlocks ||= braceBlocks(skeleton).sort((a, b) => b[0] - a[0]); // innermost first
-    const off = lineStarts[i] ?? 0;
-    for (const [o, c] of sortedBlocks) {
-      if (o < off && off < c && opensFunctionBody(o)) return [lineAt(code, o) - 1, lineAt(code, c) - 1];
+    if (!blocks) {
+      // Blocks by opening offset, each with its parent: one pass, then O(log n + depth) per lookup.
+      blocks = braceBlocks(skeleton).sort((a, b) => a[0] - b[0]);
+      blockParent = new Int32Array(blocks.length);
+      const open = [];
+      blocks.forEach(([o], idx) => {
+        while (open.length && blocks[open[open.length - 1]][1] < o) open.pop();
+        blockParent[idx] = open.length ? open[open.length - 1] : -1;
+        open.push(idx);
+      });
     }
-    return null;
+    const off = lineStarts[i] ?? 0;
+    let lo = 0;
+    let hi = blocks.length - 1;
+    let idx = -1;
+    while (lo <= hi) { // last block opening before off
+      const mid = (lo + hi) >> 1;
+      if (blocks[mid][0] < off) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    while (idx >= 0 && blocks[idx][1] <= off) idx = blockParent[idx];
+    let found = null;
+    for (; idx >= 0; idx = blockParent[idx]) { // innermost first
+      const [o, c] = blocks[idx];
+      let kind = blockKind.get(o);
+      if (kind === undefined) {
+        kind = !opensFunctionBody(o) ? 0 : isInnerCallback(o) ? 2 : 1;
+        blockKind.set(o, kind);
+      }
+      if (!kind) continue;
+      found = [lineAt(code, o) - 1, lineAt(code, c) - 1];
+      if (kind === 1) break; // stop at the handler or a named function; walk out of inner callbacks
+    }
+    return found;
   };
   /**
    * Lines read for ownership evidence: the usual window around the query, cut to the function
@@ -1420,43 +1500,125 @@ export function scanApiAuth(file, ctx = {}) {
     return codeLines.slice(from, to).join('\n');
   };
   const OWNER_EVIDENCE = /user_id|userId|tenant_id|tenantId|owner_id|ownerId|org_id|accountId|req\.user|current_user|User\.FindFirst|ClaimsPrincipal|User\.Identity/i;
-  /** Name of a plain helper (not an inline route callback) whose body starts on line `start`. */
-  const HELPER_SIGNATURES = [
-    /\b(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)\s*\([^)]*\)[^{]*\{?\s*$/,
-    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b[^(]*)?\([^)]*\)\s*(?:=>)?[^{]*\{?\s*$/,
-    /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/,
-    /^\s*(?:(?:public|private|protected|internal|static|async|virtual|override|final)\s+)*(?:[\w<>\[\],.?]+\s+)?([A-Za-z_]\w*)\s*\([^)]*\)\s*(?::\s*[^{]+)?\{?\s*$/
-  ];
-  /** Name and signature line of a named function or method (not an inline route callback) whose body starts on line `start`. */
-  const helperName = (start) => {
-    // The signature may sit a line or two above the brace (C#/Java style, wrapped parameters).
-    for (let k = start; k >= Math.max(0, start - 2); k--) {
-      const head = codeLines.slice(k, start + 1).join(' ');
-      for (const re of HELPER_SIGNATURES) {
-        const name = head.match(re)?.[1];
-        if (name && !/^(?:if|for|while|switch|catch|function|return)$/.test(name)) return { name, line: k };
-      }
+  const NOT_A_NAME = /^(?:if|for|while|switch|catch|function|return|await|new|else|async)$/;
+  /** True when a decorator or attribute sits directly above the signature on line `sigLine`. */
+  const isDecorated = (sigLine) => {
+    const skel = getSkeletonLines(file);
+    let depth = 0;
+    for (let k = sigLine - 1; k >= Math.max(0, sigLine - 12); k--) {
+      const l = (skel[k] || '').trim();
+      if (!l) continue; // blank, or a comment
+      depth += (l.match(/\)/g) || []).length - (l.match(/\(/g) || []).length;
+      if (depth > 0) continue; // inside a decorator written over several lines
+      return /^[@[]/.test(l);
     }
-    return null;
+    return false;
   };
   /**
-   * When the lookup sits in a helper and every call to that helper in this file is followed by an
-   * owner check, the lines of those calls; otherwise null.
+   * Name and signature line of the helper whose body starts on line `start`, or null. Only
+   * functions that cannot be an endpoint and whose callers are all in this file count: a plain
+   * function or const that is not exported, a private or #private method, or in Python a function
+   * outside a class or a _method. Anything decorated is left out.
+   */
+  const helperOf = (start) => {
+    let name = null;
+    let sigLine = start;
+    if (file.ext === '.py') {
+      const m = (codeLines[start] || '').match(/^([ \t]*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/);
+      if (!m) return null;
+      name = m[2];
+      for (let k = start - 1; k >= 0 && m[1].length; k--) {
+        const l = codeLines[k] || '';
+        if (!l.trim() || indentOf(l) >= m[1].length) continue;
+        if (/^\s*class\s/.test(l) && !name.startsWith('_')) return null; // a view or resource method
+        break;
+      }
+    } else {
+      const open = skeleton.indexOf('{', lineStarts[start] ?? 0);
+      const head = open < 0 ? null : functionHead(open);
+      if (!head) return null;
+      let m;
+      if (head.arrow) {
+        m = head.before.match(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?$/);
+      } else {
+        m = head.before.match(/\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)\s*$/);
+        if (!m) {
+          m = head.before.match(/(?:^|[^\w$.#])(#?[A-Za-z_$][\w$]*)\s*$/);
+          // A method: only a private one, which nothing outside the class can call or route to.
+          if (m && !m[1].startsWith('#') && !/\bprivate\b/.test(head.before.slice(head.before.lastIndexOf('\n') + 1))) return null;
+        }
+      }
+      name = m?.[1] || null;
+      sigLine = lineAt(code, head.start) - 1;
+      if (/\bexport\b/.test(codeLines[sigLine] || '')) return null;
+    }
+    if (!name || NOT_A_NAME.test(name) || isDecorated(sigLine)) return null;
+    return { name, line: sigLine };
+  };
+  // Declarations of a name, compiled once and compared by captured name (no per-helper RegExp).
+  const DECLARATIONS = file.ext === '.py'
+    ? [/^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/]
+    : [
+      /\bfunction\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(/g, // function load(
+      /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g, // const load =
+      // public <T extends Order> T load(   @Override Order load(   private load(
+      /^\s*(?:(?!(?:return|await|yield|throw|new|else|typeof|void|delete|case|in|of|do)\b)[\w<>\[\],.?@]+\s+)+(#?[A-Za-z_$][\w$]*)\s*\(/,
+      /^\s*(?:(?:async|static|get|set)\s+|\*\s*)*(#?[A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::[^;{}()]*)?\{/ // load(id) {
+    ];
+  const declaresName = (l, name) => DECLARATIONS.some(re => re.global
+    ? [...l.matchAll(re)].some(m => m[1] === name)
+    : l.match(re)?.[1] === name);
+  let identLines = null;
+  /** Skeleton lines on which the identifier `name` occurs, from one index built per file. */
+  const linesWith = (name) => {
+    if (!identLines) {
+      identLines = new Map();
+      getSkeletonLines(file).forEach((l, k) => {
+        for (const [w] of l.matchAll(/#?[A-Za-z_$][\w$]*/g)) {
+          let a = identLines.get(w);
+          if (!a) identLines.set(w, (a = []));
+          if (a[a.length - 1] !== k) a.push(k);
+        }
+      });
+    }
+    return identLines.get(name) || [];
+  };
+  /**
+   * When the lookup at line i sits in a helper whose every use in this file is a call followed by
+   * an owner check, the lines of those calls; otherwise null. Any other use keeps the finding
+   * HIGH: a second declaration of the name, a bare reference (router.get(path, getOrder),
+   * .map(loadOrder), module.exports = { loadOrder }), or no call at all.
    */
   const ownerCheckedCallers = (i) => {
     const fn = enclosingFunctionLines(i);
     if (!fn) return null;
-    const helper = helperName(fn[0]);
-    if (!helper) return null;
-    // loadOrder(…), this.loadOrder(…), self.load_order(…); not other.loadOrder(…), which may be another function.
-    const callRe = new RegExp(`(?:^|[^\\w$.]|\\b(?:this|self)\\.)${helper.name.replace(/\$/g, '\\$')}\\s*\\(`);
-    const calls = [];
-    for (let k = 0; k < codeLines.length; k++) {
-      if (k >= helper.line && k <= fn[1]) continue;
-      if (callRe.test(codeLines[k] || '')) calls.push(k);
+    if (callerMemo.has(fn[0])) return callerMemo.get(fn[0]);
+    let result = null;
+    const helper = helperOf(fn[0]);
+    if (helper) {
+      // Uses are read from the skeleton: a name in a comment or string is not a use.
+      const skel = getSkeletonLines(file);
+      const name = helper.name;
+      const calls = [];
+      let ok = true;
+      for (const k of linesWith(name)) {
+        if (k >= helper.line && k <= fn[1]) continue;
+        const l = skel[k] || '';
+        if (declaresName(l, name)) { ok = false; break; }
+        for (let at = l.indexOf(name); at !== -1; at = l.indexOf(name, at + 1)) {
+          const end = at + name.length;
+          if (/[\w$]/.test(l[end] || '')) continue;
+          const prev = l[at - 1] || '';
+          if (/[\w$#]/.test(prev) || (prev === '.' && !/\b(?:this|self)\.$/.test(l.slice(Math.max(0, at - 5), at)))) continue;
+          if (!/^\s*\(/.test(l.slice(end))) { ok = false; break; } // a bare reference: router.get(p, getOrder)
+          if (calls[calls.length - 1] !== k) calls.push(k);
+        }
+        if (!ok) break;
+      }
+      if (ok && calls.length && calls.every(k => OWNER_EVIDENCE.test(ownerScope(k)))) result = calls.map(k => k + 1);
     }
-    if (!calls.length || !calls.every(k => OWNER_EVIDENCE.test(ownerScope(k)))) return null;
-    return calls.map(k => k + 1);
+    callerMemo.set(fn[0], result);
+    return result;
   };
   for (let i = 0; i < lines.length; i++) {
     const line = codeLines[i] || '';

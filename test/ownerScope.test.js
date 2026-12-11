@@ -262,3 +262,314 @@ test('helper calls through this./self. and C#/Python helpers are followed', asyn
   });
   assert.deepEqual(py, ['views.py:2:LOW']);
 });
+
+test('a lookup in an inner callback reads ownership from the handler around it', async () => {
+  const tx = await auth003Severity({
+    'app.js': [
+      "const app = require('express')();",
+      "app.get('/orders/:id', auth, async (req, res) => {",
+      '  const order = await sequelize.transaction(async (t) => {',
+      '    return Order.findOne({ where: { id: req.params.id }, transaction: t });',
+      '  });',
+      '  if (order.userId !== req.user.id) return res.sendStatus(404);',
+      '  res.json(order);',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(tx, []);
+
+  const loop = await auth003Severity({
+    'app.js': [
+      "app.post('/orders/bulk', auth, async (req, res) => {",
+      '  const uid = req.user.id;',
+      '  req.body.ids.forEach(async (id) => {',
+      '    const o = await Order.findOne({ where: { id } });',
+      '    if (o.userId === uid) res.write(o);',
+      '  });',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(loop, []);
+
+  // Still reported when nothing in the handler checks ownership, even with a /me route next door.
+  const unchecked = await auth003Severity({
+    'app.js': [
+      "const app = require('express')();",
+      "app.get('/orders/:id', async (req, res) => {",
+      '  const order = await sequelize.transaction(async (t) => {',
+      '    return Order.findOne({ where: { id: req.params.id }, transaction: t });',
+      '  });',
+      '  res.json(order);',
+      '});',
+      "app.get('/me', (req, res) => res.json(req.user));",
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(unchecked, ['app.js:4:HIGH']);
+});
+
+test('route callbacks stop the walk, so routes registered together stay apart', async () => {
+  const register = await auth003Severity({
+    'app.js': [
+      'module.exports = function register(app) {',
+      "  app.get('/orders/:id', async (req, res) => {",
+      '    res.json(await Order.findOne({ where: { id: req.params.id } }));',
+      '  });',
+      "  app.get('/me', (req, res) => {",
+      '    res.json(req.user);',
+      '  });',
+      '};',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(register, ['app.js:3:HIGH']);
+
+  const elysia = await auth003Severity({
+    'p.ts': [
+      'export const orders = (app: Elysia) => {',
+      "  app.get('/orders/:id', async ({ params }) => {",
+      '    return db.order.findUnique({ where: { id: params.id } });',
+      '  });',
+      "  app.get('/me', ({ store }) => store.userId);",
+      '  return app;',
+      '};',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(elysia, ['p.ts:3:HIGH']);
+});
+
+test('helper callers: Java throws clauses are read, names in comments and strings are not calls', async () => {
+  const java = await auth003Severity({
+    'OrderController.java': [
+      '@RestController',
+      'public class OrderController {',
+      '  private Order loadOrder(Long id) throws NotFoundException {',
+      '    return orderRepository.findById(id).orElseThrow();',
+      '  }',
+      '  @GetMapping("/orders/{id}")',
+      '  public Order get(@PathVariable Long id, Principal principal) {',
+      '    Order order = loadOrder(id);',
+      '    if (!order.getOwnerId().equals(currentUserId(principal))) throw new AccessDeniedException("no");',
+      '    return order;',
+      '  }',
+      '}',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(java, ['OrderController.java:4:LOW']);
+
+  const mentions = await auth003Severity({
+    'r.js': [
+      'async function loadOrder(id) {',
+      '  return Order.findOne({ where: { id } });',
+      '}',
+      '// loadOrder(id) is used by req.user flows',
+      "const doc = 'loadOrder(req.user.id)';",
+      'module.exports = { loadOrder };',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(mentions, ['r.js:2:HIGH']);
+});
+
+// Cases found in review: each must stay HIGH, as in 1.14.2.
+
+test('the outward walk only leaves known wrappers, so handlers without a req parameter stay apart', async () => {
+  const socket = await auth003Severity({
+    'io.js': [
+      "io.on('connection', (socket) => {",
+      "  socket.on('mine', async () => {",
+      '    socket.emit(await Order.findAll({ where: { userId: socket.data.userId } }));',
+      '  });',
+      "  socket.on('order', async (id) => {",
+      '    socket.emit(await Order.findByPk(id));',
+      '  });',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(socket, ['io.js:6:HIGH']);
+
+  const typed = await auth003Severity({
+    'routes.ts': [
+      'export function registerRoutes(app: Express) {',
+      "  app.get('/me', (req: Request, res: Response): void => {",
+      '    res.json(req.user);',
+      '  });',
+      "  app.get('/orders/:id', (req: Request, res: Response): void => {",
+      '    Order.findById(req.params.id).then((o) => res.json(o));',
+      '  });',
+      '}',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(typed, ['routes.ts:6:HIGH']);
+});
+
+test('only a real helper with checked calls is lowered', async () => {
+  // A one-line const above an inline route is not the route's name.
+  const wrapped = await auth003Severity({
+    'r.js': [
+      "const router = require('express').Router();",
+      'const getUserId = (req) => req.user.id;',
+      "router.get('/orders/:id', asyncHandler(async (req, res) => {",
+      '  res.json(await Order.findById(req.params.id));',
+      '}));',
+      "router.get('/mine', asyncHandler(async (req, res) => {",
+      '  res.json(await Order.findAll({ where: { userId: getUserId(req) } }));',
+      '}));',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(wrapped, ['r.js:4:HIGH']);
+
+  // An endpoint is reachable directly, whatever its callers check.
+  const flask = await auth003Severity({
+    'app.py': [
+      "@app.route('/orders/<int:id>')",
+      'def get_order(id):',
+      '    return Order.query.filter_by(id=id).first()',
+      '',
+      "@app.route('/my/orders/<int:id>')",
+      '@login_required',
+      'def my_order(id):',
+      '    order = get_order(id)',
+      '    if order.user_id != current_user.id:',
+      '        abort(404)',
+      '    return order',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(flask, ['app.py:3:HIGH']);
+
+  // Two classes with a get method: the other one's check says nothing about this one.
+  const sameName = await auth003Severity({
+    'views.py': [
+      'class OrderView(View):',
+      '    def get(self, request, pk):',
+      '        return JsonResponse(Order.objects.get(pk=pk).as_dict())',
+      '',
+      'class MyOrderView(View):',
+      '    def get(self, request, pk):',
+      '        return JsonResponse(Order.objects.filter(pk=pk, owner_id=request.user.id).first())',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(sameName, ['views.py:3:HIGH']);
+
+  // Passed by reference: router.get(path, getOrder) runs it with no check.
+  const byRef = await auth003Severity({
+    'r.js': [
+      'async function getOrder(req, res) {',
+      '  res.json(await Order.findById(req.params.id));',
+      '}',
+      "router.get('/orders/:id', getOrder);",
+      "router.get('/admin/orders/:id', async (req, res) => {",
+      '  if (!req.user.isAdmin) return res.sendStatus(403);',
+      '  return getOrder(req, res);',
+      '});',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(byRef, ['r.js:2:HIGH']);
+});
+
+test('round two: endpoints, public methods and overloads are never lowered', async () => {
+  // router.route().all(handler) is a route callback, not Promise.all: the walk stops there.
+  const routeAll = await auth003Severity({ 'r.js': [
+      "module.exports = function register(router) {",
+      "  router.route('/orders/:id')",
+      "    .all(async (req, res, next) => {",
+      "      req.order = await Order.findById(req.params.id);",
+      "      next();",
+      "    })",
+      "    .get((req, res) => res.json(req.order));",
+      "  router.get('/me', (req, res) => {",
+      "    res.json(req.user);",
+      "  });",
+      "};",
+      ''
+    ].join('\n') });
+  assert.deepEqual(routeAll, ['r.js:4:HIGH']);
+
+  // A public service method can be called from another file without the check.
+  const service = await auth003Severity({ 'orders.service.ts': [
+      "@Injectable()",
+      "export class OrdersService {",
+      "  constructor(private repo: Repository<Order>) {}",
+      "",
+      "  async findOne(id: string) {",
+      "    return this.repo.findOne({ where: { id } });",
+      "  }",
+      "",
+      "  async findMine(id: string, userId: string) {",
+      "    const order = await this.findOne(id);",
+      "    if (order.ownerId !== userId) throw new ForbiddenException();",
+      "    return order;",
+      "  }",
+      "}",
+      ''
+    ].join('\n') });
+  assert.deepEqual(service, ['orders.service.ts:6:HIGH']);
+
+  // A decorator above a comment line still marks an endpoint.
+  const commented = await auth003Severity({ 'app.py': [
+      "from flask import Flask, abort",
+      "from flask_login import current_user",
+      "app = Flask(__name__)",
+      "",
+      "@app.route('/orders/<int:id>')",
+      "# public: anyone can look up an order",
+      "def get_order(id):",
+      "    return Order.query.filter_by(id=id).first_or_404()",
+      "",
+      "@app.route('/me/orders/<int:id>')",
+      "def my_order(id):",
+      "    order = get_order(id)",
+      "    if order.user_id != current_user.id:",
+      "        abort(404)",
+      "    return order",
+      ''
+    ].join('\n') });
+  assert.deepEqual(commented, ['app.py:8:HIGH']);
+
+  // A Flask-RESTful Resource method is an endpoint with no decorator.
+  const resource = await auth003Severity({ 'res.py': [
+      "from flask_restful import Resource",
+      "",
+      "class OrderResource(Resource):",
+      "    def get(self, id):",
+      "        return Order.query.filter_by(id=id).first().to_dict()",
+      "",
+      "    def put(self, id):",
+      "        order = self.get(id)",
+      "        if order['user_id'] != current_user.id:",
+      "            abort(403)",
+      "        return order",
+      ''
+    ].join('\n') });
+  assert.deepEqual(resource, ['res.py:5:HIGH']);
+});
+
+test('a private overload is a second declaration, not a checked call', async () => {
+  const java = await auth003Severity({
+    'Loader.java': [
+      'public class Loader {',
+      '    private Order load(Long id) {',
+      '        return repo.findById(id).orElseThrow();',
+      '    }',
+      '    private <T extends Order> T load(Long id, Class<T> type, String ownerId) {',
+      '        return type.cast(load(id));',
+      '    }',
+      '    public Order mine(Long id, String ownerId) {',
+      '        return load(id, Order.class, ownerId);',
+      '    }',
+      '}',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(java, ['Loader.java:3:HIGH']);
+});
