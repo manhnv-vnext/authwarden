@@ -1517,22 +1517,28 @@ export function scanApiAuth(file, ctx = {}) {
   /**
    * Name and signature line of the helper whose body starts on line `start`, or null. Only
    * functions that cannot be an endpoint and whose callers are all in this file count: a plain
-   * function or const that is not exported, a private or #private method, or in Python a function
-   * outside a class or a _method. Anything decorated is left out.
+   * function or const that is not exported, a private or #private method, or in Python a _private
+   * function or a def nested in another one. Anything decorated, or taking the request, is left out.
    */
   const helperOf = (start) => {
     let name = null;
     let sigLine = start;
+    let params = '';
     if (file.ext === '.py') {
       const m = (codeLines[start] || '').match(/^([ \t]*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/);
       if (!m) return null;
       name = m[2];
+      // Any module function or public method can be imported or routed to (a function view, a
+      // Resource.get): only a _private one, or a def nested in another function, counts.
+      let nested = false;
       for (let k = start - 1; k >= 0 && m[1].length; k--) {
         const l = codeLines[k] || '';
         if (!l.trim() || indentOf(l) >= m[1].length) continue;
-        if (/^\s*class\s/.test(l) && !name.startsWith('_')) return null; // a view or resource method
+        nested = /^\s*(?:async\s+)?def\s/.test(l);
         break;
       }
+      if (!nested && !name.startsWith('_')) return null;
+      params = (codeLines[start] || '').slice(m[0].length);
     } else {
       const open = skeleton.indexOf('{', lineStarts[start] ?? 0);
       const head = open < 0 ? null : functionHead(open);
@@ -1550,9 +1556,12 @@ export function scanApiAuth(file, ctx = {}) {
       }
       name = m?.[1] || null;
       sigLine = lineAt(code, head.start) - 1;
+      params = skeleton.slice(head.start, open);
       if (/\bexport\b/.test(codeLines[sigLine] || '')) return null;
     }
     if (!name || NOT_A_NAME.test(name) || isDecorated(sigLine)) return null;
+    // Taking the request makes it a handler (getOrder(req, res), a function view), not a helper.
+    if (/\b(?:req|request|res|response|ctx|context|reply|HttpRequest|HttpContext)\b/.test(params)) return null;
     return { name, line: sigLine };
   };
   // Declarations of a name, compiled once and compared by captured name (no per-helper RegExp).
@@ -1615,7 +1624,9 @@ export function scanApiAuth(file, ctx = {}) {
         }
         if (!ok) break;
       }
-      if (ok && calls.length && calls.every(k => OWNER_EVIDENCE.test(ownerScope(k)))) result = calls.map(k => k + 1);
+      // A call whose own function cannot be told (a brace-less arrow handler) is not checked: the
+      // uncut window around it could borrow a neighbouring route's evidence.
+      if (ok && calls.length && calls.every(k => enclosingFunctionLines(k) && OWNER_EVIDENCE.test(ownerScope(k)))) result = calls.map(k => k + 1);
     }
     callerMemo.set(fn[0], result);
     return result;

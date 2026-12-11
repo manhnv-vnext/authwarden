@@ -248,12 +248,12 @@ test('helper calls through this./self. and C#/Python helpers are followed', asyn
 
   const py = await auth003Severity({
     'views.py': [
-      'def load_order(id):',
+      'def _load_order(id):',
       '    return Order.objects.get(id=id)',
       '',
       '',
       'def order_detail(request, id):',
-      '    order = load_order(id)',
+      '    order = _load_order(id)',
       '    if order.owner_id != request.user.id:',
       '        raise PermissionDenied',
       '    return JsonResponse(order.as_dict())',
@@ -572,4 +572,51 @@ test('a private overload is a second declaration, not a checked call', async () 
     ].join('\n')
   });
   assert.deepEqual(java, ['Loader.java:3:HIGH']);
+});
+
+test('round three: request-taking functions and brace-less callers are never lowered', async () => {
+  // A brace-less arrow caller has no function to cut the window to, so /me's req.user is not evidence.
+  const braceless = await auth003Severity({
+    'r.js': [
+      'async function getOrder(req, res) {',
+      '  const order = await Order.findById(req.params.id);',
+      '  res.json(order);',
+      '}',
+      "router.get('/me', (req, res) => res.json(req.user));",
+      "router.get('/orders/:id', (req, res) => getOrder(req, res));",
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(braceless, ['r.js:2:HIGH']);
+
+  const plainHelper = await auth003Severity({
+    'r.js': [
+      'async function loadOrder(id) {',
+      '  return Order.findById(id);',
+      '}',
+      "router.get('/me', (req, res) => res.json(req.user));",
+      "router.get('/orders/:id', async (req, res) => res.json(await loadOrder(req.params.id)));",
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(plainHelper, ['r.js:2:HIGH']);
+
+  // A Django function view takes the request: urls.py routes to it, whatever its callers check.
+  const fbv = await auth003Severity({
+    'views.py': [
+      'from django.http import JsonResponse, Http404',
+      '',
+      'def order_detail(request, pk):',
+      '    order = Order.objects.get(pk=pk)',
+      '    return JsonResponse(order.to_dict())',
+      '',
+      'def my_order(request, pk):',
+      '    resp = order_detail(request, pk)',
+      '    if request.user.id != resp.owner_id:',
+      '        raise Http404()',
+      '    return resp',
+      ''
+    ].join('\n')
+  });
+  assert.deepEqual(fbv, ['views.py:4:HIGH']);
 });
