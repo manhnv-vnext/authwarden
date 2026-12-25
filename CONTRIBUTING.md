@@ -43,7 +43,7 @@ Adding a new rule is straightforward:
 
 5. **Add a vulnerable and a safe case to `test/benchmark/corpus.mjs`** and check the result with `npm run bench`.
 
-6. **Check that no result changed by accident:** `npm run shapes`. The files in `test/shapes/` hold about 300 small projects with the right answer and today's result, and `npm test` fails when a result changes. Add the shapes your change is about (`name`, `want`, `files`), then record them with `npm run shapes -- --update`. A shape that was right and is wrong now is reported as a regression and is not recorded: fix the scanner instead.
+6. **Check that no result changed by accident:** `npm run shapes`. The files in `test/shapes/` hold more than 300 small projects with the right answer and today's result, and `npm test` fails when a result changes. Add the shapes your change is about (`name`, `want`, `files`), then record them with `npm run shapes -- --update`. A shape that was right and is wrong now is reported as a regression and is not recorded: fix the scanner instead.
 
 7. **Run the test suite:**
    ```bash

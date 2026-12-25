@@ -1,0 +1,840 @@
+[
+  {
+    "name": "write before super().dispatch() in a mixin view",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        Order.objects.create(note='x')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "write before super().dispatch() in an APIView",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        Order.objects.create(note='x')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "save() on an object before super().dispatch()",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        order = Order(note='x')",
+        "        order.save()",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "write over several lines before super().dispatch()",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        Order.objects.create(",
+        "            note='x',",
+        "        )",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "write in the else of a signed-in check in dispatch",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if request.user.is_authenticated:",
+        "            pass",
+        "        else:",
+        "            Order.objects.create(note='x')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "write in a try before super().dispatch()",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        try:",
+        "            Order.objects.create(note='x')",
+        "        except ValueError:",
+        "            pass",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "write in a with block before super().dispatch()",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        with transaction.atomic():",
+        "            Order.objects.create(note='x')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "write before the reject branch in dispatch",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        Order.objects.create(note='x')",
+        "        if not request.user.is_authenticated:",
+        "            return self.handle_no_permission()",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "write inside the reject branch in dispatch",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if not request.user.is_authenticated:",
+        "            Order.objects.create(note='x')",
+        "            return self.handle_no_permission()",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "anonymous branch in dispatch does not leave before the write",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if not request.user.is_authenticated:",
+        "            self.guest = True",
+        "        Order.objects.create(note='x')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "write for signed-in or tracked callers in dispatch",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    track = True",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if request.user.is_authenticated or self.track:",
+        "            Order.objects.create(note='x')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "write after super().dispatch()",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        response = super().dispatch(request, *args, **kwargs)",
+        "        Order.objects.create(note='x')",
+        "        return response",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ],
+    "known": true
+  },
+  {
+    "name": "write in dispatch for a signed-in user only",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if request.user.is_authenticated:",
+        "            Order.objects.create(note='x')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "write in dispatch for a signed-in user only, on one line",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if request.user.is_authenticated: Order.objects.create(note='x')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "write in dispatch after a reject branch",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if not request.user.is_authenticated:",
+        "            return self.handle_no_permission()",
+        "        Order.objects.create(note='x')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "write in dispatch after a raise for anonymous callers",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if request.user.is_anonymous:",
+        "            raise PermissionDenied",
+        "        Order.objects.create(note='x')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "write in dispatch after a one-line reject",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if not request.user.is_authenticated: return self.handle_no_permission()",
+        "        Order.objects.create(note='x')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ],
+    "known": true
+  },
+  {
+    "name": "kwargs.update() in dispatch",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        kwargs.update({'tenant': 1})",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "write only in a comment in dispatch",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        # order.save() comes later",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "write only in a string in dispatch",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        self.hint = 'call order.save() first'",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "timer and log line in dispatch",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        self.started = time.monotonic()",
+        "        logger.info('orders')",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "set.add() in dispatch",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]",
+        ""
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        self.seen = set()",
+        "        self.seen.add(1)",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')",
+        ""
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 HIGH LOW"
+    ],
+    "known": true
+  }
+]
