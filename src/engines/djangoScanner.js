@@ -355,13 +355,16 @@ export function scanDjango(files, ctx = {}) {
 
   /**
    * True when a function body turns anonymous callers away. The check must be
-   * a pure negative auth test (`if not request.user.is_authenticated:`) at the
-   * top level of the body, before anything is returned or written, and its
-   * branch must actually reject: a redirect, PermissionDenied,
-   * HttpResponseForbidden, or a response with a 401/403 status. A compound
-   * condition (`... and settings.STRICT`), a positive branch, a check nested
-   * in another branch, a write before the check, or a plain data response
-   * (JsonResponse/HttpResponse without a 401/403 status) does not guard.
+   * a pure negative auth test (`if not request.user.is_authenticated:`, or an
+   * `or` of such tests, `... or not request.user.is_active:`) at the top
+   * level of the body, before anything is returned or written, and its
+   * branch must actually reject: a redirect, redirect_to_login,
+   * PermissionDenied, HttpResponseForbidden, or a response with a 401/403
+   * status. A 404/405 exit before the check carries no data and does not
+   * undo it. A compound condition (`... and settings.STRICT`), a positive
+   * branch, a check nested in another branch, a write before the check, or a
+   * plain data response (JsonResponse/HttpResponse without a 401/403
+   * status) does not guard.
    */
   const bodyRejectsAnonymous = (bodySkel) => {
     const lines = bodySkel.split('\n');
@@ -373,29 +376,84 @@ export function scanDjango(files, ctx = {}) {
       while (c.startsWith('(') && c.endsWith(')') &&
              balancedRange(c, 0, c.length)[1] === c.length - 1) c = c.slice(1, -1).trim();
       const user = '(?:self\\.)?request\\.user';
-      return new RegExp(`^not\\s+${user}\\.(?:is_authenticated|is_staff|is_superuser)$`).test(c) ||
-        new RegExp(`^${user}\\.is_anonymous$`).test(c) ||
-        new RegExp(`^${user}\\.(?:is_authenticated|is_staff|is_superuser)\\s*(?:==\\s*False|is\\s+False)$`).test(c) ||
-        new RegExp(`^not\\s+${user}\\.has_perm\\s*\\([\\s\\S]*\\)$`).test(c);
-    };
-    // The first return/raise statement of a branch, with its continuation lines.
-    const firstExit = (branchLines) => {
-      const start = branchLines.findIndex(l => /^\s*(?:return|raise)\b/.test(l));
-      if (start === -1) return null;
-      let text = branchLines[start];
-      let depth = [...text].reduce((d, ch) => d + ('([{'.includes(ch) ? 1 : ')]}'.includes(ch) ? -1 : 0), 0);
-      for (let j = start + 1; j < branchLines.length && depth > 0; j++) {
-        text += '\n' + branchLines[j];
-        depth += [...branchLines[j]].reduce((d, ch) => d + ('([{'.includes(ch) ? 1 : ')]}'.includes(ch) ? -1 : 0), 0);
+      const atom = (t) => {
+        let a = t.trim();
+        while (a.startsWith('(') && a.endsWith(')') &&
+               balancedRange(a, 0, a.length)[1] === a.length - 1) a = a.slice(1, -1).trim();
+        return new RegExp(`^not\\s+${user}\\.(?:is_authenticated|is_staff|is_superuser|is_active)$`).test(a) ||
+          new RegExp(`^${user}\\.is_anonymous$`).test(a) ||
+          new RegExp(`^${user}\\.(?:is_authenticated|is_staff|is_superuser|is_active)\\s*(?:==\\s*False|is\\s+False)$`).test(a) ||
+          new RegExp(`^not\\s+${user}\\.has_perm\\s*\\([\\s\\S]*\\)$`).test(a);
+      };
+      if (atom(c)) return true;
+      // `not is_authenticated or not is_active` rejects anonymous and
+      // inactive callers alike. Every part of the `or` must be such a test:
+      // a part the scanner cannot read (`or settings.STRICT`) or a positive
+      // part (`is_authenticated or ...`) does not qualify. A compound `and`
+      // never reaches here, so a check that only sometimes rejects stays out.
+      const parts = [];
+      let depth = 0;
+      let last = 0;
+      for (let k = 0; k < c.length; k++) {
+        if ('([{'.includes(c[k])) depth++;
+        else if (')]}'.includes(c[k])) depth--;
+        else if (depth === 0 && c.startsWith(' or ', k)) {
+          parts.push(c.slice(last, k));
+          last = k + 4;
+          k += 3;
+        }
       }
-      return text;
+      parts.push(c.slice(last));
+      return parts.length > 1 && parts.every(atom);
+    };
+    // The statement that starts at lines[start], with its continuation lines.
+    const statementAt = (stmtLines, start) => {
+      let text = '';
+      let depth = 0;
+      let end = start;
+      for (; end < stmtLines.length; end++) {
+        text += (end > start ? '\n' : '') + stmtLines[end];
+        for (const ch of stmtLines[end]) depth += '([{'.includes(ch) ? 1 : ')]}'.includes(ch) ? -1 : 0;
+        if (depth <= 0) break;
+      }
+      return { text, next: end + 1 };
+    };
+    // A simple statement that changes nothing on the server: every call in it
+    // is a flash message, a log line or a URL/text helper. Any other call may
+    // do the work of the view, so it does not qualify.
+    const harmless = (text) => !/^\s*(?:if|elif|else|for|while|with|try|except|finally|match|async|def|class)\b/.test(text) &&
+      !/\b(?:return|raise|yield|lambda)\b/.test(text) && !/[)\]]\s*\(/.test(text) &&
+      [...text.matchAll(/([\w.]+)\s*\(/g)].every(m => HARMLESS_CALLS.test(m[1]));
+    // The exit a branch always takes, or null: only harmless statements may
+    // run before it (`messages.error(...)`, then `return redirect(...)`).
+    const branchExit = (branchLines) => {
+      const first = branchLines.findIndex(l => l.trim());
+      if (first === -1) return null;
+      const indent = indentOf(branchLines[first]);
+      for (let j = first; j < branchLines.length;) {
+        if (!branchLines[j].trim()) { j++; continue; }
+        if (indentOf(branchLines[j]) !== indent) return null;
+        const { text, next } = statementAt(branchLines, j);
+        if (/^\s*(?:return|raise)\b/.test(text)) return text;
+        if (!harmless(text)) return null;
+        j = next;
+      }
+      return null;
     };
     const rejects = (exit) => Boolean(exit) && !/\bif\b[\s\S]*\belse\b/.test(exit) && (
       /\braise\s+[\w.]*PermissionDenied\b/.test(exit) ||
-      /\breturn\b[\s\S]*\bredirect\s*\(/.test(exit) ||
+      /\breturn\b[\s\S]*\bredirect(?:_to_login)?\s*\(/.test(exit) ||
       /\breturn\b[\s\S]*\bHttpResponseForbidden\b/.test(exit) ||
       /\breturn\b[\s\S]*\bstatus(?:_code)?\s*=\s*(?:40[13]\b|[\w.]*HTTP_40[13]\b)/.test(exit));
-    const writes = /\.(?:create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear)\s*\(|\bsend_mail\s*\(/;
+    // An exit before the auth check that can only answer 404/405 carries no
+    // data, so it does not undo the check that follows it. Anything else
+    // returned or raised first (a data response, a ternary with a data
+    // branch) still does.
+    const safeExit = (text) => {
+      const t = text.trim().replace(/^if\s+[^:]+:\s*/, '');
+      return /^return\s+(?:[\w.]+\.)?(?:HttpResponseNotAllowed|HttpResponseNotFound)\s*\([^)]*\)\s*$/.test(t) ||
+        /^raise\s+(?:[\w.]+\.)?Http404\s*(?:\([^)]*\))?\s*$/.test(t);
+    };
     for (let i = 1; i < lines.length; i++) {
       if (!lines[i].trim() || indentOf(lines[i]) !== bodyIndent) continue;
       const cond = lines[i].match(/^\s*if\s+(.+):\s*(.*)$/);
@@ -412,24 +470,99 @@ export function scanDjango(files, ctx = {}) {
           while (j + 1 < i && (!lines[j + 1].trim() || indentOf(lines[j + 1]) > bodyIndent)) j++;
           continue;
         }
-        if (/\b(?:return|raise)\b/.test(lines[j])) { earlyExit = true; break; }
+        if (/\b(?:return|raise)\b/.test(lines[j]) &&
+            !safeExit(statementAt(lines, j).text)) { earlyExit = true; break; }
       }
-      if (writes.test(before) || earlyExit) continue;
+      if (hasWrite(before) || earlyExit) continue;
       const branchLines = cond[2] ? [cond[2]] : [];
       for (let j = i + 1; j < lines.length && (!lines[j].trim() || indentOf(lines[j]) > bodyIndent); j++) {
         branchLines.push(lines[j]);
       }
-      // The branch must reject unconditionally: its first statement is the
-      // rejecting exit. A nested `if settings.STRICT: return redirect(...)`
-      // only sometimes rejects, and a write before the redirect has already
-      // happened by the time anonymous callers are turned away.
-      const firstStatement = branchLines.find(l => l.trim());
-      if (firstStatement && /^\s*(?:return|raise)\b/.test(firstStatement) &&
-          rejects(firstExit(branchLines))) return true;
+      // The branch must reject unconditionally. A nested `if settings.STRICT:
+      // return redirect(...)` only sometimes rejects, and a write before the
+      // redirect has already happened when the anonymous caller is turned away.
+      if (rejects(branchExit(branchLines))) return true;
     }
     return false;
   };
 
+  /**
+   * True when a dispatch() writes before it hands over to super().dispatch(),
+   * where the auth mixins and the DRF permission checks run. The write has
+   * then happened for an anonymous caller too. A write that only runs for a
+   * signed-in user does not count (inside `if request.user.is_authenticated:`,
+   * or after a branch that returns for everyone else), and neither does
+   * kwargs.update(...).
+   */
+  const writesBeforeSuperDispatch = (dispatchBody) => {
+    const calls = [...dispatchBody.matchAll(SUPER_DISPATCH)];
+    if (!calls.length) return false;
+    const lines = dispatchBody.slice(0, calls.at(-1).index).split('\n');
+    // The index of the first line after the indented block that lines[i] opens.
+    const blockEnd = (i) => {
+      let end = i + 1;
+      while (end < lines.length && (!lines[end].trim() || indentOf(lines[end]) > indentOf(lines[i]))) end++;
+      return end;
+    };
+    const bodyIndent = Math.min(...lines.slice(1).filter(l => l.trim()).map(indentOf));
+    for (let i = 1; i < lines.length; i++) {
+      const cond = lines[i].match(/^\s*if\s+(?:self\.)?request\.user\.is_authenticated\b([^:]*):/);
+      if (cond && /^\s*(?:and\b.*)?$/.test(cond[1]) && !/\bor\b/.test(cond[1])) {
+        i = blockEnd(i) - 1;
+        continue;
+      }
+      if (indentOf(lines[i]) === bodyIndent &&
+          /^\s*if\s+(?:not\s+(?:self\.)?request\.user\.is_authenticated|(?:self\.)?request\.user\.is_anonymous)\s*:\s*$/.test(lines[i])) {
+        const block = lines.slice(i + 1, blockEnd(i)).filter(l => l.trim());
+        const last = block.filter(l => indentOf(l) === indentOf(block[0])).at(-1) || '';
+        if (/^\s*(?:return|raise)\b/.test(last)) return hasWrite(block.join('\n'));
+      }
+      if (hasWrite(lines[i].replace(/\bkwargs\.update\s*\(/g, ''))) return true;
+    }
+    return false;
+  };
+
+  const SUPER_DISPATCH = /\bsuper\s*\(\s*\)\s*\.\s*dispatch\s*\(/g;
+  // True when the text contains a call that changes something on the server.
+  // ORM writes count on any receiver (`Post.objects.create(...)`,
+  // `post.save()`, a queryset `.update(...)`). The collection verbs
+  // add/remove/clear/set are also plain set/list operations, so they only
+  // count on an attribute receiver (`post.tags.add(...)`, a related
+  // manager) or a variable assigned from one (`tags = post.tags`); on a
+  // plain local (`seen = set(); seen.add(1)`) or an unknown bare name they
+  // do not. A dict `.update(...)` on a plain local is likewise not a write.
+  const hasWrite = (text) => {
+    if (/\bsend_mail\s*\(/.test(text)) return true;
+    const plain = new Set();
+    const orm = new Set();
+    for (const m of text.matchAll(/^\s*([\w.]+)\s*=\s*(.+)$/gm)) {
+      const rhs = m[2].trim();
+      if (/^(?:set|list|dict|frozenset)\s*\(/.test(rhs) || /^[[{]/.test(rhs)) plain.add(m[1]);
+      else if (/^[\w.]+\.[\w.]+$/.test(rhs) || /\.objects\b/.test(rhs)) orm.add(m[1]);
+    }
+    const strong = new Set(['create', 'save', 'delete', 'bulk_create', 'bulk_update',
+      'get_or_create', 'update_or_create']);
+    for (const m of text.matchAll(/([\w.]+)\.(create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear|set)\s*\(/g)) {
+      const [, receiver, method] = m;
+      if (plain.has(receiver)) continue;
+      if (strong.has(method)) return true;
+      if (method === 'update') return true;
+      if (receiver.includes('.') || orm.has(receiver)) return true;
+    }
+    // A chained queryset call: `Post.objects.filter(...).update(...)`.
+    return /\)\s*\.(?:update|delete|create|save|bulk_create|bulk_update|get_or_create|update_or_create)\s*\(/.test(text);
+  };
+  // Calls that may run for an anonymous caller before the branch rejects.
+  const HARMLESS_CALLS = new RegExp('^(?:' + [
+    '(?:\\w+\\.)*messages\\.(?:debug|info|success|warning|error|add_message)',
+    '(?:\\w+\\.)*_?(?:logger|logging|log|LOGGER|LOG)\\.(?:debug|info|warning|warn|error|exception|critical)',
+    'print', 'str', 'len', 'dict', '_', 'gettext', 'gettext_lazy', '\\.format',
+    'reverse', 'reverse_lazy', 'urlencode', 'quote', '(?:urllib\\.)?parse\\.(?:urlencode|quote)',
+    '(?:self\\.)?request\\.(?:get_full_path|build_absolute_uri|get_host)',
+    '(?:self\\.)?request\\.(?:GET|POST|META|COOKIES|headers|session)\\.get',
+    // A plain collection operation on a bare local (`seen.add(1)`).
+    '\\w+\\.(?:add|append|extend|insert|remove|discard|clear|pop|setdefault)'
+  ].join('|') + ')$');
   const GUARD_DECORATORS = new Set(['login_required', 'permission_required', 'staff_member_required']);
   // Decorators known not to guard: Django's CSRF/cache/method/header helpers,
   // DRF's configuration decorators, transactions and schema documentation.
@@ -788,8 +921,15 @@ export function scanDjango(files, ctx = {}) {
     }
     // A dispatch() that never calls super().dispatch() bypasses the mixin and
     // DRF permission checks that live in dispatch: they cannot be shown to apply.
-    const dispatchOverride = dispatchIndex !== -1 && !/\bsuper\s*\(\s*\)\s*\.\s*dispatch\s*\(/.test(dispatchBody);
-    const overrideUnknown = { auth: 'unknown', evidence: `${cls.name}.dispatch overrides dispatch without calling super().dispatch() (${cls.rel})` };
+    // One that writes first has done so before those checks run.
+    const skipsSuper = dispatchIndex !== -1 && dispatchBody.search(SUPER_DISPATCH) === -1;
+    const dispatchOverride = skipsSuper || writesBeforeSuperDispatch(dispatchBody);
+    const overrideUnknown = {
+      auth: 'unknown',
+      evidence: skipsSuper
+        ? `${cls.name}.dispatch overrides dispatch without calling super().dispatch() (${cls.rel})`
+        : `${cls.name}.dispatch writes before it calls super().dispatch(), where the auth check runs (${cls.rel})`
+    };
 
     // A get_permissions() override decides the permissions at runtime (it may
     // return [AllowAny()] for some methods), so permission_classes and the

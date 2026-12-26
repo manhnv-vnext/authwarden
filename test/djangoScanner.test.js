@@ -999,3 +999,292 @@ test('DRF: last permission_classes wins, project permission classes and override
   assert.equal(route(r, '/check-override/', 'POST')?.auth, 'unknown');
   assert.equal(route(r, '/kwargs/', 'POST')?.auth, 'unknown');
 });
+
+test('Django: a message or a log line before the redirect does not undo the check', async () => {
+  const views = {
+    message: ["messages.error(request, 'Please log in')", "return redirect('login')"],
+    message_lines: ['messages.add_message(', '    request, messages.ERROR,', "    _('Please log in')", ')', "return redirect('login')"],
+    log: ["logger.warning('anonymous: %s', request.path)", 'raise PermissionDenied'],
+    data: ["data = {'error': 'login required'}", '', 'return JsonResponse(data, status=401)'],
+    next_url: ["request.session['next'] = request.get_full_path()", "url = '{}?next={}'.format(reverse('login'), quote(request.path))", 'return redirect(url)'],
+    write_first: ["messages.error(request, 'x')", 'Post.objects.create(title=1)', "return redirect('login')"],
+    helper_first: ['publish_post(request)', "return redirect('login')"],
+    helper_in_message: ['messages.error(request, publish_post(request))', "return redirect('login')"],
+    sometimes: ["messages.error(request, 'x')", 'if settings.STRICT:', "    return redirect('login')"],
+    message_only: ["messages.error(request, 'x')"],
+    data_out: ["messages.error(request, 'x')", 'return JsonResponse(private_items())'],
+    same_line: ["messages.error(request, 'x'); return JsonResponse(private_items())", "return redirect('login')"]
+  };
+  const names = Object.keys(views);
+  const r = await scan({
+    'app/views.py': names.map(n => L(
+      `def ${n}(request):`,
+      '    if not request.user.is_authenticated:',
+      ...views[n].map(l => (l ? `        ${l}` : '')),
+      '    Post.objects.create(title=request.POST)',
+      '    return JsonResponse({})',
+      ''
+    )).join('\n'),
+    'app/urls.py': L(
+      'from django.urls import path',
+      'from . import views',
+      'urlpatterns = [',
+      ...names.map(n => `    path('${n}/', views.${n}),`),
+      ']'
+    )
+  });
+  for (const n of ['message', 'message_lines', 'log', 'data', 'next_url']) {
+    assert.equal(route(r, `/${n}/`)?.auth, 'protected', n);
+  }
+  for (const n of ['write_first', 'helper_first', 'helper_in_message', 'sometimes', 'message_only', 'data_out', 'same_line']) {
+    assert.equal(route(r, `/${n}/`)?.auth, 'unprotected', n);
+  }
+});
+
+const dispatchView = (...body) => ({
+  'manage.py': '',
+  'app/urls.py': L(
+    'from django.urls import path',
+    'from . import views',
+    "urlpatterns = [path('orders/', views.OrderCreate.as_view())]"
+  ),
+  'app/views.py': L(
+    'from django.contrib.auth.mixins import LoginRequiredMixin',
+    'from django.http import HttpResponse',
+    'from django.views import View',
+    'from .models import Order',
+    '',
+    'class OrderCreate(LoginRequiredMixin, View):',
+    '    def dispatch(self, request, *args, **kwargs):',
+    ...body.map(l => '        ' + l),
+    '',
+    '    def post(self, request):',
+    "        return HttpResponse('ok')"
+  )
+});
+
+test('Django: a write in dispatch() before super().dispatch() is not protected', async () => {
+  const r = await scan(dispatchView(
+    "Order.objects.create(note='draft')",
+    'return super().dispatch(request, *args, **kwargs)'
+  ));
+  assert.notEqual(route(r, '/orders/', 'POST').auth, 'protected');
+});
+
+test('Django: harmless work in dispatch() before super().dispatch() stays protected', async () => {
+  for (const first of ['self.started = time.monotonic()', "logger.info('orders')"]) {
+    const r = await scan(dispatchView(first, 'return super().dispatch(request, *args, **kwargs)'));
+    assert.equal(route(r, '/orders/', 'POST').auth, 'protected', first);
+  }
+});
+
+test('Django: a write in dispatch() after an auth check stays protected', async () => {
+  const r = await scan(dispatchView(
+    'if not request.user.is_authenticated:',
+    '    return self.handle_no_permission()',
+    "Order.objects.create(note='draft')",
+    'return super().dispatch(request, *args, **kwargs)'
+  ));
+  assert.equal(route(r, '/orders/', 'POST').auth, 'protected');
+});
+
+test('Django: a write in dispatch() for a signed-in user only, or to kwargs, stays protected', async () => {
+  for (const first of [
+    ['if request.user.is_authenticated:', '    Visit.objects.create(user=request.user)'],
+    ['if request.user.is_authenticated and self.track:', '    Visit.objects.create(user=request.user)'],
+    ["kwargs.update({'tenant': 1})"],
+  ]) {
+    const r = await scan(dispatchView(...first, 'return super().dispatch(request, *args, **kwargs)'));
+    assert.equal(route(r, '/orders/', 'POST').auth, 'protected', first.join(' '));
+  }
+});
+
+test('Django: a conditional write in dispatch() before super().dispatch() is not protected', async () => {
+  for (const first of [
+    ['if request.GET:', "    Order.objects.create(note='draft')"],
+    ['if request.user.is_authenticated or self.track:', "    Order.objects.create(note='draft')"],
+    ['if request.user.is_authenticated:', '    pass', "Order.objects.create(note='draft')"],
+    ['if not request.user.is_authenticated:', "    Order.objects.create(note='draft')", '    return self.handle_no_permission()'],
+    ['if not request.user.is_authenticated:', '    self.guest = True', "Order.objects.create(note='draft')"],
+  ]) {
+    const r = await scan(dispatchView(...first, 'return super().dispatch(request, *args, **kwargs)'));
+    assert.notEqual(route(r, '/orders/', 'POST').auth, 'protected', first.join(' '));
+  }
+});
+
+test('Django: a write in an APIView dispatch() before super().dispatch() is not protected', async () => {
+  const files = dispatchView("Order.objects.create(note='draft')", 'return super().dispatch(request, *args, **kwargs)');
+  files['app/views.py'] = files['app/views.py']
+    .replace('from django.views import View', 'from rest_framework.permissions import IsAuthenticated\nfrom rest_framework.views import APIView')
+    .replace('(LoginRequiredMixin, View):', '(APIView):\n    permission_classes = [IsAuthenticated]');
+  const r = await scan(files);
+  assert.equal(route(r, '/orders/', 'POST').auth, 'unknown');
+});
+
+test('Django: safe exits, redirect_to_login, or-checks and plain collections do not undo a body check', async () => {
+  const r = await scan({
+    'app/views.py': L(
+      'from django.conf import settings',
+      'from django.contrib.auth.views import redirect_to_login',
+      'from django.http import Http404, HttpResponseNotAllowed, HttpResponseNotFound, JsonResponse',
+      'from django.shortcuts import redirect',
+      '',
+      'def method_not_allowed(request):',
+      "    if request.method != 'POST':",
+      "        return HttpResponseNotAllowed(['POST'])",
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def not_found_raise(request, slug=None):',
+      '    if not slug:',
+      '        raise Http404',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def not_found_response(request, slug=None):',
+      '    if not slug:',
+      '        return HttpResponseNotFound()',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def write_then_method_exit(request):',
+      '    Post.objects.create(title=request.POST)',
+      "    if request.method != 'POST':",
+      "        return HttpResponseNotAllowed(['POST'])",
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def login_redirect(request):',
+      '    if not request.user.is_authenticated:',
+      '        return redirect_to_login(request.path)',
+      '    return JsonResponse(private_items())',
+      '',
+      'def or_active(request):',
+      '    if not request.user.is_authenticated or not request.user.is_active:',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def or_staff_active(request):',
+      '    if (not request.user.is_staff) or (request.user.is_active == False):',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def or_anonymous_active(request):',
+      '    if request.user.is_anonymous or not request.user.is_active:',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def or_setting(request):',
+      '    if not request.user.is_authenticated or settings.STRICT:',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def or_positive(request):',
+      '    if request.user.is_authenticated or not request.user.is_active:',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def seen_add(request):',
+      '    seen = set()',
+      '    seen.add(1)',
+      '    seen.discard(1)',
+      '    items = []',
+      '    items.append(1)',
+      '    items.extend([2])',
+      '    items.remove(1)',
+      '    items.clear()',
+      '    data = {}',
+      "    data.update({'seen': True})",
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def seen_add_in_branch(request):',
+      '    seen = set()',
+      '    if not request.user.is_authenticated:',
+      '        seen.add(1)',
+      "        return redirect('login')",
+      '    return JsonResponse(private_items())',
+      '',
+      'def m2m_add(request, post, tag):',
+      '    post.tags.add(tag)',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def bare_m2m_add(request, post, tag):',
+      '    tags = post.tags',
+      '    tags.add(tag)',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def queryset_update(request):',
+      "    Post.objects.filter(pk=1).update(title='x')",
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def object_save(request, post):',
+      '    post.save()',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})',
+      '',
+      'def object_delete(request, post):',
+      '    post.delete()',
+      '    if not request.user.is_authenticated:',
+      "        return redirect('login')",
+      '    return JsonResponse({})'
+    ),
+    'app/urls.py': L(
+      'from django.urls import path',
+      'from . import views',
+      'urlpatterns = [',
+      "    path('method-not-allowed/', views.method_not_allowed),",
+      "    path('not-found-raise/', views.not_found_raise),",
+      "    path('not-found-response/', views.not_found_response),",
+      "    path('write-then-method-exit/', views.write_then_method_exit),",
+      "    path('login-redirect/', views.login_redirect),",
+      "    path('or-active/', views.or_active),",
+      "    path('or-staff-active/', views.or_staff_active),",
+      "    path('or-anonymous-active/', views.or_anonymous_active),",
+      "    path('or-setting/', views.or_setting),",
+      "    path('or-positive/', views.or_positive),",
+      "    path('seen-add/', views.seen_add),",
+      "    path('seen-add-in-branch/', views.seen_add_in_branch),",
+      "    path('m2m-add/', views.m2m_add),",
+      "    path('bare-m2m-add/', views.bare_m2m_add),",
+      "    path('queryset-update/', views.queryset_update),",
+      "    path('object-save/', views.object_save),",
+      "    path('object-delete/', views.object_delete),",
+      ']'
+    )
+  });
+  for (const p of ['method-not-allowed', 'not-found-raise', 'not-found-response', 'login-redirect',
+    'or-active', 'or-staff-active', 'or-anonymous-active', 'seen-add', 'seen-add-in-branch']) {
+    assert.equal(route(r, `/${p}/`)?.auth, 'protected', p);
+  }
+  for (const p of ['write-then-method-exit', 'or-setting', 'or-positive', 'm2m-add', 'bare-m2m-add',
+    'queryset-update', 'object-save', 'object-delete']) {
+    assert.equal(route(r, `/${p}/`)?.auth, 'unprotected', p);
+  }
+});
+
+test('Django: a plain collection in dispatch() is not a write, a related manager is', async () => {
+  const plain = await scan(dispatchView(
+    'seen = set()',
+    'seen.add(1)',
+    'return super().dispatch(request, *args, **kwargs)'
+  ));
+  assert.equal(route(plain, '/orders/', 'POST').auth, 'protected');
+  const related = await scan(dispatchView(
+    'self.order.tags.add(1)',
+    'return super().dispatch(request, *args, **kwargs)'
+  ));
+  assert.notEqual(route(related, '/orders/', 'POST').auth, 'protected');
+});
