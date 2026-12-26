@@ -1937,7 +1937,8 @@
     },
     "result": [
       "ANY /things/ protected"
-    ]
+    ],
+    "known": true
   },
   {
     "name": "messages.add_message in reject branch / set add before",
@@ -1977,7 +1978,8 @@
     },
     "result": [
       "ANY /things/ protected"
-    ]
+    ],
+    "known": true
   },
   {
     "name": "redirect_to_login",
@@ -2016,7 +2018,8 @@
     },
     "result": [
       "ANY /things/ protected"
-    ]
+    ],
+    "known": true
   },
   {
     "name": "HttpResponse status 403 + is_active and",
@@ -2054,7 +2057,8 @@
     },
     "result": [
       "ANY /things/ protected"
-    ]
+    ],
+    "known": true
   },
   {
     "name": "LoginRequiredMiddleware plain view",
@@ -3557,7 +3561,8 @@
     "result": [
       "ANY /things/ protected",
       "AUTH-003 HIGH LOW"
-    ]
+    ],
+    "known": true
   },
   {
     "name": "@login_required + project decorator",
