@@ -355,13 +355,16 @@ export function scanDjango(files, ctx = {}) {
 
   /**
    * True when a function body turns anonymous callers away. The check must be
-   * a pure negative auth test (`if not request.user.is_authenticated:`) at the
-   * top level of the body, before anything is returned or written, and its
-   * branch must actually reject: a redirect, PermissionDenied,
-   * HttpResponseForbidden, or a response with a 401/403 status. A compound
-   * condition (`... and settings.STRICT`), a positive branch, a check nested
-   * in another branch, a write before the check, or a plain data response
-   * (JsonResponse/HttpResponse without a 401/403 status) does not guard.
+   * a pure negative auth test (`if not request.user.is_authenticated:`, or an
+   * `or` of such tests, `... or not request.user.is_active:`) at the top
+   * level of the body, before anything is returned or written, and its
+   * branch must actually reject: a redirect, redirect_to_login,
+   * PermissionDenied, HttpResponseForbidden, or a response with a 401/403
+   * status. A 404/405 exit before the check carries no data and does not
+   * undo it. A compound condition (`... and settings.STRICT`), a positive
+   * branch, a check nested in another branch, a write before the check, or a
+   * plain data response (JsonResponse/HttpResponse without a 401/403
+   * status) does not guard.
    */
   const bodyRejectsAnonymous = (bodySkel) => {
     const lines = bodySkel.split('\n');
@@ -373,10 +376,35 @@ export function scanDjango(files, ctx = {}) {
       while (c.startsWith('(') && c.endsWith(')') &&
              balancedRange(c, 0, c.length)[1] === c.length - 1) c = c.slice(1, -1).trim();
       const user = '(?:self\\.)?request\\.user';
-      return new RegExp(`^not\\s+${user}\\.(?:is_authenticated|is_staff|is_superuser)$`).test(c) ||
-        new RegExp(`^${user}\\.is_anonymous$`).test(c) ||
-        new RegExp(`^${user}\\.(?:is_authenticated|is_staff|is_superuser)\\s*(?:==\\s*False|is\\s+False)$`).test(c) ||
-        new RegExp(`^not\\s+${user}\\.has_perm\\s*\\([\\s\\S]*\\)$`).test(c);
+      const atom = (t) => {
+        let a = t.trim();
+        while (a.startsWith('(') && a.endsWith(')') &&
+               balancedRange(a, 0, a.length)[1] === a.length - 1) a = a.slice(1, -1).trim();
+        return new RegExp(`^not\\s+${user}\\.(?:is_authenticated|is_staff|is_superuser|is_active)$`).test(a) ||
+          new RegExp(`^${user}\\.is_anonymous$`).test(a) ||
+          new RegExp(`^${user}\\.(?:is_authenticated|is_staff|is_superuser|is_active)\\s*(?:==\\s*False|is\\s+False)$`).test(a) ||
+          new RegExp(`^not\\s+${user}\\.has_perm\\s*\\([\\s\\S]*\\)$`).test(a);
+      };
+      if (atom(c)) return true;
+      // `not is_authenticated or not is_active` rejects anonymous and
+      // inactive callers alike. Every part of the `or` must be such a test:
+      // a part the scanner cannot read (`or settings.STRICT`) or a positive
+      // part (`is_authenticated or ...`) does not qualify. A compound `and`
+      // never reaches here, so a check that only sometimes rejects stays out.
+      const parts = [];
+      let depth = 0;
+      let last = 0;
+      for (let k = 0; k < c.length; k++) {
+        if ('([{'.includes(c[k])) depth++;
+        else if (')]}'.includes(c[k])) depth--;
+        else if (depth === 0 && c.startsWith(' or ', k)) {
+          parts.push(c.slice(last, k));
+          last = k + 4;
+          k += 3;
+        }
+      }
+      parts.push(c.slice(last));
+      return parts.length > 1 && parts.every(atom);
     };
     // The statement that starts at lines[start], with its continuation lines.
     const statementAt = (stmtLines, start) => {
@@ -414,9 +442,18 @@ export function scanDjango(files, ctx = {}) {
     };
     const rejects = (exit) => Boolean(exit) && !/\bif\b[\s\S]*\belse\b/.test(exit) && (
       /\braise\s+[\w.]*PermissionDenied\b/.test(exit) ||
-      /\breturn\b[\s\S]*\bredirect\s*\(/.test(exit) ||
+      /\breturn\b[\s\S]*\bredirect(?:_to_login)?\s*\(/.test(exit) ||
       /\breturn\b[\s\S]*\bHttpResponseForbidden\b/.test(exit) ||
       /\breturn\b[\s\S]*\bstatus(?:_code)?\s*=\s*(?:40[13]\b|[\w.]*HTTP_40[13]\b)/.test(exit));
+    // An exit before the auth check that can only answer 404/405 carries no
+    // data, so it does not undo the check that follows it. Anything else
+    // returned or raised first (a data response, a ternary with a data
+    // branch) still does.
+    const safeExit = (text) => {
+      const t = text.trim().replace(/^if\s+[^:]+:\s*/, '');
+      return /^return\s+(?:[\w.]+\.)?(?:HttpResponseNotAllowed|HttpResponseNotFound)\s*\([^)]*\)\s*$/.test(t) ||
+        /^raise\s+(?:[\w.]+\.)?Http404\s*(?:\([^)]*\))?\s*$/.test(t);
+    };
     for (let i = 1; i < lines.length; i++) {
       if (!lines[i].trim() || indentOf(lines[i]) !== bodyIndent) continue;
       const cond = lines[i].match(/^\s*if\s+(.+):\s*(.*)$/);
@@ -433,9 +470,10 @@ export function scanDjango(files, ctx = {}) {
           while (j + 1 < i && (!lines[j + 1].trim() || indentOf(lines[j + 1]) > bodyIndent)) j++;
           continue;
         }
-        if (/\b(?:return|raise)\b/.test(lines[j])) { earlyExit = true; break; }
+        if (/\b(?:return|raise)\b/.test(lines[j]) &&
+            !safeExit(statementAt(lines, j).text)) { earlyExit = true; break; }
       }
-      if (WRITES.test(before) || earlyExit) continue;
+      if (hasWrite(before) || earlyExit) continue;
       const branchLines = cond[2] ? [cond[2]] : [];
       for (let j = i + 1; j < lines.length && (!lines[j].trim() || indentOf(lines[j]) > bodyIndent); j++) {
         branchLines.push(lines[j]);
@@ -477,16 +515,43 @@ export function scanDjango(files, ctx = {}) {
           /^\s*if\s+(?:not\s+(?:self\.)?request\.user\.is_authenticated|(?:self\.)?request\.user\.is_anonymous)\s*:\s*$/.test(lines[i])) {
         const block = lines.slice(i + 1, blockEnd(i)).filter(l => l.trim());
         const last = block.filter(l => indentOf(l) === indentOf(block[0])).at(-1) || '';
-        if (/^\s*(?:return|raise)\b/.test(last)) return WRITES.test(block.join('\n'));
+        if (/^\s*(?:return|raise)\b/.test(last)) return hasWrite(block.join('\n'));
       }
-      if (WRITES.test(lines[i].replace(/\bkwargs\.update\s*\(/g, ''))) return true;
+      if (hasWrite(lines[i].replace(/\bkwargs\.update\s*\(/g, ''))) return true;
     }
     return false;
   };
 
   const SUPER_DISPATCH = /\bsuper\s*\(\s*\)\s*\.\s*dispatch\s*\(/g;
-  // Calls that change something on the server.
-  const WRITES = /\.(?:create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear)\s*\(|\bsend_mail\s*\(/;
+  // True when the text contains a call that changes something on the server.
+  // ORM writes count on any receiver (`Post.objects.create(...)`,
+  // `post.save()`, a queryset `.update(...)`). The collection verbs
+  // add/remove/clear/set are also plain set/list operations, so they only
+  // count on an attribute receiver (`post.tags.add(...)`, a related
+  // manager) or a variable assigned from one (`tags = post.tags`); on a
+  // plain local (`seen = set(); seen.add(1)`) or an unknown bare name they
+  // do not. A dict `.update(...)` on a plain local is likewise not a write.
+  const hasWrite = (text) => {
+    if (/\bsend_mail\s*\(/.test(text)) return true;
+    const plain = new Set();
+    const orm = new Set();
+    for (const m of text.matchAll(/^\s*([\w.]+)\s*=\s*(.+)$/gm)) {
+      const rhs = m[2].trim();
+      if (/^(?:set|list|dict|frozenset)\s*\(/.test(rhs) || /^[[{]/.test(rhs)) plain.add(m[1]);
+      else if (/^[\w.]+\.[\w.]+$/.test(rhs) || /\.objects\b/.test(rhs)) orm.add(m[1]);
+    }
+    const strong = new Set(['create', 'save', 'delete', 'bulk_create', 'bulk_update',
+      'get_or_create', 'update_or_create']);
+    for (const m of text.matchAll(/([\w.]+)\.(create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear|set)\s*\(/g)) {
+      const [, receiver, method] = m;
+      if (plain.has(receiver)) continue;
+      if (strong.has(method)) return true;
+      if (method === 'update') return true;
+      if (receiver.includes('.') || orm.has(receiver)) return true;
+    }
+    // A chained queryset call: `Post.objects.filter(...).update(...)`.
+    return /\)\s*\.(?:update|delete|create|save|bulk_create|bulk_update|get_or_create|update_or_create)\s*\(/.test(text);
+  };
   // Calls that may run for an anonymous caller before the branch rejects.
   const HARMLESS_CALLS = new RegExp('^(?:' + [
     '(?:\\w+\\.)*messages\\.(?:debug|info|success|warning|error|add_message)',
@@ -494,7 +559,9 @@ export function scanDjango(files, ctx = {}) {
     'print', 'str', 'len', 'dict', '_', 'gettext', 'gettext_lazy', '\\.format',
     'reverse', 'reverse_lazy', 'urlencode', 'quote', '(?:urllib\\.)?parse\\.(?:urlencode|quote)',
     '(?:self\\.)?request\\.(?:get_full_path|build_absolute_uri|get_host)',
-    '(?:self\\.)?request\\.(?:GET|POST|META|COOKIES|headers|session)\\.get'
+    '(?:self\\.)?request\\.(?:GET|POST|META|COOKIES|headers|session)\\.get',
+    // A plain collection operation on a bare local (`seen.add(1)`).
+    '\\w+\\.(?:add|append|extend|insert|remove|discard|clear|pop|setdefault)'
   ].join('|') + ')$');
   const GUARD_DECORATORS = new Set(['login_required', 'permission_required', 'staff_member_required']);
   // Decorators known not to guard: Django's CSRF/cache/method/header helpers,
