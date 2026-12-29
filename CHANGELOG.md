@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.21.0
 
 ### Fixed
 - Express: routes that were not listed at all. A router was only found when it came first after `const`, `let` or `var`. It is now found anywhere in a declaration list (`const { db } = ctx, r = Router();`) and when it is assigned later (`let r; r = Router();`). The same holds for route files loaded with `require` in such a list, which now keep their prefix and guard. These routes are new in the inventory, so an open one can show a new finding.

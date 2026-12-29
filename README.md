@@ -300,7 +300,7 @@ Using the [pre-commit](https://pre-commit.com) framework instead? Add this to `.
 ```yaml
 repos:
   - repo: https://github.com/manhnv-vnext/authwarden
-    rev: v1.20.1
+    rev: v1.21.0
     hooks:
       - id: authwarden
 ```
