@@ -156,6 +156,7 @@ export function scanDjango(files, ctx = {}) {
       codeLines: code.split('\n'),
       skeletonLines: skeleton.split('\n'),
       imports: new Map(), functions: new Map(), classes: new Map(),
+      starImports: [], // modules of `from x import *`
       urlLists: new Map(), // variable name -> entries of a list literal assigned to it
       urlpatterns: null, // entries of the urlpatterns list, or null when there is none
       dynamicUrlpatterns: false
@@ -175,7 +176,8 @@ export function scanDjango(files, ctx = {}) {
       }
       for (const part of namesText.split(',')) {
         const [orig, alias] = part.trim().split(/\s+as\s+/);
-        if (!orig || orig === '*') continue;
+        if (orig === '*') { info.starImports.push(resolveModule(m[1], rel)); continue; }
+        if (!orig) continue;
         const subDotted = m[1] === '.' ? '.' + orig : m[1] + '.' + orig;
         info.imports.set(alias || orig, {
           moduleDotted: m[1], moduleRel: resolveModule(m[1], rel),
@@ -355,13 +357,16 @@ export function scanDjango(files, ctx = {}) {
 
   /**
    * True when a function body turns anonymous callers away. The check must be
-   * a pure negative auth test (`if not request.user.is_authenticated:`) at the
-   * top level of the body, before anything is returned or written, and its
-   * branch must actually reject: a redirect, PermissionDenied,
-   * HttpResponseForbidden, or a response with a 401/403 status. A compound
-   * condition (`... and settings.STRICT`), a positive branch, a check nested
-   * in another branch, a write before the check, or a plain data response
-   * (JsonResponse/HttpResponse without a 401/403 status) does not guard.
+   * a pure negative auth test (`if not request.user.is_authenticated:`, or an
+   * `or` of such tests, `... or not request.user.is_active:`) at the top
+   * level of the body, before anything is returned or written, and its
+   * branch must actually reject: a redirect, redirect_to_login,
+   * PermissionDenied, HttpResponseForbidden, or a response with a 401/403
+   * status. A 404/405 exit before the check carries no data and does not
+   * undo it. A compound condition (`... and settings.STRICT`), a positive
+   * branch, a check nested in another branch, a write before the check, or a
+   * plain data response (JsonResponse/HttpResponse without a 401/403
+   * status) does not guard.
    */
   const bodyRejectsAnonymous = (bodySkel) => {
     const lines = bodySkel.split('\n');
@@ -373,29 +378,91 @@ export function scanDjango(files, ctx = {}) {
       while (c.startsWith('(') && c.endsWith(')') &&
              balancedRange(c, 0, c.length)[1] === c.length - 1) c = c.slice(1, -1).trim();
       const user = '(?:self\\.)?request\\.user';
-      return new RegExp(`^not\\s+${user}\\.(?:is_authenticated|is_staff|is_superuser)$`).test(c) ||
-        new RegExp(`^${user}\\.is_anonymous$`).test(c) ||
-        new RegExp(`^${user}\\.(?:is_authenticated|is_staff|is_superuser)\\s*(?:==\\s*False|is\\s+False)$`).test(c) ||
-        new RegExp(`^not\\s+${user}\\.has_perm\\s*\\([\\s\\S]*\\)$`).test(c);
-    };
-    // The first return/raise statement of a branch, with its continuation lines.
-    const firstExit = (branchLines) => {
-      const start = branchLines.findIndex(l => /^\s*(?:return|raise)\b/.test(l));
-      if (start === -1) return null;
-      let text = branchLines[start];
-      let depth = [...text].reduce((d, ch) => d + ('([{'.includes(ch) ? 1 : ')]}'.includes(ch) ? -1 : 0), 0);
-      for (let j = start + 1; j < branchLines.length && depth > 0; j++) {
-        text += '\n' + branchLines[j];
-        depth += [...branchLines[j]].reduce((d, ch) => d + ('([{'.includes(ch) ? 1 : ')]}'.includes(ch) ? -1 : 0), 0);
+      const atom = (t) => {
+        let a = t.trim();
+        while (a.startsWith('(') && a.endsWith(')') &&
+               balancedRange(a, 0, a.length)[1] === a.length - 1) a = a.slice(1, -1).trim();
+        return new RegExp(`^not\\s+${user}\\.(?:is_authenticated|is_staff|is_superuser|is_active)$`).test(a) ||
+          new RegExp(`^${user}\\.is_anonymous$`).test(a) ||
+          new RegExp(`^${user}\\.(?:is_authenticated|is_staff|is_superuser|is_active)\\s*(?:==\\s*False|is\\s+False)$`).test(a) ||
+          new RegExp(`^not\\s+${user}\\.has_perm\\s*\\([\\s\\S]*\\)$`).test(a);
+      };
+      if (atom(c)) return true;
+      // `not is_authenticated or not is_active` rejects anonymous and
+      // inactive callers alike. Every part of the `or` must be such a test:
+      // a part the scanner cannot read (`or settings.STRICT`) or a positive
+      // part (`is_authenticated or ...`) does not qualify. A compound `and`
+      // never reaches here, so a check that only sometimes rejects stays out.
+      const parts = [];
+      let depth = 0;
+      let last = 0;
+      for (let k = 0; k < c.length; k++) {
+        if ('([{'.includes(c[k])) depth++;
+        else if (')]}'.includes(c[k])) depth--;
+        else if (depth === 0 && c.startsWith(' or ', k)) {
+          parts.push(c.slice(last, k));
+          last = k + 4;
+          k += 3;
+        }
       }
-      return text;
+      parts.push(c.slice(last));
+      return parts.length > 1 && parts.every(atom);
+    };
+    // The statement that starts at lines[start], with its continuation lines.
+    const statementAt = (stmtLines, start) => {
+      let text = '';
+      let depth = 0;
+      let end = start;
+      for (; end < stmtLines.length; end++) {
+        text += (end > start ? '\n' : '') + stmtLines[end];
+        for (const ch of stmtLines[end]) depth += '([{'.includes(ch) ? 1 : ')]}'.includes(ch) ? -1 : 0;
+        if (depth <= 0) break;
+      }
+      return { text, next: end + 1 };
+    };
+    // A simple statement that changes nothing on the server: every call in it
+    // is a flash message, a log line or a URL/text helper. Any other call may
+    // do the work of the view, so it does not qualify.
+    const plain = plainCollections(bodySkel);
+    const harmless = (text) => !/^\s*(?:if|elif|else|for|while|with|try|except|finally|match|async|def|class)\b/.test(text) &&
+      !/\b(?:return|raise|yield|lambda)\b/.test(text) && !/[)\]]\s*\(/.test(text) &&
+      [...text.matchAll(/([\w.]+)\s*\(/g)].every(m => HARMLESS_CALLS.test(m[1]) ||
+        // A collection operation on a name that is a plain local collection
+        // (`seen = set()`, then `seen.add(1)` in the branch). The same call
+        // on any other receiver (`cart.add(1)`) may write, so it is not
+        // harmless.
+        (/^(\w+)\.(?:add|append|extend|insert|remove|discard|clear|pop|setdefault|update|set)$/.test(m[1]) &&
+          plain.has(m[1].split('.')[0])));
+    // The exit a branch always takes, or null: only harmless statements may
+    // run before it (`messages.error(...)`, then `return redirect(...)`).
+    const branchExit = (branchLines) => {
+      const first = branchLines.findIndex(l => l.trim());
+      if (first === -1) return null;
+      const indent = indentOf(branchLines[first]);
+      for (let j = first; j < branchLines.length;) {
+        if (!branchLines[j].trim()) { j++; continue; }
+        if (indentOf(branchLines[j]) !== indent) return null;
+        const { text, next } = statementAt(branchLines, j);
+        if (/^\s*(?:return|raise)\b/.test(text)) return text;
+        if (!harmless(text)) return null;
+        j = next;
+      }
+      return null;
     };
     const rejects = (exit) => Boolean(exit) && !/\bif\b[\s\S]*\belse\b/.test(exit) && (
       /\braise\s+[\w.]*PermissionDenied\b/.test(exit) ||
-      /\breturn\b[\s\S]*\bredirect\s*\(/.test(exit) ||
+      /\breturn\b[\s\S]*\bredirect(?:_to_login)?\s*\(/.test(exit) ||
       /\breturn\b[\s\S]*\bHttpResponseForbidden\b/.test(exit) ||
       /\breturn\b[\s\S]*\bstatus(?:_code)?\s*=\s*(?:40[13]\b|[\w.]*HTTP_40[13]\b)/.test(exit));
-    const writes = /\.(?:create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear)\s*\(|\bsend_mail\s*\(/;
+    // An exit before the auth check that can only answer 404/405 carries no
+    // data, so it does not undo the check that follows it. Anything else
+    // returned or raised first (a data response, a ternary with a data
+    // branch) still does.
+    const safeExit = (text) => {
+      const t = text.trim().replace(/^if\s+[^:]+:\s*/, '');
+      return /^return\s+(?:[\w.]+\.)?(?:HttpResponseNotAllowed|HttpResponseNotFound)\s*\([^)]*\)\s*$/.test(t) ||
+        /^raise\s+(?:[\w.]+\.)?Http404\s*(?:\([^)]*\))?\s*$/.test(t);
+    };
     for (let i = 1; i < lines.length; i++) {
       if (!lines[i].trim() || indentOf(lines[i]) !== bodyIndent) continue;
       const cond = lines[i].match(/^\s*if\s+(.+):\s*(.*)$/);
@@ -412,24 +479,97 @@ export function scanDjango(files, ctx = {}) {
           while (j + 1 < i && (!lines[j + 1].trim() || indentOf(lines[j + 1]) > bodyIndent)) j++;
           continue;
         }
-        if (/\b(?:return|raise)\b/.test(lines[j])) { earlyExit = true; break; }
+        if (/\b(?:return|raise)\b/.test(lines[j]) &&
+            !safeExit(statementAt(lines, j).text)) { earlyExit = true; break; }
       }
-      if (writes.test(before) || earlyExit) continue;
+      if (hasWrite(before, bodySkel) || earlyExit) continue;
       const branchLines = cond[2] ? [cond[2]] : [];
       for (let j = i + 1; j < lines.length && (!lines[j].trim() || indentOf(lines[j]) > bodyIndent); j++) {
         branchLines.push(lines[j]);
       }
-      // The branch must reject unconditionally: its first statement is the
-      // rejecting exit. A nested `if settings.STRICT: return redirect(...)`
-      // only sometimes rejects, and a write before the redirect has already
-      // happened by the time anonymous callers are turned away.
-      const firstStatement = branchLines.find(l => l.trim());
-      if (firstStatement && /^\s*(?:return|raise)\b/.test(firstStatement) &&
-          rejects(firstExit(branchLines))) return true;
+      // The branch must reject unconditionally. A nested `if settings.STRICT:
+      // return redirect(...)` only sometimes rejects, and a write before the
+      // redirect has already happened when the anonymous caller is turned away.
+      if (rejects(branchExit(branchLines))) return true;
     }
     return false;
   };
 
+  /**
+   * True when a dispatch() writes before it hands over to super().dispatch(),
+   * where the auth mixins and the DRF permission checks run. The write has
+   * then happened for an anonymous caller too. A write that only runs for a
+   * signed-in user does not count (inside `if request.user.is_authenticated:`,
+   * or after a branch that returns for everyone else), and neither does
+   * kwargs.update(...).
+   */
+  const writesBeforeSuperDispatch = (dispatchBody) => {
+    const calls = [...dispatchBody.matchAll(SUPER_DISPATCH)];
+    if (!calls.length) return false;
+    const lines = dispatchBody.slice(0, calls.at(-1).index).split('\n');
+    // The index of the first line after the indented block that lines[i] opens.
+    const blockEnd = (i) => {
+      let end = i + 1;
+      while (end < lines.length && (!lines[end].trim() || indentOf(lines[end]) > indentOf(lines[i]))) end++;
+      return end;
+    };
+    const bodyIndent = Math.min(...lines.slice(1).filter(l => l.trim()).map(indentOf));
+    for (let i = 1; i < lines.length; i++) {
+      const cond = lines[i].match(/^\s*if\s+(?:self\.)?request\.user\.is_authenticated\b([^:]*):/);
+      if (cond && /^\s*(?:and\b.*)?$/.test(cond[1]) && !/\bor\b/.test(cond[1])) {
+        i = blockEnd(i) - 1;
+        continue;
+      }
+      if (indentOf(lines[i]) === bodyIndent &&
+          /^\s*if\s+(?:not\s+(?:self\.)?request\.user\.is_authenticated|(?:self\.)?request\.user\.is_anonymous)\s*:\s*$/.test(lines[i])) {
+        const block = lines.slice(i + 1, blockEnd(i)).filter(l => l.trim());
+        const last = block.filter(l => indentOf(l) === indentOf(block[0])).at(-1) || '';
+        if (/^\s*(?:return|raise)\b/.test(last)) return hasWrite(block.join('\n'), dispatchBody);
+      }
+      if (hasWrite(lines[i].replace(/\bkwargs\.update\s*\(/g, ''), dispatchBody)) return true;
+    }
+    return false;
+  };
+
+  const SUPER_DISPATCH = /\bsuper\s*\(\s*\)\s*\.\s*dispatch\s*\(/g;
+  // Names that are plain local collections in a function body: the whole value
+  // is set()/list()/dict() or a []/{...} literal, and nothing else in the body
+  // binds the name. After `posts = Post.objects.all()`, `tags, n = post.tags, 1`,
+  // `for tags in ...`, `with ... as tags` or `tags := ...`, and for a value like
+  // `[post.tags][0]` or `[] if new else post.tags`, a collection call on the
+  // name may be a real write.
+  const plainCollections = (body) => {
+    const plain = new Set();
+    for (const m of body.matchAll(/^[ \t]*(\w+)[ \t]*=(?!=)[ \t]*(?=(?:set|list|dict)\s*\(|[[{])/gm)) {
+      const [, close] = balancedRange(body, m.index + m[0].length + body.slice(m.index + m[0].length).search(/[([{]/), body.length);
+      if (!/^[ \t]*(?:;|\r?\n|$)/.test(body.slice(close + 1))) continue;
+      const name = `(?<![\\w.])${m[1]}\\b`;
+      const bindings = body.match(new RegExp(`(?:^|;)[^=([{;\\n]*${name}[^=([{;\\n]*=(?!=)|\\bfor\\b[^:\\n]*?${name}[^:\\n]*?\\bin\\b|\\bas\\s+${name}|${name}\\s*:=`, 'gm')) || [];
+      if (bindings.length === 1) plain.add(m[1]);
+    }
+    return plain;
+  };
+  // Calls that change something on the server. The collection verbs are
+  // also plain set/list/dict operations, so a call on a plain local
+  // collection (`seen = set(); seen.add(1)`) is skipped; on any other
+  // receiver it counts, recognised or not. `post.tags.add(*tags)` is a call on
+  // `post.tags`, not on the local `tags`.
+  const WRITES = /\.(?:create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear|set)\s*\(|\bsend_mail\s*\(/;
+  const hasWrite = (text, body = text) => {
+    const plain = plainCollections(body);
+    const rest = text.replace(/(?<![\w.])(\w+)\.(?:add|remove|clear|set|update)\s*\(/g,
+      (call, name) => plain.has(name) ? '' : call);
+    return WRITES.test(rest);
+  };
+  // Calls that may run for an anonymous caller before the branch rejects.
+  const HARMLESS_CALLS = new RegExp('^(?:' + [
+    '(?:\\w+\\.)*messages\\.(?:debug|info|success|warning|error|add_message)',
+    '(?:\\w+\\.)*_?(?:logger|logging|log|LOGGER|LOG)\\.(?:debug|info|warning|warn|error|exception|critical)',
+    'print', 'str', 'len', 'dict', '_', 'gettext', 'gettext_lazy', '\\.format',
+    'reverse', 'reverse_lazy', 'urlencode', 'quote', '(?:urllib\\.)?parse\\.(?:urlencode|quote)',
+    '(?:self\\.)?request\\.(?:get_full_path|build_absolute_uri|get_host)',
+    '(?:self\\.)?request\\.(?:GET|POST|META|COOKIES|headers|session)\\.get'
+  ].join('|') + ')$');
   const GUARD_DECORATORS = new Set(['login_required', 'permission_required', 'staff_member_required']);
   // Decorators known not to guard: Django's CSRF/cache/method/header helpers,
   // DRF's configuration decorators, transactions and schema documentation.
@@ -461,6 +601,23 @@ export function scanDjango(files, ctx = {}) {
    * { kind: 'function'|'class', def } | { kind: 'module', rel } |
    * { kind: 'external', dotted } | { kind: 'unknown', why }
    */
+  /**
+   * The function or class a module offers under a name: its own, or one that it imports, as a package
+   * does in __init__.py (`from .order import OrderView`). null when there is none, or more than one.
+   */
+  const exportedBy = (moduleRel, name, depth) => {
+    const modInfo = moduleRel ? infoOf(moduleRel) : null;
+    if (!modInfo || depth > 6) return null;
+    const fn = modInfo.functions.get(name);
+    if (fn) return { kind: 'function', def: fn };
+    const cls = modInfo.classes.get(name);
+    if (cls) return { kind: 'class', def: cls };
+    const imp = modInfo.imports.get(name);
+    if (imp) return imp.orig ? exportedBy(imp.moduleRel, imp.orig, depth + 1) : null;
+    const found = modInfo.starImports.map(target => exportedBy(target, name, depth + 1)).filter(Boolean);
+    return found.length && found.every(f => f.def === found[0].def) ? found[0] : null;
+  };
+
   const resolveChain = (parts, info, depth = 0) => {
     if (depth > 6 || !parts.length) return { kind: 'unknown', why: 'reference is too deep to follow' };
     const [first, ...rest] = parts;
@@ -482,11 +639,8 @@ export function scanDjango(files, ctx = {}) {
     if (imp.orig) {
       // from module import orig[.rest]
       if (!rest.length) {
-        const modInfo = imp.moduleRel ? infoOf(imp.moduleRel) : null;
-        const fn = modInfo?.functions.get(imp.orig);
-        if (fn) return { kind: 'function', def: fn };
-        const cls = modInfo?.classes.get(imp.orig);
-        if (cls) return { kind: 'class', def: cls };
+        const exported = exportedBy(imp.moduleRel, imp.orig, depth);
+        if (exported) return exported;
         if (imp.submoduleRel) return { kind: 'module', rel: imp.submoduleRel };
         return { kind: 'external', dotted: `${imp.moduleDotted}.${imp.orig}`.replace(/^\.+/, '') };
       }
@@ -499,11 +653,8 @@ export function scanDjango(files, ctx = {}) {
     // import module[.sub] [as first]
     if (!rest.length) return imp.moduleRel ? { kind: 'module', rel: imp.moduleRel } : { kind: 'external', dotted: imp.moduleDotted };
     if (imp.moduleRel) {
-      const modInfo = infoOf(imp.moduleRel);
-      const fn = rest.length === 1 ? modInfo.functions.get(rest[0]) : null;
-      if (fn) return { kind: 'function', def: fn };
-      const cls = rest.length === 1 ? modInfo.classes.get(rest[0]) : null;
-      if (cls) return { kind: 'class', def: cls };
+      const exported = rest.length === 1 ? exportedBy(imp.moduleRel, rest[0], depth) : null;
+      if (exported) return exported;
       const subRel = resolveModule(imp.moduleDotted + '.' + rest[0], info.rel) ||
         resolveModule(rest[0], imp.moduleRel);
       if (subRel && rest.length > 1) return resolveChain(rest.slice(1), infoOf(subRel), depth + 1);
@@ -520,8 +671,23 @@ export function scanDjango(files, ctx = {}) {
     return parts[parts.length - 1];
   };
 
+  /** The name from `authIdentifiers` that a decorator applies, directly or through @method_decorator(...), or null. */
+  const listedGuard = (dec) => {
+    if (!extraAuth) return null;
+    if (extraAuth.test(dec.name)) return dec.name;
+    if (dec.name.split('.').pop() !== 'method_decorator' || dec.argsSkel.length > 2000) return null;
+    let args = dec.argsSkel;
+    for (let before = null; before !== args;) {
+      before = args;
+      args = args.replace(/([\w.])\s*\([^()]*\)/g, '$1'); // gate(role=x) -> gate
+    }
+    const names = args.replace(/[[\]()]/g, ' ').split(',').map(a => a.trim());
+    return names.find(n => /^[\w.]+$/.test(n) && extraAuth.test(n)) || null;
+  };
+
   /** The guard a decorator declares, or null. `onClass` for class decorators. */
   const decoratorGuard = (dec, info, methods) => {
+    const listed = listedGuard(dec);
     const parts = dec.name.split('.');
     const resolved = resolveChain(parts, info);
     const last = resolved.kind === 'external' ? resolved.dotted.split('.').pop() : parts[parts.length - 1];
@@ -536,7 +702,7 @@ export function scanDjango(files, ctx = {}) {
         : { auth: 'unknown', evidence: '@user_passes_test test could not be read' };
     }
     if (last === 'method_decorator' && !isLocalShadow) {
-      const inner = dec.argsSkel.match(/\b(login_required|permission_required|staff_member_required)\b/);
+      const inner = dec.argsSkel.match(/\b(login_required|permission_required|staff_member_required)\b/) || (listed && [listed, listed]);
       if (!inner) return null;
       const named = dec.argsCode.match(/\bname\s*=\s*['"](\w+)['"]/);
       if (!named || named[1] === 'dispatch') return { auth: 'protected', evidence: `@method_decorator(${inner[1]})` };
@@ -552,7 +718,7 @@ export function scanDjango(files, ctx = {}) {
       }
       return { auth: 'unknown', evidence: `@method_decorator(${inner[1]}) covers only ${named[1]}`, perMethod };
     }
-    if (extraAuth && extraAuth.test(dec.name)) return { auth: 'protected', evidence: `@${last} decorator` };
+    if (listed) return { auth: 'protected', evidence: `@${last} decorator` };
     return null;
   };
 
@@ -606,11 +772,17 @@ export function scanDjango(files, ctx = {}) {
 
   const judgeFunction = (fn, methods) => {
     const info = infoOf(fn.rel);
-    const isApiView = fn.decorators.some(d => effectiveLast(d.name.split('.'), info) === 'api_view');
-    for (const dec of fn.decorators) {
+    const apiViewAt = fn.decorators.findIndex(d => effectiveLast(d.name.split('.'), info) === 'api_view');
+    const isApiView = apiViewAt !== -1;
+    for (const [at, dec] of fn.decorators.entries()) {
       const last = effectiveLast(dec.name.split('.'), info);
       if (last === 'permission_classes') {
         if (!isApiView) continue; // a plain Django view never runs DRF permissions
+        // Order matters: @api_view reads permission_classes off the function
+        // it wraps, so the decorator only counts below @api_view, next to the
+        // function. Above @api_view it lands on the wrapper DRF returns and
+        // is never read; the view then runs on the settings default.
+        if (at < apiViewAt) continue;
         const names = permissionNames(dec.argsCode, dec.argsSkel, info);
         const verdict = settlePartial(judgePermissions(names && names.every(Boolean) ? names : null, `@permission_classes on ${fn.name}`), methods);
         // An explicit permission_classes is a settled verdict; an unknown
@@ -788,8 +960,15 @@ export function scanDjango(files, ctx = {}) {
     }
     // A dispatch() that never calls super().dispatch() bypasses the mixin and
     // DRF permission checks that live in dispatch: they cannot be shown to apply.
-    const dispatchOverride = dispatchIndex !== -1 && !/\bsuper\s*\(\s*\)\s*\.\s*dispatch\s*\(/.test(dispatchBody);
-    const overrideUnknown = { auth: 'unknown', evidence: `${cls.name}.dispatch overrides dispatch without calling super().dispatch() (${cls.rel})` };
+    // One that writes first has done so before those checks run.
+    const skipsSuper = dispatchIndex !== -1 && dispatchBody.search(SUPER_DISPATCH) === -1;
+    const dispatchOverride = skipsSuper || writesBeforeSuperDispatch(dispatchBody);
+    const overrideUnknown = {
+      auth: 'unknown',
+      evidence: skipsSuper
+        ? `${cls.name}.dispatch overrides dispatch without calling super().dispatch() (${cls.rel})`
+        : `${cls.name}.dispatch writes before it calls super().dispatch(), where the auth check runs (${cls.rel})`
+    };
 
     // A get_permissions() override decides the permissions at runtime (it may
     // return [AllowAny()] for some methods), so permission_classes and the
@@ -906,15 +1085,15 @@ export function scanDjango(files, ctx = {}) {
     const info = infoOf(cls.rel);
     for (const handler of ['dispatch', 'get', 'post', 'put', 'patch', 'delete', 'head', 'options']) {
       const lines = classMethodDecorators(cls, handler);
-      if (lines.some(line => /\b(?:login_required|permission_required|staff_member_required)\b/.test(line))) {
-        if (handler === 'dispatch') return { ...verdict, auth: 'protected', perMethod: undefined, evidence: `auth decorator on ${cls.name}.dispatch (${cls.rel})` };
-        guarded.add(handler.toUpperCase());
-        continue;
-      }
       const decs = lines.map(line => {
         const m = line.match(/^@([\w.]+)\s*(\()?/);
         return m ? { name: m[1], argsSkel: m[2] ? line.slice(line.indexOf('(') + 1, line.lastIndexOf(')')) : '', argsCode: '' } : null;
       }).filter(Boolean);
+      if (lines.some(line => /\b(?:login_required|permission_required|staff_member_required)\b/.test(line)) || decs.some(listedGuard)) {
+        if (handler === 'dispatch') return { ...verdict, auth: 'protected', perMethod: undefined, evidence: `auth decorator on ${cls.name}.dispatch (${cls.rel})` };
+        guarded.add(handler.toUpperCase());
+        continue;
+      }
       if (unknownDecorator(decs, info)) {
         if (handler === 'dispatch') {
           if (verdict.auth === 'unprotected' && !verdict.permissionVerdict) {
@@ -1127,7 +1306,8 @@ export function scanDjango(files, ctx = {}) {
       if (mutating.length && !isPublicByDesign(route.path)) {
         const signup = mutating.length === 1 && mutating[0] === 'POST' && /\/(?:users?|accounts?|members?|customers?)\/?$/i.test(route.path);
         findings.push({
-          ruleId: 'AUTH-002', severity: signup ? 'MEDIUM' : 'HIGH', file: info.rel, line, snippet,
+          // A guard that is present but not recognised may well be auth: a hint, not a gate (as for Express)
+          ruleId: 'AUTH-002', severity: signup || mutating.every(m => verdictFor(m).auth === 'unknown') ? 'MEDIUM' : 'HIGH', file: info.rel, line, snippet,
           ...(unknown || signup ? { confidence: 'LOW' } : {}),
           title: `State-Modifying Route Without Auth: ${mutating.join('/')} ${route.path}`,
           description: `Django view for "${mutating.join('/')} ${route.path}" (${route.viewName}) changes state but has no guard shown to apply: ${evidence}.` +
