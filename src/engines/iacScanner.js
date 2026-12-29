@@ -5,6 +5,9 @@ import { readText, getLines } from '../utils/fileContext.js';
  * Audits Dockerfiles, Docker Compose, Kubernetes manifests, and Terraform files.
  */
 
+// A comment, or a setting that only names the path: DOCKER_SOCKET=/var/run/docker.sock
+const SOCKET_NOT_MOUNTED = /^\s*(?:#|\/\/)|\b[A-Z][A-Z0-9_]*["']?\s*[=:]\s*["']?(?:unix:\/\/)?\/var\/run\/docker\.sock|^\s*(?:-\s*)?value:/;
+
 export function scanIaC(file) {
   const findings = [];
   const fileName = file.name.toLowerCase();
@@ -53,7 +56,8 @@ export function scanIaC(file) {
       }
 
       // Hardcoded Secret in ENV
-      if (/^[ \t]*ENV[ \t]+.*(?:SECRET|PASSWORD|TOKEN|API_KEY|PRIVATE_KEY)[ \t]*=/i.test(line)) {
+      if (/^[ \t]*ENV[ \t]+.*(?:SECRET|PASSWORD|TOKEN|API_KEY|PRIVATE_KEY)[ \t]*=/i.test(line) &&
+          !/^[ \t]*ENV[ \t]+(?:VITE|NEXT_PUBLIC|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC)_\w+[ \t]*=\S*[ \t]*$/i.test(line)) { // built into the pages that every visitor gets
         findings.push({
           ruleId: 'IAC-010',
           severity: 'CRITICAL',
@@ -113,7 +117,7 @@ export function scanIaC(file) {
       const line = lines[i];
 
       // Docker socket mount
-      if (line.includes('/var/run/docker.sock')) {
+      if (line.includes('/var/run/docker.sock') && !SOCKET_NOT_MOUNTED.test(line)) {
         findings.push({
           ruleId: 'IAC-004',
           severity: 'CRITICAL',

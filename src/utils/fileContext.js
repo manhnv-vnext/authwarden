@@ -69,12 +69,17 @@ export function getSkeletonLines(file) {
   return skeletonLinesCache.get(file);
 }
 
-const TEST_SEGMENT = /(?:^|\/)(?:[^/]*[._-])?(?:tests?|__tests__)\//i;
+const TEST_SEGMENT = /(?:^|\/)(?:[^/]*[._-])?(?:tests?|__tests__|__mocks__|testdata|load_?test(?:ing)?)\//i;
+// oauth_test.py may well be part of the application; Go never builds a *_test.go file into it
+const TEST_FILE = /_test\.go$|(?:^|\/)conftest\.py$/i;
 
 /** True when a path sits inside a test directory (segment match, not substring). */
 export function isTestPath(relPath) {
   return TEST_SEGMENT.test((relPath || '').replace(/\\/g, '/'));
 }
+
+// e2e/ next to the source (e2e/, apps/web/e2e/), not a feature called e2e inside it (src/e2e/)
+const E2E_DIR = /^(?:(?!(?:src|app|lib|server|pages|routes|api)\/)[^/]+\/){0,2}e2e\//i;
 
 /**
  * True for a test directory or a *.spec.ts / *.test.js file. Its routes are not the application's.
@@ -82,7 +87,7 @@ export function isTestPath(relPath) {
  */
 export function isTestSource(relPath) {
   const p = (relPath || '').replace(/\\/g, '/');
-  return isTestPath(p) || (/\.(?:spec|test)\.[cm]?[jt]sx?$/i.test(p) && !/(?:^|\/)pages\/api\//.test(p));
+  return isTestPath(p) || E2E_DIR.test(p) || TEST_FILE.test(p) || (/\.(?:spec|test)\.[cm]?[jt]sx?$/i.test(p) && !/(?:^|\/)pages\/api\//.test(p));
 }
 
 const HASH_COMMENT_EXTS = new Set(['.py', '.rb', '.sh', '.yml', '.yaml', '.tf', '.php']);
