@@ -146,3 +146,69 @@ test('offline scan reports a known CVE from poetry.lock', async () => {
   assert.ok(django.length >= 1);
   assert.equal(result.findings.some(f => f.file === 'poetry.lock' && /requests 2\.31\.0/.test(f.title) && f.ruleId === 'CVE-2023-32681'), false);
 });
+
+// ───────── one lockfile at the root of a workspace ─────────
+
+const DOCS = JSON.stringify({ name: 'docs', dependencies: { lodash: '^4.17.15' } });
+const ROOT = (workspaces) => JSON.stringify({ name: 'root', private: true, ...(workspaces ? { workspaces } : {}) });
+const NPM_LOCK = JSON.stringify({
+  lockfileVersion: 3,
+  packages: {
+    '': { name: 'root', workspaces: ['apps/*'] },
+    'apps/docs': { name: 'docs', dependencies: { lodash: '^4.17.15' } },
+    'node_modules/docs': { resolved: 'apps/docs', link: true },
+    'node_modules/lodash': { version: '4.17.21' }
+  }
+}, null, 2);
+const PNPM_LOCK = [
+  "lockfileVersion: '9.0'", '', 'importers:', '', '  .: {}', '', '  apps/docs:', '    dependencies:', '      lodash:',
+  '        specifier: ^4.17.15', '        version: 4.17.21', '', 'packages:', '', '  lodash@4.17.21:', '    resolution: {integrity: sha512-x}', ''
+].join('\n');
+const BERRY_LOCK = [
+  '__metadata:', '  version: 8', '', '"docs@workspace:apps/docs":', '  version: 0.0.0-use.local', '  resolution: "docs@workspace:apps/docs"', '',
+  '"lodash@npm:^4.17.15":', '  version: 4.17.21', '  resolution: "lodash@npm:4.17.21"', ''
+].join('\n');
+const YARN1_LOCK = ['# yarn lockfile v1', '', 'lodash@^4.17.15:', '  version "4.17.21"', ''].join('\n');
+const BUN_LOCK = [
+  '{', '  "lockfileVersion": 1,', '  "workspaces": {', '    "": {', '      "name": "root",', '    },',
+  '    "apps/docs": {', '      "name": "docs",', '      "dependencies": {', '        "lodash": "^4.17.15",', '      },', '    },', '  },',
+  '  "packages": {', '    "docs": ["docs@workspace:apps/docs"],', '', '    "lodash": ["lodash@4.17.21", "", {}, "sha512-x"],', '',
+  '    "@scope/a": ["@scope/a@1.2.3", "", { "dependencies": { "lodash": "^3.0.0" } }, "sha512-x"],', '',
+  '    "@scope/a/lodash": ["lodash@3.10.1", "", {}, "sha512-x"],', '', '    "other/lodash": ["lodash@3.10.1", "", {}, "sha512-x"],', '  }', '}', ''
+].join('\n');
+
+const WORKSPACE_LOCKS = [
+  ['package-lock.json', NPM_LOCK, ROOT(['apps/*'])],
+  ['pnpm-lock.yaml', PNPM_LOCK, ROOT()],
+  ['yarn.lock', BERRY_LOCK, ROOT(['apps/*'])],
+  ['yarn.lock', YARN1_LOCK, ROOT(['apps/*'])],
+  ['yarn.lock', YARN1_LOCK, ROOT({ packages: ['./apps/**', '!apps/old'] })],
+  ['bun.lock', BUN_LOCK, ROOT(['apps/*'])]
+];
+WORKSPACE_LOCKS.forEach(([name, lock, root], i) => {
+  const npm = (files) => deps({ [name]: lock, 'package.json': root, ...files }).filter(d => d.startsWith('npm:lodash@4'));
+  test(`a workspace package takes its versions from ${name} at the root (${i + 1})`, () => {
+    assert.deepEqual(npm({ 'apps/docs/package.json': DOCS }), ['npm:lodash@4.17.21']);
+  });
+  test(`a package that ${name} at the root does not cover is still checked by its range (${i + 1})`, () => {
+    assert.deepEqual(npm({ 'examples/demo/package.json': DOCS }), ['npm:lodash@4.17.15', 'npm:lodash@4.17.21']);
+  });
+});
+
+test('yarn v1: a workspace that is excluded with "!" is still checked by its range', () => {
+  const files = { 'yarn.lock': YARN1_LOCK, 'package.json': ROOT(['apps/*', '!apps/old']), 'apps/old/package.json': DOCS };
+  assert.deepEqual(deps(files), ['npm:lodash@4.17.15', 'npm:lodash@4.17.21']);
+});
+
+test('a lockfile that cannot be read covers no workspace', () => {
+  const files = { 'package-lock.json': '{ "packages": { "apps/docs": ', 'package.json': ROOT(['apps/*']), 'apps/docs/package.json': DOCS };
+  assert.deepEqual(deps(files), ['npm:lodash@4.17.15']);
+});
+
+test('a lockfile in a neighbouring folder covers nothing', () => {
+  assert.deepEqual(deps({ 'apps/web/package-lock.json': NPM_LOCK, 'apps/docs/package.json': DOCS }), ['npm:lodash@4.17.15', 'npm:lodash@4.17.21']);
+});
+
+test('bun.lock: nested copies are read, workspaces are not, and each version is listed once', () => {
+  assert.deepEqual(deps({ 'bun.lock': BUN_LOCK, 'package.json': ROOT(['apps/*']) }), ['npm:@scope/a@1.2.3', 'npm:lodash@3.10.1', 'npm:lodash@4.17.21']);
+});

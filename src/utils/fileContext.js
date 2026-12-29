@@ -76,6 +76,15 @@ export function isTestPath(relPath) {
   return TEST_SEGMENT.test((relPath || '').replace(/\\/g, '/'));
 }
 
+/**
+ * True for a test directory or a *.spec.ts / *.test.js file. Its routes are not the application's.
+ * Next.js serves every file under pages/api, whatever its name.
+ */
+export function isTestSource(relPath) {
+  const p = (relPath || '').replace(/\\/g, '/');
+  return isTestPath(p) || (/\.(?:spec|test)\.[cm]?[jt]sx?$/i.test(p) && !/(?:^|\/)pages\/api\//.test(p));
+}
+
 const HASH_COMMENT_EXTS = new Set(['.py', '.rb', '.sh', '.yml', '.yaml', '.tf', '.php']);
 const SLASH_COMMENT_EXTS = new Set([
   '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.cs', '.java', '.go', '.php', '.dart', '.kt', '.swift', '.rs'

@@ -1,10 +1,11 @@
 import path from 'path';
-import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLines, isTestPath, lineAt, balancedRange, bodyBraceAfter, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLines, isTestSource, lineAt, balancedRange, bodyBraceAfter, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
 import { helperAuth, firstWrite } from './helperAuth.js';
 import {
-  findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, pyHasAuth, pyOptionalSchemes, pySchemeNames, pyHookGuard, pyFunctionBody, importedPyRouter, pyHookGuards,
+  findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, pyHookGuard, pyFunctionBody, importedPyRouter, pyHookGuards,
   AUTH_IDENT, NON_ENFORCING, bodyEnforces, swallowingTries, guardArgEnforces, unlessPaths
 } from './authContext.js';
+import { createPyDependencies, pyDependencyList } from './fastapiDependencies.js';
 
 /**
  * API & Authorization Scanner
@@ -188,12 +189,18 @@ function paramNames(text) {
 const VERIFIED_IDENTITY = /\b(?:session|auth|claims|token|jwt|currentUser|viewer|me)\s*\??\.\s*(?:user\s*\??\.\s*)?(?:id|userId|user_id|sub|tenantId|orgId|accountId)\b|\b(?:verifySession|getSession|getServerSession|auth|currentUser|getUser|requireUser)\s*\(\s*\)/;
 
 
+// Between a name and its value: `: RequestHandler =`, `: MiddlewareHandler<Env> =`, and Hono's createMiddleware(
+const TYPE_ANNOTATION = '(?:\\s*:\\s*[\\w$.]+(?:<[^=;{}()]*>)?)?';
+const FUNCTION_VALUE = '\\s*=\\s*(?:createMiddleware(?:<[^=;{}()]*>)?\\s*\\(\\s*)?(?:async\\s*)?(?:function\\s*[\\w$]*\\s*)?';
+/** Matches a declaration up to the bracket of its parameters: function name(   const name = async ( */
+const namedFunction = (esc) => new RegExp(`\\bfunction\\s+${esc}\\s*\\(|\\b(?:const|let|var)\\s+${esc}${TYPE_ANNOTATION}${FUNCTION_VALUE}\\(`);
+
 /** Body range [open, close] of a function named `name` (or the default export when name is null) in a skeleton. */
 function functionBodyIn(skeleton, name) {
   let decl;
   if (name) {
     const esc = name.replace(/\$/g, '\\$');
-    decl = new RegExp(`\\bfunction\\s+${esc}\\s*\\(|\\b(?:const|let|var)\\s+${esc}\\s*=\\s*(?:async\\s*)?(?:function\\s*\\w*\\s*)?\\(`).exec(skeleton);
+    decl = namedFunction(esc).exec(skeleton);
   } else {
     decl = /\bexport\s+default\s+(?:async\s+)?function\s*[\w$]*\s*\(/.exec(skeleton);
   }
@@ -209,7 +216,7 @@ function functionBodyIn(skeleton, name) {
  */
 function exportedFunctionBodyIn(skeleton, name) {
   const esc = name.replace(/\$/g, '\\$');
-  const decl = new RegExp(`(?:\\bfunction\\s+${esc}|(?:\\b(?:const|let|var)\\s+${esc}|\\b(?:module\\s*\\.\\s*)?exports\\s*\\.\\s*${esc})\\s*=\\s*(?:async\\s*)?(?:function\\s*[\\w$]*\\s*)?)\\s*\\(`).exec(skeleton);
+  const decl = new RegExp(`(?:\\bfunction\\s+${esc}|(?:\\b(?:const|let|var)\\s+${esc}${TYPE_ANNOTATION}|\\b(?:module\\s*\\.\\s*)?exports\\s*\\.\\s*${esc})${FUNCTION_VALUE})\\s*\\(`).exec(skeleton);
   if (!decl) return null;
   const [, close] = balancedRange(skeleton, decl.index + decl[0].length - 1);
   const brace = bodyBraceAfter(skeleton, close, { arrow: !/\bfunction\b/.test(decl[0]) });
@@ -360,13 +367,12 @@ function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth,
  * Flask Blueprint()/Flask() declared in a file. A Flask blueprint is guarded
  * when its @bp.before_request hook checks the caller and rejects.
  */
-function collectFastApiRouters(code, skeleton, extraAuth) {
+function collectFastApiRouters(file, pyDependencies, extraAuth) {
+  const code = getCode(file);
   const routers = new Map();
-  for (const m of skeleton.matchAll(/\b(\w+)\s*=\s*(?:APIRouter|FastAPI|Blueprint|Flask)\s*\(/g)) {
-    const [open, close] = balancedRange(skeleton, m.index + m[0].length - 1);
-    const prefix = (code.slice(open, close).match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] || '';
-    const deps = (skeleton.slice(open, close).match(/\bdependencies\s*=\s*\[([\s\S]*?)\]\s*(?:,|$)/) || [])[1] || '';
-    routers.set(m[1], { prefix: prefix.replace(/\/$/, ''), guarded: pyHasAuth(deps, pyOptionalSchemes(code), pySchemeNames(code)) || Boolean(extraAuth && extraAuth.test(deps)), line: lineOf(code, m.index) });
+  for (const r of pyDependencies.routersIn(file)) {
+    const prefix = (code.slice(...r.args).match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] || '';
+    routers.set(r.name, { prefix: prefix.replace(/\/$/, ''), guarded: r.guarded, line: lineOf(code, r.index) });
   }
   for (const [name, g] of pyHookGuards(code, extraAuth)) {
     const info = routers.get(name);
@@ -392,7 +398,7 @@ export function scanApiAuth(file, ctx = {}) {
   if (content === null) return findings;
 
   // Skip test files for auth heuristics
-  if (isTestPath(file.relative)) {
+  if (isTestSource(file.relative)) {
     return findings;
   }
 
@@ -492,7 +498,7 @@ export function scanApiAuth(file, ctx = {}) {
   /** Body range of a function declared in this file under `name`, or null. */
   const namedFunctionBody = (name) => {
     const esc = name.replace(/\$/g, '\\$');
-    const decl = new RegExp(`\\bfunction\\s+${esc}\\s*\\(|\\b(?:const|let|var)\\s+${esc}\\s*=\\s*(?:async\\s*)?(?:function\\s*\\w*\\s*)?\\(`).exec(skeleton);
+    const decl = namedFunction(esc).exec(skeleton);
     if (!decl) return null;
     const open = decl.index + decl[0].length - 1;
     const [, close] = balancedRange(skeleton, open);
@@ -1147,9 +1153,8 @@ export function scanApiAuth(file, ctx = {}) {
 
   // 4. FastAPI / Python Route Patterns
   if (file.ext === '.py') {
-    const pyRouters = collectFastApiRouters(code, skeleton, extraAuth);
-    const optionalSchemes = pyOptionalSchemes(code);
-    const presenceOnly = pySchemeNames(code);
+    const pyDependencies = project?.pyDependencies || createPyDependencies([file], extraAuth);
+    const pyRouters = collectFastApiRouters(file, pyDependencies, extraAuth);
     const importedRouters = new Map(); // memo: receiver name -> imported router declaration
     const isFlask = /\bFlask\s*\(|\bfrom\s+flask\b|\bBlueprint\s*\(/.test(skeleton + code.slice(0, 2000));
     const pyRouteRegex = /@(\w+)\.(get|post|put|delete|patch|route)\s*\(/g;
@@ -1161,7 +1166,7 @@ export function scanApiAuth(file, ctx = {}) {
         // Declared in another module and imported here: from app.main import bp
         if (!importedRouters.has(routerName)) importedRouters.set(routerName, importedPyRouter(project, code, routerName, relPath));
         const imported = importedRouters.get(routerName);
-        if (imported) routerInfo = { prefix: imported.prefix, guarded: Boolean(imported.guarded), exempts: imported.exempts || [], hook: imported.guarded ? 1 : undefined, hookFile: imported.hookFile, line: 0, flask: imported.flask };
+        if (imported) routerInfo = { prefix: imported.prefix, guarded: Boolean(imported.guarded), exempts: imported.exempts || [], hook: imported.hookFile ? 1 : undefined, hookFile: imported.hookFile, declFile: imported.module, line: 0, flask: imported.flask };
       }
       if (!routerInfo && routerName !== 'app' && routerName !== 'router') continue;
       const flask = isFlask || Boolean(routerInfo?.flask);
@@ -1195,8 +1200,8 @@ export function scanApiAuth(file, ctx = {}) {
         paramsSkel = skeleton.slice(pOpen, pClose + 1);
       }
       const decoratorSkel = skeleton.slice(decOpen, decClose + 1);
-      const inSignature = pyHasAuth(decoratorSkel, optionalSchemes, presenceOnly) || pyHasAuth(paramsSkel, optionalSchemes, presenceOnly) ||
-        Boolean(extraAuth && (extraAuth.test(decoratorSkel) || extraAuth.test(paramsSkel)));
+      const inSignature = pyDependencies.needsUser(file, decoratorSkel, 'decorator') || pyDependencies.needsUser(file, paramsSkel, 'params') ||
+        pyDependencies.needsUser(file, pyDependencyList(decoratorSkel), 'list') || pyDependencies.viewNeedsUser(file, pyMatch.index, routerName);
       // Other decorators between the route decorator and the def: @login_required, @jwt_required()
       // @jwt_required(optional=True) lets anonymous callers through: drop such decorators first.
       // Decorators are split as units, so an argument list across several lines stays with its decorator.
@@ -1218,10 +1223,10 @@ export function scanApiAuth(file, ctx = {}) {
         recordRoute({
           method: m, path: routePath, line: lineNo, framework: flask ? 'Flask' : 'FastAPI',
           auth: hasAuth ? 'protected' : 'unprotected',
-          evidence: inSignature ? 'security dependency on route'
+          evidence: inSignature ? (inSignature === 'direct' ? 'security dependency on route' : `security dependency on route: ${inSignature.name} (${inSignature.file})`)
             : inDecorators ? 'auth decorator on route'
             : inView ? 'auth check in view'
-            : routerGuarded ? (routerInfo.hookFile ? `before_request check on ${routerName} (${routerInfo.hookFile})` : routerInfo.hook ? `before_request check on ${routerName} (line ${routerInfo.hook})` : `router dependencies on ${routerName} (line ${routerInfo.line})`)
+            : routerGuarded ? (routerInfo.hookFile ? `before_request check on ${routerName} (${routerInfo.hookFile})` : routerInfo.hook ? `before_request check on ${routerName} (line ${routerInfo.hook})` : `router dependencies on ${routerName} (${routerInfo.declFile || `line ${routerInfo.line}`})`)
             : includeGuarded ? include.evidence
             : 'no security dependency found'
         });
@@ -2335,7 +2340,7 @@ export function scanApiAuth(file, ctx = {}) {
     let allIdentity = true;
     for (const [otherRel, other] of project.filesByRel) {
       if (otherRel === relPath || !JS_ROUTE_EXTS.has(other.ext)) continue;
-      if (isTestPath(otherRel) || /\.(?:spec|test)\.[cm]?[jt]sx?$/i.test(otherRel)) continue; // tests call with fixtures
+      if (isTestSource(otherRel)) continue; // tests call with fixtures
       const otherSkel = getSkeleton(other);
       if (!otherSkel || !otherSkel.includes(name)) continue;
       const otherCode = getCode(other);

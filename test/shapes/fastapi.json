@@ -1,0 +1,2463 @@
+[
+  {
+    "name": "alias in the same file",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "def get_current_user(token: str):",
+        "    return decode(token)",
+        "Me = Annotated[User, Depends(get_current_user)]",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me, body: Order):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "alias imported from another file",
+    "want": "protected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_current_user)]"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me, body: Order):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "alias imported in brackets over several lines",
+    "want": "protected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[",
+        "    User,",
+        "    Depends(get_current_user),",
+        "]"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from app.deps import (",
+        "    Db,",
+        "    Me,",
+        ")",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me, body: Order):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "alias imported under another name",
+    "want": "protected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_current_user)]"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from app.deps import Me as Caller",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Caller):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "alias re-exported by a package",
+    "want": "protected",
+    "files": {
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from app.utils import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me):",
+        "    return save()"
+      ],
+      "app/utils/__init__.py": [
+        "from .core import Me"
+      ],
+      "app/utils/core.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_current_user)]"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "alias re-exported with a star import",
+    "want": "protected",
+    "files": {
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from app.utils import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me):",
+        "    return save()"
+      ],
+      "app/utils/__init__.py": [
+        "from .core import *"
+      ],
+      "app/utils/core.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_current_user)]"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "alias read through its module",
+    "want": "protected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_current_user)]"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from app import deps",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: deps.Me):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "alias written with the type statement",
+    "want": "protected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "type Me = Annotated[User, Depends(get_current_user)]"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "alias of an alias",
+    "want": "protected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Base = Annotated[User, Depends(get_current_user)]",
+        "Me = Base"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Depends() kept in a variable",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "signed_in = Depends(get_current_user)",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: User = signed_in):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "variable in the dependencies list",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, Depends",
+        "signed_in = Depends(get_current_user)",
+        "app = FastAPI()",
+        "@app.post('/orders', dependencies=[signed_in])",
+        "async def create(body: Order):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "dependency that needs the signed-in user itself",
+    "want": "protected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_current_user)]",
+        "async def load_order(order_id: int, me: Me):",
+        "    return find(order_id, me)",
+        "async def readable(order: Annotated[Order, Depends(load_order)]):",
+        "    return order"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import readable",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(order: Annotated[Order, Depends(readable)]):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "router dependency that needs the signed-in user",
+    "want": "protected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "def workspace(me: User = Depends(get_current_user)):",
+        "    return me.workspace"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .deps import workspace",
+        "router = APIRouter(dependencies=[Depends(workspace)])",
+        "@router.post('/orders')",
+        "async def create(body: Order):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "include_router dependency that needs the signed-in user",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "def workspace(me: User = Depends(get_current_user)):",
+        "    return me.workspace"
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter",
+        "router = APIRouter()",
+        "@router.post('/orders')",
+        "async def create(body: Order):",
+        "    return save()"
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from app import orders",
+        "from .deps import workspace",
+        "app = FastAPI()",
+        "app.include_router(orders.router, dependencies=[Depends(workspace)])"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "two services: the alias of the nearest one counts, guarded",
+    "want": "protected",
+    "files": {
+      "a/svc/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_current_user)]"
+      ],
+      "b/svc/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_optional_user)]"
+      ],
+      "a/svc/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from svc.deps import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "two services: the alias of the nearest one counts, optional",
+    "want": "unprotected",
+    "files": {
+      "a/svc/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_current_user)]"
+      ],
+      "b/svc/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_optional_user)]"
+      ],
+      "b/svc/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from svc.deps import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "alias for an optional user",
+    "want": "unprotected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_optional_user)]"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "alias that only needs an Authorization header",
+    "want": "unprotected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "scheme = OAuth2PasswordBearer(tokenUrl='x')",
+        "TokenDep = Annotated[str, Depends(scheme)]"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import TokenDep",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(token: TokenDep):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "alias for a scheme that lets anonymous callers in",
+    "want": "unprotected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "scheme = HTTPBearer(auto_error=False)",
+        "Cred = Annotated[str, Depends(scheme)]"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import Cred",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(cred: Cred):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "alias for a database session",
+    "want": "unprotected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "def get_db():",
+        "    yield 1",
+        "Db = Annotated[Session, Depends(get_db)]"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import Db",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(db: Db):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "alias or None is not a dependency",
+    "want": "unprotected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_current_user)] | None"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "alias swapped for an optional one in a branch",
+    "want": "unprotected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "if settings.DEMO:",
+        "    Me = Annotated[User, Depends(get_optional_user)]",
+        "else:",
+        "    Me = Annotated[User, Depends(get_current_user)]"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "dependency whose own user is optional",
+    "want": "unprotected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "def load(order_id: int, me: User = Depends(get_optional_user)):",
+        "    return find(order_id)"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import load",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(order: Order = Depends(load)):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "factory: its own parameters are not dependencies",
+    "want": "unprotected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_current_user)]",
+        "def limit(me: Me):",
+        "    return lambda: 1"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import limit",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(x: int = Depends(limit(5))):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "alias imported but not used by the route",
+    "want": "unprotected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "Me = Annotated[User, Depends(get_current_user)]"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(body: Order):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "method with the name of the dependency",
+    "want": "unprotected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "class Repo:",
+        "    def load(self, me: User = Depends(get_current_user)):",
+        "        return me",
+        "def load():",
+        "    return 1"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import load",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(x: int = Depends(load)):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "dependencies that need each other",
+    "want": "unprotected",
+    "files": {
+      "app/deps.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends",
+        "from .security import get_current_user",
+        "def a(x: int = Depends(b)):",
+        "    return x",
+        "def b(x: int = Depends(a)):",
+        "    return x"
+      ],
+      "app/__init__.py": [
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from .deps import a",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(x: int = Depends(a)):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "alias of a package that is not in the project",
+    "want": "unprotected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from vendor.deps import Me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me: Me):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "optional user read through a scheme from another file",
+    "want": "unprotected",
+    "files": {
+      "app/auth.py": [
+        "from fastapi.security import HTTPBearer",
+        "bearer_security = HTTPBearer(auto_error=False)",
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from app.auth import bearer_security",
+        "async def optional_verified_user(cred=Depends(bearer_security)):",
+        "    return cred and find(cred)",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me=Depends(optional_verified_user)):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "dependency that only reads a scheme from another file",
+    "want": "unprotected",
+    "files": {
+      "app/auth.py": [
+        "from fastapi.security import HTTPBearer",
+        "bearer_security = HTTPBearer(auto_error=False)",
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from app.auth import bearer_security",
+        "async def caller(cred=Depends(bearer_security)):",
+        "    return cred and find(cred)",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me=Depends(caller)):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "scheme from another file on the route",
+    "want": "unprotected",
+    "files": {
+      "app/auth.py": [
+        "from fastapi.security import HTTPBearer",
+        "bearer_security = HTTPBearer(auto_error=False)",
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from app.auth import bearer_security",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(cred=Depends(bearer_security)):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "scheme from a file that is not in the project",
+    "want": "protected",
+    "files": {
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from vendor.auth import jwt_bearer",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(cred=Depends(jwt_bearer)):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "optional user built on the strict one",
+    "want": "unprotected",
+    "files": {
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "async def optional_user(me=Depends(get_current_user)):",
+        "    return me",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(me=Depends(optional_user)):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "strict user next to an optional one",
+    "want": "protected",
+    "files": {
+      "app/auth.py": [
+        "from fastapi.security import HTTPBearer",
+        "bearer_security = HTTPBearer(auto_error=False)",
+        ""
+      ],
+      "app/main.py": [
+        "from fastapi import FastAPI, Depends",
+        "from typing import Annotated",
+        "from app.auth import bearer_security",
+        "async def optional_user(cred=Depends(bearer_security)):",
+        "    return cred",
+        "app = FastAPI()",
+        "@app.post('/orders')",
+        "async def create(seen=Depends(optional_user), me=Depends(get_current_user)):",
+        "    return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "class view: user on the class",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(Base):",
+        "    user: User = Depends(get_current_user)",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "class view: user on a base class in another file",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(UserBase):",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "class view: user alias as the only annotation",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(Base):",
+        "    user: CurrentUser",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "class view: project's own decorator",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@controller(router)",
+        "class Orders(UserBase):",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "class view: user in __init__",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(Base):",
+        "    def __init__(self, user: User = Depends(get_current_user)):",
+        "        self.user = user",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "class view: public base",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(PublicBase):",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: base with a user, no class decorator",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "",
+        "class Orders(UserBase):",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: decorator for another router",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(other)",
+        "class Orders(UserBase):",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: subclass makes the user optional",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(UserBase):",
+        "    user: User = Depends(get_optional_user)",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: subclass replaces the value only",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(UserBase):",
+        "    user = None",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: subclass overrides the user with a property",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(UserBase):",
+        "    @property",
+        "    def user(self):",
+        "        return None",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: attribute without annotation is not injected",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(Base):",
+        "    user = Depends(get_current_user)",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: ClassVar is not injected",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(Base):",
+        "    user: ClassVar[User] = Depends(get_current_user)",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: diamond, the later base makes the user optional",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        "class A(UserBase):",
+        "    pass",
+        "class B(UserBase):",
+        "    user: User = Depends(get_optional_user)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import A, B",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(A, B):",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: base outside the project comes first",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "from vendor import Mixin",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(Mixin, UserBase):",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: ABC next to the base",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "from abc import ABC",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(ABC, UserBase):",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "class view: user only in a method",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class Base:",
+        "    db: Session = Depends(get_db)",
+        "class UserBase(Base):",
+        "    user: User = Depends(get_current_user)",
+        "class PublicBase(Base):",
+        "    group: Group = Depends(get_public_group)",
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "from .base import UserBase, PublicBase, Base",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders(Base):",
+        "    def owner(self, user: User = Depends(get_current_user)):",
+        "        return user",
+        "    @router.post('/orders')",
+        "    def create(self, body: Order):",
+        "        return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: function after the class",
+    "want": "unprotected",
+    "files": {
+      "app/orders.py": [
+        "from fastapi import APIRouter, Depends",
+        "from fastapi_utils.cbv import cbv",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class Orders:",
+        "    user: User = Depends(get_current_user)",
+        "    @router.get('/orders')",
+        "    def index(self):",
+        "        return []",
+        "",
+        "@router.post('/orders')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ]
+    },
+    "result": [
+      "GET /orders protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router class that adds the user",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/routers.py": [
+        "from fastapi import APIRouter, Depends",
+        "class UserRouter(APIRouter):",
+        "    def __init__(self, prefix='', **kwargs):",
+        "        super().__init__(prefix=prefix, dependencies=[Depends(get_current_user)], **kwargs)",
+        ""
+      ],
+      "app/orders.py": [
+        "from .routers import UserRouter",
+        "router = UserRouter(prefix='/orders')",
+        "@router.post('/new')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders/new protected"
+    ]
+  },
+  {
+    "name": "router class without a dependency",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/routers.py": [
+        "from fastapi import APIRouter, Depends",
+        "class UserRouter(APIRouter):",
+        "    def __init__(self, prefix='', **kwargs):",
+        "        super().__init__(prefix=prefix, **kwargs)",
+        ""
+      ],
+      "app/orders.py": [
+        "from .routers import UserRouter",
+        "router = UserRouter(prefix='/orders')",
+        "@router.post('/new')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders/new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router class with an optional user",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/routers.py": [
+        "from fastapi import APIRouter, Depends",
+        "class UserRouter(APIRouter):",
+        "    def __init__(self, prefix='', **kwargs):",
+        "        super().__init__(prefix=prefix, dependencies=[Depends(get_optional_user)], **kwargs)",
+        ""
+      ],
+      "app/orders.py": [
+        "from .routers import UserRouter",
+        "router = UserRouter(prefix='/orders')",
+        "@router.post('/new')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders/new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router class that adds the user only sometimes",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/routers.py": [
+        "from fastapi import APIRouter, Depends",
+        "class UserRouter(APIRouter):",
+        "    def __init__(self, prefix='', **kwargs):",
+        "        if prefix:",
+        "            super().__init__(prefix=prefix, dependencies=[Depends(get_current_user)], **kwargs)",
+        "        else:",
+        "            super().__init__(**kwargs)",
+        ""
+      ],
+      "app/orders.py": [
+        "from .routers import UserRouter",
+        "router = UserRouter(prefix='/orders')",
+        "@router.post('/new')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders/new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router class built on one that adds the user",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/routers.py": [
+        "from fastapi import APIRouter, Depends",
+        "class UserRouter(APIRouter):",
+        "    def __init__(self, prefix='', **kwargs):",
+        "        super().__init__(prefix=prefix, dependencies=[Depends(get_current_user)], **kwargs)",
+        "class AdminRouter(UserRouter):",
+        "    pass",
+        ""
+      ],
+      "app/orders.py": [
+        "from .routers import AdminRouter",
+        "router = AdminRouter()",
+        "@router.post('/new')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ]
+    },
+    "result": [
+      "POST /new protected"
+    ]
+  },
+  {
+    "name": "router class that passes its arguments on",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/routers.py": [
+        "from fastapi import APIRouter, Depends",
+        "class UserRouter(APIRouter):",
+        "    def __init__(self, prefix='', **kwargs):",
+        "        super().__init__(prefix=prefix, dependencies=[Depends(get_current_user)], **kwargs)",
+        "class AdminRouter(UserRouter):",
+        "    def __init__(self, **kwargs):",
+        "        super().__init__(**kwargs)",
+        ""
+      ],
+      "app/orders.py": [
+        "from .routers import AdminRouter",
+        "router = AdminRouter()",
+        "@router.post('/new')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ]
+    },
+    "result": [
+      "POST /new protected"
+    ]
+  },
+  {
+    "name": "a class called Router that is not an APIRouter",
+    "want": "unprotected",
+    "files": {
+      "app/routers.py": [
+        "class UserRouter:",
+        "    def __init__(self):",
+        "        super().__init__(dependencies=[Depends(get_current_user)])",
+        ""
+      ],
+      "app/orders.py": [
+        "from .routers import UserRouter",
+        "router = UserRouter()",
+        "@router.post('/new')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ]
+    },
+    "result": [
+      "POST /new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router included by a guarded router",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter",
+        "router = APIRouter()",
+        "@router.post('/orders')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ],
+      "app/api.py": [
+        "from fastapi import APIRouter, Depends",
+        "from . import orders",
+        "router = APIRouter(dependencies=[Depends(get_current_user)])",
+        "router.include_router(orders.router)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "router included by a router with an optional user",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter",
+        "router = APIRouter()",
+        "@router.post('/orders')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ],
+      "app/api.py": [
+        "from fastapi import APIRouter, Depends",
+        "from . import orders",
+        "router = APIRouter(dependencies=[Depends(get_optional_user)])",
+        "router.include_router(orders.router)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router included by a guarded and by an open router",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter",
+        "router = APIRouter()",
+        "@router.post('/orders')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ],
+      "app/api.py": [
+        "from fastapi import APIRouter, Depends",
+        "from . import orders",
+        "router = APIRouter(dependencies=[Depends(get_current_user)])",
+        "open_router = APIRouter()",
+        "router.include_router(orders.router)",
+        "open_router.include_router(orders.router)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "guarded router included by an open one: the other routes stay open",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/users.py": [
+        "from fastapi import APIRouter, Depends",
+        "router = APIRouter(dependencies=[Depends(get_current_user)])"
+      ],
+      "app/api.py": [
+        "from fastapi import APIRouter",
+        "from . import users",
+        "router = APIRouter()",
+        "router.include_router(users.router)",
+        "@router.post('/orders')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "route on a guarded router imported from another file",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/core.py": [
+        "from fastapi import APIRouter, Depends",
+        "router = APIRouter(dependencies=[Depends(get_current_user)])"
+      ],
+      "app/orders.py": [
+        "from .core import router",
+        "@router.post('/orders')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "class view: nested helper class inside view",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class O:",
+        "    class Config(UserBase):",
+        "        user: User = Depends(get_current_user)",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: attribute in comment/docstring",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class O:",
+        "    \"\"\"",
+        "    user: User = Depends(get_current_user)",
+        "    \"\"\"",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: string text class",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "X = '''",
+        "@cbv(router)",
+        "class O(UserBase):",
+        "'''",
+        "class O:",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: base reassigned after class",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class O(UserBase):",
+        "    user: User = None",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: two classes same name",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "class B(UserBase):",
+        "    pass",
+        "class B:",
+        "    pass",
+        "@cbv(router)",
+        "class O(B):",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: conditional class",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "if X:",
+        "    class B(UserBase):",
+        "        pass",
+        "else:",
+        "    class B:",
+        "        pass",
+        "@cbv(router)",
+        "class O(B):",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: self base cycle",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "class A(B): pass",
+        "class B(A): pass",
+        "@cbv(router)",
+        "class O(A):",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: one-line class base",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "class B(object): pass",
+        "@cbv(router)",
+        "class O(B):",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: generic base",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "class B[T](UserBase):",
+        "    pass",
+        "@cbv(router)",
+        "class O(B[int]):",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "class view: multi-line decorator and bases",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "@cbv(",
+        "    router,",
+        ")",
+        "class O(",
+        "    UserBase,",
+        "):",
+        "    x: int = 1",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "class view: decorator argument contains other router",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "@cbv(admin, extra=router)",
+        "class O(UserBase):",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router name is a prefix of another",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "@cbv(router2)",
+        "class O(UserBase):",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: multi-line dependency",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class O:",
+        "    user: User = Depends(",
+        "        get_current_user",
+        "    )",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "class view: method default named user",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "@cbv(router)",
+        "class O:",
+        "    def user(self, user: User = Depends(get_current_user)):",
+        "        pass",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "class view: scheme only on class",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "oauth2_scheme = OAuth2PasswordBearer(tokenUrl='t')",
+        "@cbv(router)",
+        "class O:",
+        "    token: str = Depends(oauth2_scheme)",
+        "    @router.post('/orders')",
+        "    def create(self):",
+        "        return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router subclass: __init__ commented",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "class MyRouter(APIRouter):",
+        "    def __init__(self):",
+        "        # super().__init__(dependencies=[Depends(get_current_user)])",
+        "        super().__init__()",
+        "r = MyRouter()",
+        "@r.post('/orders')",
+        "def c(): return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router subclass: other object init",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "class MyRouter(APIRouter):",
+        "    def __init__(self):",
+        "        super().__init__()",
+        "        self.x = Thing(dependencies=[Depends(get_current_user)])",
+        "r = MyRouter()",
+        "@r.post('/orders')",
+        "def c(): return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router reassigned open",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/base.py": [
+        "from fastapi import Depends",
+        "class UserBase:",
+        "    user: User = Depends(get_current_user)",
+        ""
+      ],
+      "app/o.py": [
+        "from fastapi import APIRouter, Depends",
+        "from .base import *",
+        "router = APIRouter()",
+        "class MyRouter(APIRouter):",
+        "    def __init__(self):",
+        "        super().__init__(dependencies=[Depends(get_current_user)])",
+        "r = MyRouter()",
+        "r = APIRouter()",
+        "@r.post('/orders')",
+        "def c(): return save()"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router included by an app with dependencies",
+    "want": "protected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter",
+        "router = APIRouter()",
+        "@router.post('/orders')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ],
+      "app/main.py": [
+        "from fastapi import Depends, FastAPI",
+        "from app import orders",
+        "app = FastAPI(dependencies=[Depends(get_current_user)])",
+        "app.include_router(orders.router)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "router included by an app whose dependency is not auth",
+    "want": "unprotected",
+    "files": {
+      "app/__init__.py": [
+        ""
+      ],
+      "app/orders.py": [
+        "from fastapi import APIRouter",
+        "router = APIRouter()",
+        "@router.post('/orders')",
+        "def create(body: Order):",
+        "    return save(body)"
+      ],
+      "app/main.py": [
+        "from fastapi import Depends, FastAPI",
+        "from app import orders",
+        "app = FastAPI(dependencies=[Depends(get_settings)])",
+        "app.include_router(orders.router)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.20.0
+
+### Added
+- Vulnerable versions: `bun.lock` is read, like the npm, yarn and pnpm lockfiles.
+
+### Fixed
+- FastAPI: false alarms.
+  - A dependency is followed by name to the place that defines it, also in another file: `me: CurrentActiveUser` with `CurrentActiveUser = Annotated[User, Depends(get_current_active_user)]`, and `Depends(get_verified_user)` with `def get_verified_user(user=Depends(get_current_user))`.
+  - Class-based views (`@cbv(router)`): a user on the class, or on one of its bases, counts for each route in the class.
+  - Routers: a class built on `APIRouter` that adds `dependencies=[...]`, a guarded router that is imported from another file, and a router or an app with `dependencies` that includes other routers.
+  - Optional users stay `unprotected`.
+- FastAPI: a wrong `protected`. A scheme such as `OAuth2PasswordBearer()` only looks for a credential and does not check it. That was known only when the scheme was declared in the same file; now it is also known when it is imported, or used through an alias such as `TokenDep`. Such a route can show a new finding.
+- Django: a view that a package exports again (`from .order import OrderView` in `views/__init__.py`) is found. Its routes were `unknown`. They now have a label of their own, so an open one can show a new finding.
+- Django: AUTH-002 on an `unknown` route is `MEDIUM`, as it is for Express. Something is there that may be a guard, so it is a hint and does not stop a build with `--fail-on high`.
+- Express and Hono: false alarms. Guards with names like `requireJwtAuth` and `ensureSessionAuth` are recognised. A middleware in another file is also read when it has a type (`export const members: RequestHandler = ...`) or is made with `createMiddleware()`.
+- Express: routes in `*.spec.ts` and `*.test.js` files are no longer listed or reported, like those in a `tests/` folder. A guard that only a test puts in front of a router no longer makes its routes `protected`.
+- Vulnerable versions: false alarms in workspaces. With one lockfile at the root, each `package.json` below it was checked by the lowest version its range allows, not by the version in the lockfile: `"next": "^16.3.3"` was reported although the lockfile had 16.4.6. A package that the root lockfile does not list, such as an example, is still checked by its range.
+
 ## 1.19.2
 
 ### Fixed

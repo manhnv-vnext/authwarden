@@ -156,6 +156,7 @@ export function scanDjango(files, ctx = {}) {
       codeLines: code.split('\n'),
       skeletonLines: skeleton.split('\n'),
       imports: new Map(), functions: new Map(), classes: new Map(),
+      starImports: [], // modules of `from x import *`
       urlLists: new Map(), // variable name -> entries of a list literal assigned to it
       urlpatterns: null, // entries of the urlpatterns list, or null when there is none
       dynamicUrlpatterns: false
@@ -175,7 +176,8 @@ export function scanDjango(files, ctx = {}) {
       }
       for (const part of namesText.split(',')) {
         const [orig, alias] = part.trim().split(/\s+as\s+/);
-        if (!orig || orig === '*') continue;
+        if (orig === '*') { info.starImports.push(resolveModule(m[1], rel)); continue; }
+        if (!orig) continue;
         const subDotted = m[1] === '.' ? '.' + orig : m[1] + '.' + orig;
         info.imports.set(alias || orig, {
           moduleDotted: m[1], moduleRel: resolveModule(m[1], rel),
@@ -599,6 +601,23 @@ export function scanDjango(files, ctx = {}) {
    * { kind: 'function'|'class', def } | { kind: 'module', rel } |
    * { kind: 'external', dotted } | { kind: 'unknown', why }
    */
+  /**
+   * The function or class a module offers under a name: its own, or one that it imports, as a package
+   * does in __init__.py (`from .order import OrderView`). null when there is none, or more than one.
+   */
+  const exportedBy = (moduleRel, name, depth) => {
+    const modInfo = moduleRel ? infoOf(moduleRel) : null;
+    if (!modInfo || depth > 6) return null;
+    const fn = modInfo.functions.get(name);
+    if (fn) return { kind: 'function', def: fn };
+    const cls = modInfo.classes.get(name);
+    if (cls) return { kind: 'class', def: cls };
+    const imp = modInfo.imports.get(name);
+    if (imp) return imp.orig ? exportedBy(imp.moduleRel, imp.orig, depth + 1) : null;
+    const found = modInfo.starImports.map(target => exportedBy(target, name, depth + 1)).filter(Boolean);
+    return found.length && found.every(f => f.def === found[0].def) ? found[0] : null;
+  };
+
   const resolveChain = (parts, info, depth = 0) => {
     if (depth > 6 || !parts.length) return { kind: 'unknown', why: 'reference is too deep to follow' };
     const [first, ...rest] = parts;
@@ -620,11 +639,8 @@ export function scanDjango(files, ctx = {}) {
     if (imp.orig) {
       // from module import orig[.rest]
       if (!rest.length) {
-        const modInfo = imp.moduleRel ? infoOf(imp.moduleRel) : null;
-        const fn = modInfo?.functions.get(imp.orig);
-        if (fn) return { kind: 'function', def: fn };
-        const cls = modInfo?.classes.get(imp.orig);
-        if (cls) return { kind: 'class', def: cls };
+        const exported = exportedBy(imp.moduleRel, imp.orig, depth);
+        if (exported) return exported;
         if (imp.submoduleRel) return { kind: 'module', rel: imp.submoduleRel };
         return { kind: 'external', dotted: `${imp.moduleDotted}.${imp.orig}`.replace(/^\.+/, '') };
       }
@@ -637,11 +653,8 @@ export function scanDjango(files, ctx = {}) {
     // import module[.sub] [as first]
     if (!rest.length) return imp.moduleRel ? { kind: 'module', rel: imp.moduleRel } : { kind: 'external', dotted: imp.moduleDotted };
     if (imp.moduleRel) {
-      const modInfo = infoOf(imp.moduleRel);
-      const fn = rest.length === 1 ? modInfo.functions.get(rest[0]) : null;
-      if (fn) return { kind: 'function', def: fn };
-      const cls = rest.length === 1 ? modInfo.classes.get(rest[0]) : null;
-      if (cls) return { kind: 'class', def: cls };
+      const exported = rest.length === 1 ? exportedBy(imp.moduleRel, rest[0], depth) : null;
+      if (exported) return exported;
       const subRel = resolveModule(imp.moduleDotted + '.' + rest[0], info.rel) ||
         resolveModule(rest[0], imp.moduleRel);
       if (subRel && rest.length > 1) return resolveChain(rest.slice(1), infoOf(subRel), depth + 1);
@@ -1272,7 +1285,8 @@ export function scanDjango(files, ctx = {}) {
       if (mutating.length && !isPublicByDesign(route.path)) {
         const signup = mutating.length === 1 && mutating[0] === 'POST' && /\/(?:users?|accounts?|members?|customers?)\/?$/i.test(route.path);
         findings.push({
-          ruleId: 'AUTH-002', severity: signup ? 'MEDIUM' : 'HIGH', file: info.rel, line, snippet,
+          // A guard that is present but not recognised may well be auth: a hint, not a gate (as for Express)
+          ruleId: 'AUTH-002', severity: signup || mutating.every(m => verdictFor(m).auth === 'unknown') ? 'MEDIUM' : 'HIGH', file: info.rel, line, snippet,
           ...(unknown || signup ? { confidence: 'LOW' } : {}),
           title: `State-Modifying Route Without Auth: ${mutating.join('/')} ${route.path}`,
           description: `Django view for "${mutating.join('/')} ${route.path}" (${route.viewName}) changes state but has no guard shown to apply: ${evidence}.` +
