@@ -33,7 +33,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -73,7 +73,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -111,7 +111,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -150,7 +150,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -190,7 +190,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -230,7 +230,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -268,7 +268,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -307,7 +307,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -346,7 +346,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -385,7 +385,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -424,7 +424,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -649,7 +649,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ],
     "known": true
   },
@@ -833,7 +833,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ],
     "known": true
   }

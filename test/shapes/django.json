@@ -127,7 +127,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -586,7 +586,7 @@
     "result": [
       "GET /things/ protected",
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -623,7 +623,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -1403,7 +1403,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -1442,7 +1442,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -1483,7 +1483,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -1611,7 +1611,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -2342,7 +2342,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -2384,7 +2384,7 @@
     "result": [
       "GET /things/ protected",
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -2460,7 +2460,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -2583,7 +2583,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -2627,7 +2627,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -2865,7 +2865,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -2988,7 +2988,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -3032,7 +3032,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -3075,7 +3075,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -3114,7 +3114,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -3679,7 +3679,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ],
     "known": true
   },
@@ -4893,7 +4893,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -4928,7 +4928,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -4963,7 +4963,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -4998,7 +4998,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -5033,7 +5033,7 @@
     },
     "result": [
       "POST /things/ unknown",
-      "AUTH-002 HIGH LOW"
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -6346,5 +6346,271 @@
       "AUTH-003 HIGH LOW"
     ],
     "known": true
+  },
+  {
+    "name": "view re-exported by the package, guarded",
+    "want": "protected",
+    "files": {
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "urlpatterns = [path('orders/', OrderView.as_view())]"
+      ],
+      "shop/views/__init__.py": [
+        "from .order import OrderView"
+      ],
+      "shop/views/order.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import IsAuthenticated",
+        "class OrderView(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        return save(request)"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "view re-exported by the package, open",
+    "want": "unprotected",
+    "files": {
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "urlpatterns = [path('orders/', OrderView.as_view())]"
+      ],
+      "shop/views/__init__.py": [
+        "from .order import OrderView"
+      ],
+      "shop/views/order.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import AllowAny",
+        "class OrderView(APIView):",
+        "    permission_classes = [AllowAny]",
+        "    def post(self, request):",
+        "        return save(request)"
+      ]
+    },
+    "result": [
+      "POST /orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "view re-exported under another name",
+    "want": "protected",
+    "files": {
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import Orders",
+        "urlpatterns = [path('orders/', Orders.as_view())]"
+      ],
+      "shop/views/__init__.py": [
+        "from .order import OrderView as Orders"
+      ],
+      "shop/views/order.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import IsAuthenticated",
+        "class OrderView(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        return save(request)"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "view re-exported through two packages",
+    "want": "protected",
+    "files": {
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "urlpatterns = [path('orders/', OrderView.as_view())]"
+      ],
+      "shop/views/__init__.py": [
+        "from .order import OrderView"
+      ],
+      "shop/views/order/__init__.py": [
+        "from .base import OrderView"
+      ],
+      "shop/views/order/base.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import IsAuthenticated",
+        "class OrderView(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        return save(request)"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "views.OrderView re-exported by the package",
+    "want": "protected",
+    "files": {
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop import views",
+        "urlpatterns = [path('orders/', views.OrderView.as_view())]"
+      ],
+      "shop/views/__init__.py": [
+        "from .order import OrderView"
+      ],
+      "shop/views/order.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import IsAuthenticated",
+        "class OrderView(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        return save(request)"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "view re-exported by a star import",
+    "want": "protected",
+    "files": {
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "urlpatterns = [path('orders/', OrderView.as_view())]"
+      ],
+      "shop/views/__init__.py": [
+        "from .order import *"
+      ],
+      "shop/views/order.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import IsAuthenticated",
+        "class OrderView(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        return save(request)"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "two star imports define the view",
+    "want": "unknown",
+    "files": {
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "urlpatterns = [path('orders/', OrderView.as_view())]"
+      ],
+      "shop/views/__init__.py": [
+        "from .order import *",
+        "from .old import *"
+      ],
+      "shop/views/order.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import IsAuthenticated",
+        "class OrderView(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "    def post(self, request):",
+        "        return save(request)"
+      ],
+      "shop/views/old.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import AllowAny",
+        "class OrderView(APIView):",
+        "    permission_classes = [AllowAny]",
+        "    def post(self, request):",
+        "        return save(request)"
+      ]
+    },
+    "result": [
+      "ANY /orders/ unknown"
+    ]
+  },
+  {
+    "name": "base view re-exported by the package",
+    "want": "protected",
+    "files": {
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "urlpatterns = [path('orders/', OrderView.as_view())]"
+      ],
+      "shop/views/__init__.py": [
+        "from .base import Base",
+        "from .order import OrderView"
+      ],
+      "shop/views/base.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import IsAuthenticated",
+        "class Base(APIView):",
+        "    permission_classes = [IsAuthenticated]"
+      ],
+      "shop/views/order.py": [
+        "from shop.views import Base",
+        "class OrderView(Base):",
+        "    def post(self, request):",
+        "        return save(request)"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "packages that import from each other",
+    "want": "unknown",
+    "files": {
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "urlpatterns = [path('orders/', OrderView.as_view())]"
+      ],
+      "shop/views/__init__.py": [
+        "from .order import OrderView"
+      ],
+      "shop/views/order.py": [
+        "from shop.views import OrderView"
+      ]
+    },
+    "result": [
+      "ANY /orders/ unknown"
+    ]
+  },
+  {
+    "name": "own decorator on the view: a hint, not a gate",
+    "want": "unknown",
+    "files": {
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "urlpatterns = [path('orders/', OrderView.as_view())]"
+      ],
+      "shop/views.py": [
+        "from django.views import View",
+        "from django.utils.decorators import method_decorator",
+        "from django.contrib.auth.decorators import login_required",
+        "from shop.guards import member",
+        "@method_decorator(member, name='dispatch')",
+        "class OrderView(View):",
+        "    def get(self, request):",
+        "        return show(request)",
+        "    def post(self, request):",
+        "        return save(request)"
+      ]
+    },
+    "result": [
+      "GET /orders/ unknown",
+      "POST /orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   }
 ]

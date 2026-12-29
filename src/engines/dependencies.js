@@ -6,12 +6,12 @@ import { readText, getLines } from '../utils/fileContext.js';
  * Reads manifests and lockfiles and returns concrete package versions.
  */
 
-const NPM_LOCKFILES = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml']);
+const NPM_LOCKFILES = new Set(['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock']);
 const LOCKFILES = new Set([...NPM_LOCKFILES, 'packages.lock.json', 'composer.lock', 'poetry.lock']);
 
 /** Manifest and lockfile names that carry dependency versions. */
 export const DEPENDENCY_FILES = new Set([
-  'package.json', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml',
+  'package.json', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock',
   'requirements.txt', 'poetry.lock', 'go.mod', 'composer.json', 'composer.lock',
   'packages.lock.json', 'directory.packages.props', 'pom.xml'
 ]);
@@ -59,6 +59,74 @@ function jsonKeyIndex(lines) {
 
 // A local directory replacement (./fork, ../x, /abs) has no registry version to look up
 const LOCAL_GO_PATH = /^(?:\.{1,2}[\\/]|[\\/]|[A-Za-z]:[\\/])/;
+
+/** Matches a `workspaces` entry of package.json: apps/*, packages/**, tools/cli. */
+function workspaceGlob(pattern) {
+  const source = pattern.replace(/^\.?\/+|\/+$/g, '').replace(/[.+^$()|[\]\\]/g, '\\$&')
+    .replace(/\{([^{}]*)\}/g, (_, list) => `(?:${list.split(',').join('|')})`)
+    .replace(/\*\*\/|\*\*|\*/g, (m) => (m === '**/' ? '(?:.*/)?' : m === '**' ? '.*' : '[^/]*'))
+    .replace(/(?<!\()\?(?!:)/g, '[^/]');
+  return new RegExp(`^${source}$`);
+}
+
+/** Folders that `workspaces` in the package.json next to a lockfile covers: (folder) => boolean. */
+function declaredWorkspaces(lockFile, allFiles) {
+  const dir = path.dirname(lockFile.path);
+  const manifest = allFiles.find(f => f.name.toLowerCase() === 'package.json' && path.dirname(f.path) === dir);
+  const declared = manifest ? JSON.parse(readText(manifest)).workspaces : null;
+  const patterns = (Array.isArray(declared) ? declared : declared?.packages || []).filter(p => typeof p === 'string');
+  const include = patterns.filter(p => !p.startsWith('!')).map(workspaceGlob);
+  const exclude = patterns.filter(p => p.startsWith('!')).map(p => workspaceGlob(p.slice(1)));
+  return (folder) => include.some(re => re.test(folder)) && !exclude.some(re => re.test(folder));
+}
+
+/** Folders whose dependencies a lockfile resolves besides its own: (folder relative to the lockfile) => boolean. */
+function readWorkspaces(lockFile, allFiles) {
+  const name = lockFile.name.toLowerCase();
+  const content = readText(lockFile) || '';
+  const folders = new Set();
+  if (name === 'package-lock.json') {
+    for (const key of Object.keys(JSON.parse(content).packages || {})) if (key && !/(?:^|\/)node_modules\//.test(key)) folders.add(key);
+  } else if (name === 'yarn.lock') {
+    if (!/^__metadata:/m.test(content)) return declaredWorkspaces(lockFile, allFiles); // v1 does not list them
+    for (const m of content.matchAll(/^ {2}resolution: "[^"\n]*@workspace:([^"\n]+)"/gm)) folders.add(m[1]);
+  } else {
+    // pnpm: `  apps/web:` under importers    bun: `    "apps/web": {` under workspaces
+    const [section, entry] = name === 'bun.lock'
+      ? [/^ {2}"workspaces"\s*:/, /^ {4}"([^"]+)"\s*:\s*\{/]
+      : [/^importers:/, /^ {2}['"]?([^\s'"][^'"]*?)['"]?:/];
+    const sibling = name === 'bun.lock' ? /^ {2}\S/ : /^\S/;
+    let inside = false;
+    for (const line of getLines(lockFile)) {
+      if (sibling.test(line)) inside = section.test(line);
+      else if (inside && entry.test(line)) folders.add(line.match(entry)[1]);
+    }
+  }
+  return (folder) => folders.has(folder);
+}
+
+const workspacesCache = new WeakMap();
+
+/**
+ * True when a lockfile resolves the dependencies of this package.json: one in the same folder, or
+ * one further up that lists the folder as a workspace. A manifest that only sits below someone
+ * else's lockfile (an example, a template) is not covered, and its ranges are still checked.
+ */
+function hasNpmLock(manifest, allFiles) {
+  const dir = path.dirname(manifest.path);
+  return allFiles.some(lock => {
+    if (!NPM_LOCKFILES.has(lock.name.toLowerCase())) return false;
+    const folder = path.relative(path.dirname(lock.path), dir).split(path.sep).join('/');
+    if (folder === '') return true;
+    if (folder.startsWith('..') || path.isAbsolute(folder)) return false;
+    if (!workspacesCache.has(lock)) {
+      let covers = () => false;
+      try { covers = readWorkspaces(lock, allFiles); } catch { /* unreadable lockfile: it covers nothing */ }
+      workspacesCache.set(lock, covers);
+    }
+    return workspacesCache.get(lock)(folder);
+  });
+}
 
 /**
  * Dependencies with a concrete version declared in a manifest or lockfile.
@@ -136,10 +204,8 @@ export function extractDependencies(file, allFiles = []) {
         walk(lock.dependencies, 0);
       }
     } else if (name === 'package.json') {
-      // A lockfile next to the manifest is the source of truth; ranges are only a fallback
-      const dir = path.dirname(file.path);
-      const hasLock = allFiles.some(f => NPM_LOCKFILES.has(f.name.toLowerCase()) && path.dirname(f.path) === dir);
-      if (!hasLock) {
+      // The lockfile that covers the manifest is the source of truth; ranges are only a fallback
+      if (!hasNpmLock(file, allFiles)) {
         const pkg = JSON.parse(content);
         for (const [dep, spec] of Object.entries({ ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) })) {
           if (typeof spec !== 'string') continue;
@@ -186,6 +252,16 @@ export function extractDependencies(file, allFiles = []) {
             add('npm', current, m[1], {}, currentLine);
             current = null;
           }
+        }
+      });
+    } else if (name === 'bun.lock') {
+      // "lodash": ["lodash@4.17.15", "", {}, "sha512-..."],   nested copies: "parent/lodash": [...]
+      const seen = new Set();
+      lines.forEach((line, idx) => {
+        const m = line.match(/^ {4}"[^"]+"\s*:\s*\["((?:@[^/@"]+\/)?[^/@"]+)@(\d[^"]*)"/);
+        if (m && !seen.has(m[1] + '@' + m[2])) {
+          seen.add(m[1] + '@' + m[2]);
+          add('npm', m[1], m[2], {}, idx + 1);
         }
       });
     } else if (name === 'pnpm-lock.yaml') {
