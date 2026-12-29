@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.20.1
+
+### Fixed
+- Django: a decorator listed under `authIdentifiers` counts on a method (`@my_gate` above `def post`) and inside `@method_decorator(my_gate, name='dispatch')`. On a method it had the opposite effect: the route went from `unknown` to `unprotected`.
+- `authwarden routes` without any result names Django and Connexion among the supported frameworks.
+- Documentation brought up to date: numbers measured again on the sample projects, new sections for FastAPI and Connexion, the security policy, and the case studies. An example in the README added `appendUserId` to `authIdentifiers`; only names that reject anonymous callers belong there.
+
 ## 1.20.0
 
 ### Added

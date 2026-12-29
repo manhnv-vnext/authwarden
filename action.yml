@@ -1,5 +1,5 @@
 name: 'AuthWarden Security Scanner'
-description: 'Find API routes with missing authorization (BOLA/IDOR) in Next.js, Express, FastAPI, Flask, ASP.NET Core and Spring'
+description: 'Find API routes with missing authorization (BOLA/IDOR) in Next.js, Express, FastAPI, Flask, Django, ASP.NET Core and Spring'
 author: 'AuthWarden Contributors'
 branding:
   icon: 'shield'
@@ -27,7 +27,7 @@ inputs:
     required: false
     default: 'false'
   format:
-    description: 'Output format (terminal, sarif, markdown, json)'
+    description: 'Output format (terminal, html, sarif, markdown, json)'
     required: false
     default: 'terminal'
   output:

@@ -2,13 +2,13 @@
 
 This page shows what AuthWarden reports on three public, deliberately vulnerable applications. It compares the findings with the vulnerabilities those projects document, so you can judge what the tool catches and what it misses before you run it on your own code.
 
-Each project was scanned once with `--untrusted`, using AuthWarden 1.14.0 plus the fixes listed at the end, on a laptop. Nothing was tuned per project.
+Each project was scanned once with `--untrusted`, using AuthWarden 1.20.1, on a laptop. Nothing was tuned per project. The commits are the same as in the first version of this page, which used 1.14.0.
 
 | Project | Stack | Commit | Files | Time | Routes found | Code findings¹ |
 |---|---|---|---:|---:|---|---:|
-| [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) | Express + TypeScript | `9fdb1f8` | 795 | 1.4 s | 278 (143 protected, 93 without auth, 42 unknown) | 36 |
-| [OWASP crAPI](https://github.com/OWASP/crAPI) | Spring Boot, Django, Go | `b5fc307` | 228 | 0.5 s | 40 (18 protected, 22 without auth) | 37 |
-| [VAmPI](https://github.com/erev0s/VAmPI) | Flask + Connexion | `f16052d` | 19 | 18 ms | 0 (see below) | 1 |
+| [OWASP Juice Shop](https://github.com/juice-shop/juice-shop) | Express + TypeScript | `9fdb1f8` | 1364 | 0.9 s | 278 (167 protected, 86 without auth, 25 unknown) | 76 |
+| [OWASP crAPI](https://github.com/OWASP/crAPI) | Spring Boot, Django, Go | `b5fc307` | 511 | 0.5 s | 68 (19 protected, 22 without auth, 27 unknown) | 51 |
+| [VAmPI](https://github.com/erev0s/VAmPI) | Flask + Connexion | `f16052d` | 18 | 29 ms | 14 (6 protected, 8 without auth) | 4 |
 
 ¹ Findings other than known-vulnerable dependency versions (CVE entries).
 
@@ -27,8 +27,9 @@ Each project was scanned once with `--untrusted`, using AuthWarden 1.14.0 plus t
 
 **Noise.**
 - **AUTH-001 on two routes that are public by design.** `/rest/admin/application-version` and `/rest/admin/application-configuration` are flagged because of `admin` in the path, but the frontend reads them without logging in.
-- **SAST-001 on `data/static/codefixes/*.ts`.** These are vulnerable snippets that Juice Shop shows in its coding challenges. The code really is vulnerable, but it is data, not application code. Add `"ignorePaths": ["data/static/codefixes"]` to skip it.
-- **The "unknown" routes.** 35 of the 42 sit behind `security.appendUserId()`, which AuthWarden does not recognise as auth, so it reports them as `unknown` rather than guessing. That is correct here: `appendUserId` copies the caller's id into the request but does not turn anonymous callers away. When your own middleware does enforce auth, list its name under `authIdentifiers` and those routes become `protected`.
+- **`data/static/codefixes/*.ts`.** These are vulnerable snippets that Juice Shop shows in its coding challenges. They are data, not application code, and they account for 37 of the 76 findings and 155 of the 278 routes. With `"ignorePaths": ["data/static/codefixes"]`, 39 findings and 123 routes remain (65 protected, 57 without auth, 1 unknown).
+- **The "unknown" routes.** 24 of the 25 are in those snippets, behind `security.appendUserId()`, whose code cannot be found from there. In the application itself AuthWarden reads the function: it answers 401 when the token belongs to nobody, so those routes are `protected`. (The first version of this page said that it lets anonymous callers through. That was wrong.)
+- **The login route.** `POST /rest/user/login` is labelled `protected`, because its handler answers 401 to a wrong password.
 
 ## OWASP crAPI
 
@@ -45,21 +46,31 @@ Each project was scanned once with `--untrusted`, using AuthWarden 1.14.0 plus t
 - **Challenge 11 (SSRF).** The vulnerable call is in Django code, and taint tracking only covers JavaScript/TypeScript.
 - **Challenge 15 (forged JWTs).** The weakness is in how keys are configured, not in a single code pattern.
 
+**The "unknown" routes.** All 27 are in the Django service. Its views check the caller with a decorator of their own on each method (`@jwt_auth_required`), which AuthWarden does not recognise, so it does not guess. With that name under `authIdentifiers`, 18 of the 27 become `protected`; the other 9 use a base class or a URL conf from an installed package.
+
 **Noise.** AUTH-003 fires on seed code (`InitialDataConfig.java`) and on several mechanic and shop lookups whose ownership check happens further away than the rule looks. AUTH-003 is marked `LOW` confidence for this reason; treat its hits as leads to review.
 
 ## VAmPI
 
-VAmPI uses **Connexion**: its routes live in `openapi_specs/openapi3.yml` and point to Python functions through `operationId`, rather than being declared in Python decorators. AuthWarden does not read Connexion route tables yet, so the inventory is empty and VAmPI's BOLA, mass-assignment and JWT issues are not reported. Only a Dockerfile misconfiguration and two known-vulnerable Flask versions are found.
+VAmPI uses **Connexion**: its routes live in `openapi_specs/openapi3.yml` and point to Python functions through `operationId`, rather than being declared in Python decorators. AuthWarden reads that document since 1.15.0 and lists all 14 routes.
 
-Connexion and other spec-first routers are on the roadmap. Until then, AuthWarden is the wrong tool for this kind of project.
+**Caught.**
+
+| Finding | Where | VAmPI vulnerability |
+|---|---|---|
+| SAST-001 SQL injection | `models/user_model.py:72` | SQL injection |
+| AUTH-001 admin operation without auth | `api_views/users.py:24` (`/users/v1/_debug`) | Excessive data exposure through the debug endpoint |
+| SEC-011 signing secret in source | `config.py:13` | JWT authentication bypass through a weak signing key |
+
+**Missed.** The object-level and mass-assignment problems (reading another user's book, changing another user's password, registering as an admin) are not reported.
 
 ## Takeaways
 
-- **Strong:** finding routes and how they are protected in Express, Next.js, FastAPI/Flask decorators, ASP.NET Core and Spring; SQL injection and SSRF where request input flows into the call in the same file; secrets and weak crypto.
-- **Weak:** object-level authorization is judged from naming and nearby lines, so expect misses and false hits; no cross-file taint; no taint for Python, Java or Go; spec-first routing (Connexion) is not understood.
+- **Strong:** finding routes and how they are protected in Express, Next.js, FastAPI, Flask, Django, ASP.NET Core and Spring; SQL injection and SSRF where request input flows into the call in the same file; secrets and weak crypto.
+- **Weak:** object-level authorization is judged from naming and nearby lines, so expect misses and false hits; no cross-file taint; no taint for Python, Java or Go; in Connexion apps only the routes and their auth are read.
 - **Workflow:** run `authwarden routes` first. A list of endpoints without detected auth is quick to review, and it is where the high-value findings come from.
 
-## Fixes made while writing this
+## Fixes made while writing the first version
 
 Running the scans exposed three gaps, all fixed with regression tests in `test/realWorldPatterns.test.js`:
 - Taint tracking now follows TypeScript-annotated declarations (`let criteria: any = req.query.q`). This is how the Juice Shop search injection was found.

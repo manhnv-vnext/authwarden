@@ -101,3 +101,11 @@ test('SARIF carries CWE tags, security-severity, help link and stable fingerprin
   assert.equal(fa, Object.values(rb.partialFingerprints)[0], 'fingerprint must survive line shifts');
   assert.notEqual(ra.locations[0].physicalLocation.region.startLine, rb.locations[0].physicalLocation.region.startLine);
 });
+
+test('the README states the current rule count and release', () => {
+  const readme = fs.readFileSync(new URL('README.md', root), 'utf8');
+  const { version } = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
+  const rules = Array.isArray(RULE_CATALOG) ? RULE_CATALOG.length : Object.keys(RULE_CATALOG).length;
+  assert.match(readme, new RegExp(`ships with ${rules} rules`));
+  assert.match(readme, new RegExp(`rev: v${version.replaceAll('.', '\\.')}\\n`), 'the pre-commit example names this release');
+});
