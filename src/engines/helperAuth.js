@@ -562,40 +562,143 @@ function beforeFirstExit(skel, identities, code = null) {
   return skel;
 }
 
+/** Most specific entry of an alias map (`imports` or `paths`) matching `spec`: { target, matched, wildcard } or null. */
+function matchAlias(table, spec, { allowEmpty = false } = {}) {
+  if (!table || typeof table !== 'object' || Array.isArray(table)) return null;
+  let best = null;
+  for (const [key, target] of Object.entries(table)) {
+    const star = key.indexOf('*');
+    if (star === -1) {
+      if (key !== spec) continue;
+      return { target, matched: '', wildcard: false };
+    }
+    if (key.indexOf('*', star + 1) !== -1) continue;
+    const tail = key.slice(star + 1);
+    const minLen = allowEmpty ? key.length - 1 : key.length;
+    if (spec.length < minLen || !spec.startsWith(key.slice(0, star)) || !spec.endsWith(tail)) continue;
+    if (best && (best.star > star || (best.star === star && best.length > key.length))) continue;
+    best = { target, star, length: key.length, matched: spec.slice(star, spec.length - tail.length), wildcard: true };
+  }
+  return best;
+}
+
+const UNSAFE_ALIAS_PATH = /^(?:\/|[A-Za-z]:)|\\/;
+const escapesRoot = (p) => !p || p === '.' || p === '..' || p.startsWith('../') || p.startsWith('/');
+
 /**
- * The path "imports" in package.json gives a "#" specifier, relative to that package.json, or null.
+ * The path "imports" in package.json gives a "#" specifier, relative to that package.json.
  * As in Node.js, an exact key wins, then the pattern with the longest part before its "*". Only a single
  * "./" target is read: with conditions or fallbacks, which file runs depends on the environment.
  */
 function importsTarget(imports, spec) {
-  let best = null;
-  for (const [key, target] of Object.entries(imports || {})) {
-    const star = key.indexOf('*');
-    if (star === -1) {
-      if (key !== spec) continue;
-      best = { target, matched: '' };
-      break;
-    }
-    const tail = key.slice(star + 1);
-    if (spec.length < key.length || !spec.startsWith(key.slice(0, star)) || !spec.endsWith(tail)) continue;
-    if (best && (best.star > star || (best.star === star && best.length > key.length))) continue;
-    best = { target, star, length: key.length, matched: spec.slice(star, spec.length - tail.length) };
+  const best = matchAlias(imports, spec);
+  if (!best) return { matched: false, target: null };
+  if (typeof best.target !== 'string' || !best.target.startsWith('./') || UNSAFE_ALIAS_PATH.test(best.target)) {
+    return { matched: true, target: null };
   }
-  if (typeof best?.target !== 'string' || !best.target.startsWith('./')) return null;
-  return best.target.split('*').join(best.matched);
+  const resolved = path.posix.normalize(best.target.split('*').join(best.matched));
+  return { matched: true, target: escapesRoot(resolved) ? null : resolved };
+}
+
+/**
+ * Parses JSON with line comments, block comments and trailing commas (tsconfig.json),
+ * or returns null when the text is invalid.
+ */
+function parseJsonc(text) {
+  if (typeof text !== 'string') return null;
+  const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const n = src.length;
+  let clean = '';
+  let i = 0;
+  while (i < n) {
+    const ch = src[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < n && src[j] !== '"') {
+        if (src[j] === '\\') j++;
+        j++;
+      }
+      if (j >= n) return null;
+      clean += src.slice(i, j + 1);
+      i = j + 1;
+    } else if (ch === '/' && src[i + 1] === '/') {
+      const end = src.indexOf('\n', i + 2);
+      clean += ' ';
+      i = end === -1 ? n : end;
+    } else if (ch === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2);
+      if (end === -1) return null;
+      clean += ' ';
+      i = end + 2;
+    } else {
+      clean += ch;
+      i++;
+    }
+  }
+  let out = '';
+  let prev = '';
+  for (i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (ch === '"') {
+      let j = i + 1;
+      while (j < clean.length && clean[j] !== '"') {
+        if (clean[j] === '\\') j++;
+        j++;
+      }
+      out += clean.slice(i, j + 1);
+      prev = '"';
+      i = j;
+    } else if (ch === ',' && prev && !'[{,'.includes(prev)) {
+      let k = i + 1;
+      while (k < clean.length && /\s/.test(clean[k])) k++;
+      if (clean[k] === '}' || clean[k] === ']') continue;
+      out += ch;
+      prev = ch;
+    } else {
+      out += ch;
+      if (!/\s/.test(ch)) prev = ch;
+    }
+  }
+  try {
+    return JSON.parse(out);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The path compilerOptions.paths in tsconfig.json gives `spec`, relative to baseUrl (or the tsconfig
+ * directory when baseUrl is unset). Only a single-target mapping staying inside the project is followed.
+ */
+function tsconfigTarget(config, spec, dir) {
+  const best = matchAlias(config.paths, spec, { allowEmpty: true });
+  if (!best) return { matched: false, target: null };
+  if (!Array.isArray(best.target) || best.target.length !== 1) return { matched: true, target: null };
+  const raw = best.target[0];
+  if (typeof raw !== 'string' || !raw || UNSAFE_ALIAS_PATH.test(raw)) return { matched: true, target: null };
+  const star = raw.indexOf('*');
+  if (!best.wildcard && star !== -1) return { matched: true, target: null };
+  if (star !== -1 && raw.indexOf('*', star + 1) !== -1) return { matched: true, target: null };
+  const substituted = star === -1 ? raw : raw.slice(0, star) + best.matched + raw.slice(star + 1);
+  const base = config.baseUrl ? path.posix.join(dir, config.baseUrl) : dir;
+  if (base === '..' || base.startsWith('../') || base.startsWith('/')) return { matched: true, target: null };
+  const resolved = path.posix.join(base, substituted).replace(/\/+$/, '');
+  if (escapesRoot(resolved)) return { matched: true, target: null };
+  return { matched: true, target: resolved };
 }
 
 function createResolver(project, extraAuth) {
   const files = project?.filesByRel || new Map();
   const memo = new Map(); // file -> Map(name -> verdict)
   const importMemo = new Map();
-  const packageMemo = new Map(); // package.json -> its "imports"
+  const packageMemo = new Map(); // package.json -> its "imports", or false when unreadable
+  const tsconfigMemo = new Map(); // tsconfig.json -> { baseUrl, paths }, or null when unreadable
 
   const packageImports = (pkg) => {
     if (!packageMemo.has(pkg)) {
-      let imports = null;
+      let imports = false;
       try {
-        imports = JSON.parse(readText(pkg))?.imports;
+        imports = JSON.parse(readText(pkg))?.imports ?? null;
       } catch {
         // unreadable: its aliases are not followed
       }
@@ -604,25 +707,85 @@ function createResolver(project, extraAuth) {
     return packageMemo.get(pkg);
   };
 
-  /** The project file an import specifier names: relative, through "@/" and "~/", or a "#" alias of package.json. */
+  const tsconfigOptions = (ts) => {
+    if (!tsconfigMemo.has(ts)) {
+      const parsed = parseJsonc(readText(ts));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        tsconfigMemo.set(ts, null);
+      } else {
+        const co = parsed.compilerOptions;
+        if (co !== undefined && (!co || typeof co !== 'object' || Array.isArray(co))) {
+          tsconfigMemo.set(ts, null);
+        } else {
+          const baseUrl = co?.baseUrl;
+          const paths = co?.paths;
+          const badBase = baseUrl !== undefined && (typeof baseUrl !== 'string' || UNSAFE_ALIAS_PATH.test(baseUrl));
+          const badPaths = paths !== undefined && (!paths || typeof paths !== 'object' || Array.isArray(paths));
+          tsconfigMemo.set(ts, badBase || badPaths ? null : { baseUrl: baseUrl || null, paths: paths || null });
+        }
+      }
+    }
+    return tsconfigMemo.get(ts);
+  };
+
+  /** The project file an import specifier names: relative, package.json "#", tsconfig.json paths, or "@/" and "~/" aliases. */
   const resolveSpec = (from, spec) => {
     const dir = path.posix.dirname(relOf(from));
     let bases = [];
-    if (spec.startsWith('.')) bases = [path.posix.normalize(path.posix.join(dir, spec))];
-    else if (/^[@~]\//.test(spec)) {
-      // The alias root is the project directory or its src/: look from the nearest directory up
-      for (let d = dir; ; d = path.posix.dirname(d)) {
-        const prefix = d === '.' ? '' : d + '/';
-        bases.push(prefix + spec.slice(2), prefix + 'src/' + spec.slice(2));
-        if (d === '.' || d === '/') break;
+    if (spec.startsWith('.')) {
+      bases = [path.posix.normalize(path.posix.join(dir, spec))];
+    } else {
+      let claimed = false;
+      if (spec.startsWith('#')) {
+        // Only the nearest package.json counts, even when it has no "imports"
+        for (let d = dir; ; d = path.posix.dirname(d)) {
+          const pkg = files.get(path.posix.join(d, 'package.json'));
+          if (pkg) {
+            const imports = packageImports(pkg);
+            if (imports === false) {
+              claimed = true;
+            } else {
+              const hit = importsTarget(imports, spec);
+              if (hit.matched) {
+                claimed = true;
+                if (hit.target) {
+                  const resolved = path.posix.join(d, hit.target);
+                  if (!escapesRoot(resolved)) bases = [resolved];
+                }
+              }
+            }
+            break;
+          }
+          if (d === '.' || d === '/') break;
+        }
       }
-    } else if (spec.startsWith('#')) {
-      // Only the nearest package.json counts, even when it has no "imports"
-      for (let d = dir; ; d = path.posix.dirname(d)) {
-        const pkg = files.get(path.posix.join(d, 'package.json'));
-        const target = pkg && importsTarget(packageImports(pkg), spec);
-        if (target) bases = [path.posix.join(d, target)];
-        if (pkg || d === '.' || d === '/') break;
+      if (!claimed) {
+        // Only the nearest tsconfig.json counts, even when it has no "paths"
+        for (let d = dir; ; d = path.posix.dirname(d)) {
+          const ts = files.get(path.posix.join(d, 'tsconfig.json'));
+          if (ts) {
+            const config = tsconfigOptions(ts);
+            if (!config) {
+              claimed = true;
+            } else {
+              const hit = tsconfigTarget(config, spec, d);
+              if (hit.matched) {
+                claimed = true;
+                if (hit.target) bases = [hit.target];
+              }
+            }
+            break;
+          }
+          if (d === '.' || d === '/') break;
+        }
+      }
+      if (!claimed && /^[@~]\//.test(spec)) {
+        // The alias root is the project directory or its src/: look from the nearest directory up
+        for (let d = dir; ; d = path.posix.dirname(d)) {
+          const prefix = d === '.' ? '' : d + '/';
+          bases.push(prefix + spec.slice(2), prefix + 'src/' + spec.slice(2));
+          if (d === '.' || d === '/') break;
+        }
       }
     }
     for (const base of bases) {
