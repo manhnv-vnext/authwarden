@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.19.2
+
+### Fixed
+- Secrets: an Anthropic key (`sk-ant-api03-...`) was reported twice, once as an OpenAI key. With `--verify`, that second finding sent the key to OpenAI, and OpenAI's "invalid" answer was then shown for the Anthropic finding too, so a live key could look revoked. The key is now reported once and checked only with Anthropic. Admin and OAuth keys (`sk-ant-admin01-...`, `sk-ant-oat01-...`) are still reported as OpenAI keys. (Contributed by Vuap12 in #53.)
+- Ignored files: a `.gitignore` entry with a leading slash, such as `/memory/`, applies to the root folder only, as in git. It also hid every nested file or folder with that name, so their routes were missing from the inventory. A project with such entries can show new routes and findings. (Contributed by Vuap12 in #58.)
+- Secrets: missed findings. SEC-007 now reads Redis over TLS (`rediss://`) and connection strings with a password but no user name. The password is masked in the report. (Contributed by Vuap12 in #59.)
+- Docker: a missed finding. `USER root` and `USER 0` in the final stage are reported by IAC-001, on that line. Any `USER` line used to count as a non-root user. The last `USER` of the stage decides. (Contributed by Vuap12 in #54.)
+- API specs: a missed finding. SPEC-004 took `http://localhost.evil.com` and `http://localhost@evil.com` for the local machine. (Contributed by Vuap12 in #56.)
+- Supply chain: a missed finding. SUPPLY-002 also checks `optionalDependencies` for git dependencies that are not pinned to a commit. (Contributed by Vuap12 in #57.)
+- Vulnerable versions: pre-release versions are ordered as semver says, so `1.0.0-alpha.1` comes before `1.0.0-alpha.beta`. A vulnerable pre-release that was fixed in a later pre-release could be missed. (Contributed by Vuap12 in #55.)
+- Colours: `NO_COLOR` turns colours off also when it is set to an empty value, as no-color.org asks. (Contributed by Vuap12 in #52.)
+
 ## 1.19.1
 
 ### Fixed
