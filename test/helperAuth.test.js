@@ -265,3 +265,92 @@ test('a list callback that checks the caller and does the write itself is protec
   await isReported({ 'app/actions.ts': file(`ids.forEach(${both});\n  await db.post.create({ data: { title: 'x' } });`), 'lib/user.ts': THROWING });
   await isReported({ 'app/actions.ts': file("ids.forEach(async () => { await whoami(); });\n  ids.forEach(async (id) => { await db.post.delete({ where: { id } }); });"), 'lib/user.ts': THROWING });
 });
+
+test('tsconfig paths: the safe shape is protected', async () => {
+  await isProtected({
+    'tsconfig.json': '{ "compilerOptions": { "paths": { "#lib/*": ["./lib/*"] } } }',
+    'app/actions.ts': action('await whoami();', '#lib/user'),
+    'lib/user.ts': THROWING
+  });
+});
+
+test('tsconfig paths: the unsafe shape is still reported', async () => {
+  await isReported({
+    'tsconfig.json': '{ "compilerOptions": { "paths": { "#lib/*": ["./lib/*"] } } }',
+    'app/actions.ts': action('await whoami();', '#lib/user'),
+    'lib/user.ts': NULLABLE
+  });
+});
+
+const withTsPaths = (paths, extra = {}) => JSON.stringify({ compilerOptions: { ...extra, paths } });
+
+test('tsconfig paths: comments, trailing commas and baseUrl are handled', async () => {
+  const jsonc = `{
+    // line comment
+    "compilerOptions": {
+      /* block
+         comment */
+      "baseUrl": "src",
+      "paths": {
+        "@/*": [
+          "./custom/*", // wildcard inside string stays intact
+        ],
+        "#lib/*": ["lib/*"], /* comment before brace */
+      },
+    },
+  }`;
+  await isProtected({ 'tsconfig.json': jsonc, 'src/app/actions.ts': action('await whoami();', '#lib/user'), 'src/lib/user.ts': THROWING });
+  await isProtected({ 'tsconfig.json': jsonc, 'src/app/actions.ts': action('await whoami();', '@/user'), 'src/custom/user.ts': THROWING });
+  // paths are relative to baseUrl even when written with "./"
+  await isProtected({
+    'tsconfig.json': withTsPaths({ '#lib/*': ['./lib/*'] }, { baseUrl: './src' }),
+    'src/app/actions.ts': action('await whoami();', '#lib/user'),
+    'src/lib/user.ts': THROWING
+  });
+});
+
+test('tsconfig paths: the most specific entry decides which file is judged', async () => {
+  const files = { 'app/actions.ts': action('await whoami();', '#lib/user'), 'lib/user.ts': THROWING, 'other/user.ts': NULLABLE };
+  await isProtected({ ...files, 'tsconfig.json': withTsPaths({ '#*': ['./other/*'], '#lib/*': ['./lib/*'] }) });
+  await isReported({ ...files, 'tsconfig.json': withTsPaths({ '#*': ['./lib/user.ts'], '#lib/*': ['./other/*'] }) });
+  // an exact entry without a wildcard wins over every pattern
+  await isProtected({ ...files, 'tsconfig.json': withTsPaths({ '#lib/*': ['./other/*'], '#lib/user': ['./lib/user.ts'] }) });
+  await isReported({ ...files, 'tsconfig.json': withTsPaths({ '#lib/*': ['./lib/*'], '#lib/user': ['./other/user.ts'] }) });
+  // a compiled .js target maps to its .ts source
+  await isProtected({ ...files, 'tsconfig.json': withTsPaths({ '#lib/*': ['./lib/*.js'] }) });
+  // an explicit "@/*" mapping overrides the default "@/" fallback
+  const atFiles = { 'app/actions.ts': action('await whoami();', '@/lib/user'), 'lib/user.ts': THROWING, 'other/lib/user.ts': NULLABLE };
+  await isReported({ ...atFiles, 'tsconfig.json': withTsPaths({ '@/*': ['./other/*'] }) });
+});
+
+test('tsconfig paths: only the nearest tsconfig.json counts and extends is not followed', async () => {
+  const files = {
+    'apps/web/app/actions.ts': action('await whoami();', '#lib/user'),
+    'apps/web/lib/user.ts': THROWING,
+    'lib/user.ts': THROWING
+  };
+  await isProtected({ ...files, 'apps/web/tsconfig.json': withTsPaths({ '#lib/*': ['./lib/*'] }) }, /apps\/web\/lib\/user\.ts/);
+  await isReported({ ...files, 'tsconfig.json': withTsPaths({ '#lib/*': ['./lib/*'] }), 'apps/web/tsconfig.json': '{"compilerOptions":{}}' });
+  await isReported({ ...files, 'tsconfig.json': withTsPaths({ '#lib/*': ['./lib/*'] }), 'apps/web/tsconfig.json': '{"extends":"../../tsconfig.json"}' });
+});
+
+test('tsconfig paths: ambiguous, escaping or invalid configs are not followed', async () => {
+  const files = { 'app/actions.ts': action('await whoami();', '#lib/user'), 'lib/user.ts': THROWING };
+  for (const target of [[], ['./lib/*', './other/*'], './lib/*', [null], ['../lib/*'], ['/lib/*'], ['C:/lib/*'], ['./lib/*/*']]) {
+    await isReported({ ...files, 'tsconfig.json': withTsPaths({ '#*': ['./lib/user.ts'], '#lib/*': target }) });
+  }
+  // exact key cannot have a wildcard in its target
+  await isReported({ ...files, 'tsconfig.json': withTsPaths({ '#lib/user': ['./lib/*'] }) });
+  // invalid baseUrl or malformed JSONC stays unprotected, including for "@/"
+  await isReported({ ...files, 'tsconfig.json': withTsPaths({ '#lib/*': ['./lib/*'] }, { baseUrl: '..' }) });
+  await isReported({ ...files, 'tsconfig.json': withTsPaths({ '#lib/*': ['./lib/*'] }, { baseUrl: 123 }) });
+  await isReported({ ...files, 'tsconfig.json': '{ "compilerOptions": { "paths": { "#lib/*": ["./lib/*"] }' });
+  await isReported({ ...files, 'tsconfig.json': '{ "compilerOptions": { /* unterminated' });
+  await isReported({ 'app/actions.ts': action('await whoami();', '@/lib/user'), 'lib/user.ts': THROWING, 'tsconfig.json': '{ invalid' });
+  // package.json imports still decides "#" specifiers when it matches them
+  await isReported({
+    ...files,
+    'package.json': withImports({ '#lib/*': ['./lib/*.ts'] }),
+    'tsconfig.json': withTsPaths({ '#lib/*': ['./lib/*'] })
+  });
+});
