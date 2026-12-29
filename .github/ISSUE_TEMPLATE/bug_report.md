@@ -21,7 +21,7 @@ A clear and concise description of what the bug is.
 A clear and concise description of what you expected to happen (e.g. false positive should not be flagged, or rule XYZ should detect this pattern).
 
 ### Environment
-- **AuthWarden Version**: (e.g. `1.0.0`)
+- **AuthWarden Version**: (run `npx authwarden-cli --version`)
 - **Node.js Version**: (e.g. `20.11.0`)
 - **OS**: (macOS / Ubuntu / Windows)
 

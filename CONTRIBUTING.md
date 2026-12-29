@@ -18,7 +18,12 @@ Adding a new rule is straightforward:
    - `src/engines/businessLogicScanner.js`: Workflow, race-condition and JWT logic flaws.
    - `src/engines/apiSpecScanner.js`: OpenAPI / Swagger / Postman contracts.
    - `src/engines/cveScanner.js` and `src/engines/osvScanner.js`: Offline CVE list and opt-in OSV.dev lookup.
-   - `src/engines/authContext.js`: Project-wide auth guards (middleware, fallback policies).
+   - `src/engines/dependencies.js`: Lockfiles and workspaces, for both of them.
+   - `src/engines/authContext.js`: Project-wide auth guards (middleware, router mounts, fallback policies).
+   - `src/engines/helperAuth.js`: Auth checks inside helpers, wrappers and middleware, also in other files.
+   - `src/engines/fastapiDependencies.js` and `src/engines/fastapiClasses.js`: FastAPI dependencies and class-based views.
+   - `src/engines/djangoScanner.js`: Django / DRF URL confs and views.
+   - `src/engines/connexionScanner.js`: Connexion routes from an OpenAPI document.
 
    Read files through `src/utils/fileContext.js` so content is loaded once per scan. Three aligned views are available: raw (`readText`), `getCode` (comments removed) and `getSkeleton` (comments and the contents of string literals removed). Decide whether auth is present on the skeleton only, so a word in a string or comment can never make a route look protected.
 
@@ -43,7 +48,7 @@ Adding a new rule is straightforward:
 
 5. **Add a vulnerable and a safe case to `test/benchmark/corpus.mjs`** and check the result with `npm run bench`.
 
-6. **Check that no result changed by accident:** `npm run shapes`. The files in `test/shapes/` hold more than 300 small projects with the right answer and today's result, and `npm test` fails when a result changes. Add the shapes your change is about (`name`, `want`, `files`), then record them with `npm run shapes -- --update`. A shape that was right and is wrong now is reported as a regression and is not recorded: fix the scanner instead.
+6. **Check that no result changed by accident:** `npm run shapes`. The files in `test/shapes/` hold about 500 small projects with the right answer and today's result, and `npm test` fails when a result changes. Add the shapes your change is about (`name`, `want`, `files`), then record them with `npm run shapes -- --update`. A shape that was right and is wrong now is reported as a regression and is not recorded: fix the scanner instead.
 
 7. **Run the test suite:**
    ```bash

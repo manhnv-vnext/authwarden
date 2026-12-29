@@ -671,8 +671,23 @@ export function scanDjango(files, ctx = {}) {
     return parts[parts.length - 1];
   };
 
+  /** The name from `authIdentifiers` that a decorator applies, directly or through @method_decorator(...), or null. */
+  const listedGuard = (dec) => {
+    if (!extraAuth) return null;
+    if (extraAuth.test(dec.name)) return dec.name;
+    if (dec.name.split('.').pop() !== 'method_decorator' || dec.argsSkel.length > 2000) return null;
+    let args = dec.argsSkel;
+    for (let before = null; before !== args;) {
+      before = args;
+      args = args.replace(/([\w.])\s*\([^()]*\)/g, '$1'); // gate(role=x) -> gate
+    }
+    const names = args.replace(/[[\]()]/g, ' ').split(',').map(a => a.trim());
+    return names.find(n => /^[\w.]+$/.test(n) && extraAuth.test(n)) || null;
+  };
+
   /** The guard a decorator declares, or null. `onClass` for class decorators. */
   const decoratorGuard = (dec, info, methods) => {
+    const listed = listedGuard(dec);
     const parts = dec.name.split('.');
     const resolved = resolveChain(parts, info);
     const last = resolved.kind === 'external' ? resolved.dotted.split('.').pop() : parts[parts.length - 1];
@@ -687,7 +702,7 @@ export function scanDjango(files, ctx = {}) {
         : { auth: 'unknown', evidence: '@user_passes_test test could not be read' };
     }
     if (last === 'method_decorator' && !isLocalShadow) {
-      const inner = dec.argsSkel.match(/\b(login_required|permission_required|staff_member_required)\b/);
+      const inner = dec.argsSkel.match(/\b(login_required|permission_required|staff_member_required)\b/) || (listed && [listed, listed]);
       if (!inner) return null;
       const named = dec.argsCode.match(/\bname\s*=\s*['"](\w+)['"]/);
       if (!named || named[1] === 'dispatch') return { auth: 'protected', evidence: `@method_decorator(${inner[1]})` };
@@ -703,7 +718,7 @@ export function scanDjango(files, ctx = {}) {
       }
       return { auth: 'unknown', evidence: `@method_decorator(${inner[1]}) covers only ${named[1]}`, perMethod };
     }
-    if (extraAuth && extraAuth.test(dec.name)) return { auth: 'protected', evidence: `@${last} decorator` };
+    if (listed) return { auth: 'protected', evidence: `@${last} decorator` };
     return null;
   };
 
@@ -1064,15 +1079,15 @@ export function scanDjango(files, ctx = {}) {
     const info = infoOf(cls.rel);
     for (const handler of ['dispatch', 'get', 'post', 'put', 'patch', 'delete', 'head', 'options']) {
       const lines = classMethodDecorators(cls, handler);
-      if (lines.some(line => /\b(?:login_required|permission_required|staff_member_required)\b/.test(line))) {
-        if (handler === 'dispatch') return { ...verdict, auth: 'protected', perMethod: undefined, evidence: `auth decorator on ${cls.name}.dispatch (${cls.rel})` };
-        guarded.add(handler.toUpperCase());
-        continue;
-      }
       const decs = lines.map(line => {
         const m = line.match(/^@([\w.]+)\s*(\()?/);
         return m ? { name: m[1], argsSkel: m[2] ? line.slice(line.indexOf('(') + 1, line.lastIndexOf(')')) : '', argsCode: '' } : null;
       }).filter(Boolean);
+      if (lines.some(line => /\b(?:login_required|permission_required|staff_member_required)\b/.test(line)) || decs.some(listedGuard)) {
+        if (handler === 'dispatch') return { ...verdict, auth: 'protected', perMethod: undefined, evidence: `auth decorator on ${cls.name}.dispatch (${cls.rel})` };
+        guarded.add(handler.toUpperCase());
+        continue;
+      }
       if (unknownDecorator(decs, info)) {
         if (handler === 'dispatch') {
           if (verdict.auth === 'unprotected' && !verdict.permissionVerdict) {
