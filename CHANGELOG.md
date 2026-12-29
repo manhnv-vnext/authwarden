@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Express: routes that were not listed at all. A router was only found when it came first after `const`, `let` or `var`. It is now found anywhere in a declaration list (`const { db } = ctx, r = Router();`) and when it is assigned later (`let r; r = Router();`). The same holds for route files loaded with `require` in such a list, which now keep their prefix and guard. These routes are new in the inventory, so an open one can show a new finding.
+- FastAPI: false alarms in apps that are built by functions.
+  - A guard given to a function that builds a router (`build_router(admin_only=admin_only)` with `Depends(admin_only)` inside) is followed to every caller. All of them have to give a guard; calls in tests do not count.
+  - A guard defined inside a function counts for the routes in that function, and hides one with the same name outside.
+  - `Depends(feature("chat", current_user))`: the function that `feature()` returns is read with the arguments of this call.
+- FastAPI: the body of a dependency is read. One that refuses every caller it cannot identify is a guard whatever its name: it looks up a session and raises 401 when there is none, decodes a JWT, or verifies a token in a helper. Only checking that a header is there is not enough. `require_principal` and names like it are recognised.
+- FastAPI: a guard kept in a variable is followed: `gate = require_permission("orders")`, `signed_in = Depends(current_user)` as a default value, `dependencies=ADMIN_ONLY`, and a tuple in `dependencies=(...)`. An object that is called, `Depends(Checker("orders"))`, is read through its `__call__`, also an inherited one. `router: APIRouter = APIRouter(...)` keeps its prefix and guard; some of these routes were not listed.
+- Flask: a decorator that the project wrote itself (`@admins_only`) is read. The route is `protected` when the wrapper calls the view only for a caller who is signed in, and `unknown` when it refuses some callers.
+- Express: a router that is mounted on another one of the same file gets the guards of that mount, `app.use('/orders', requireAuth, orders)` or `app.use('/orders', requireAuth)` before it.
+- Routes in an `e2e/` directory next to the source are test helpers and are no longer listed. `src/e2e/` is still read.
+- `SEC-008`: a private key header without key material (`-----BEGIN PRIVATE KEY-----\n...`, a sentence about keys) is no finding.
+- `SAST-001`: values bound to a finished query (`prepare("... ?").run(value)`) and placeholders filled with a constant of the same file are no finding.
+- `SAST-006`: HTML that goes through a sanitizer (`sanitizeHtml(bio)`) is no finding, nor is a variable that only holds such a result.
+- `IAC-004`: a comment about the Docker socket, or a setting with its path, is not a mount.
+- FastAPI: wrong `protected`.
+  - Two functions in a file that each create a `router`: the routes of one no longer take over the `dependencies` of the other.
+  - A guard that is replaced on one line (`if DEBUG: gate = anyone`) no longer counts as the guard.
+  - `Depends(get_auth_service)`: a service, client or repository with `auth` in its name is not a check. Login routes often have one, so an open route can show a new finding.
+  - A page token, CSRF token or upload token does not say who is calling.
+
+### Changed
+- FastAPI and Flask routes can be `unknown`: a dependency that may refuse the caller, but not provably on every request, or a guard given to a router factory whose callers cannot be seen. They were `unprotected`. `AUTH-002` on such a route is `MEDIUM` with `confidence: LOW`, as for Express, Fastify and Django.
+
 ## 1.20.1
 
 ### Fixed

@@ -5,6 +5,9 @@ import { readText, getLines } from '../utils/fileContext.js';
  * Audits Dockerfiles, Docker Compose, Kubernetes manifests, and Terraform files.
  */
 
+// A comment, or a setting that only names the path: DOCKER_SOCKET=/var/run/docker.sock
+const SOCKET_NOT_MOUNTED = /^\s*(?:#|\/\/)|\b[A-Z][A-Z0-9_]*["']?\s*[=:]\s*["']?(?:unix:\/\/)?\/var\/run\/docker\.sock|^\s*(?:-\s*)?value:/;
+
 export function scanIaC(file) {
   const findings = [];
   const fileName = file.name.toLowerCase();
@@ -113,7 +116,7 @@ export function scanIaC(file) {
       const line = lines[i];
 
       // Docker socket mount
-      if (line.includes('/var/run/docker.sock')) {
+      if (line.includes('/var/run/docker.sock') && !SOCKET_NOT_MOUNTED.test(line)) {
         findings.push({
           ruleId: 'IAC-004',
           severity: 'CRITICAL',

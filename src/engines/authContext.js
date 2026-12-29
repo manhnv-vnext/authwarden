@@ -444,7 +444,7 @@ function collectExpressMounts(files, isAuthName) {
       const target = resolve(fromRel, spec);
       imports.set(v, { spec, target, router: isRouterModule(target, spec) });
     };
-    for (const m of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*require\(\s*['"](\.[^'"]+)['"]\s*\)/g)) addImport(m[1], m[2]);
+    for (const m of code.matchAll(/(?<![\w$.])(\w+)\s*=\s*require\(\s*['"](\.[^'"]+)['"]\s*\)/g)) addImport(m[1], m[2]);
     for (const m of code.matchAll(/\bimport\s+(\w+)\s+from\s+['"](\.[^'"]+)['"]/g)) addImport(m[1], m[2]);
     const routers = new Set([...imports].filter(([, i]) => i.router).map(([v]) => v));
     routerVars.set(fromRel, routers);
@@ -1109,7 +1109,6 @@ function collectPyIncludes(files, pyDependencies) {
     const code = getCode(file);
     if (!code || !/include_router|register_blueprint/.test(code)) continue;
     const skeleton = getSkeleton(file);
-    const guardedHere = new Map(pyDependencies.routersIn(file).map(r => [r.name, r.guarded]));
     const modules = new Map(); // local name -> module path (dotted)
     const importedNames = new Map(); // local alias -> router variable name in its module
     for (const m of code.matchAll(/^\s*from\s+([\w.]+)\s+import\s+\(?([^)\n]+)\)?/gm)) {
@@ -1158,10 +1157,13 @@ function collectPyIncludes(files, pyDependencies) {
       }
       const key = `${target}#${routerVar}`;
       if (!sites.has(key)) sites.set(key, []);
-      const listed = Boolean(pyDependencies.needsUser(file, pyDependencyList(argsSkel), 'list'));
-      const inherited = Boolean(guardedHere.get(m[1]));
+      const list = pyDependencyList(argsSkel);
+      const listed = Boolean(pyDependencies.needsUser(file, list, 'list', o));
+      const receiver = pyDependencies.routerAt(file, m[1], m.index);
+      const inherited = Boolean(receiver?.guarded);
       sites.get(key).push({
         guarded: listed || inherited,
+        doubt: listed || inherited ? null : pyDependencies.mayNeedUser(file, list, 'list', o) || receiver?.doubt || null,
         prefix,
         parent: m[1] ? `${rel(file)}#${m[1]}` : null,
         evidence: listed || !inherited ? `include_router dependencies (${rel(file)})` : `router dependencies on ${m[1]} (${rel(file)})`
@@ -1181,7 +1183,7 @@ function collectPyIncludes(files, pyDependencies) {
     const own = same ? list[0].prefix : null;
     const prefix = same ? ((parent?.prefix || '') + (own || '')) || null : null;
     const ownGuard = list.every(x => x.guarded);
-    const value = { ownPrefix: own, guarded: ownGuard || Boolean(parent?.guarded), prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
+    const value = { ownPrefix: own, guarded: ownGuard || Boolean(parent?.guarded), doubt: list.every(x => x.guarded || x.doubt) ? list.find(x => x.doubt)?.doubt || null : parent?.doubt || null, prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
     out.set(key, value);
     return value;
   };

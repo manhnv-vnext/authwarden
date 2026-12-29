@@ -189,6 +189,12 @@ function compileAllowlist(patterns) {
   return compiled;
 }
 
+/** True when base64 text follows a private key header, also in pieces over several lines. A placeholder or a sentence has none. */
+function hasKeyMaterial(content, from) {
+  const body = content.slice(from, from + 1500).split('-----END')[0];
+  return /[A-Za-z0-9+/=]{40}/.test(body.replace(/[ \t"'`,+#*]*(?:\\+[nrt]|\\?\r?\n)[ \t"'`,+#*]*/g, ''));
+}
+
 /**
  * @param options.allowSecrets  regex strings; a match against the secret value or its
  *                              source line suppresses the finding (known test keys, etc.)
@@ -229,6 +235,7 @@ export function scanSecrets(file, options = {}) {
       }
 
       const matchIndex = match.index;
+      if (rule.type === 'private_key' && !hasKeyMaterial(content, matchIndex + match[0].length)) continue;
       const lineNo = lineAt(content, matchIndex);
       const lineText = lines[lineNo - 1] || '';
 

@@ -76,13 +76,16 @@ export function isTestPath(relPath) {
   return TEST_SEGMENT.test((relPath || '').replace(/\\/g, '/'));
 }
 
+// e2e/ next to the source (e2e/, apps/web/e2e/), not a feature called e2e inside it (src/e2e/)
+const E2E_DIR = /^(?:(?!(?:src|app|lib|server|pages|routes|api)\/)[^/]+\/){0,2}e2e\//i;
+
 /**
  * True for a test directory or a *.spec.ts / *.test.js file. Its routes are not the application's.
  * Next.js serves every file under pages/api, whatever its name.
  */
 export function isTestSource(relPath) {
   const p = (relPath || '').replace(/\\/g, '/');
-  return isTestPath(p) || (/\.(?:spec|test)\.[cm]?[jt]sx?$/i.test(p) && !/(?:^|\/)pages\/api\//.test(p));
+  return isTestPath(p) || E2E_DIR.test(p) || (/\.(?:spec|test)\.[cm]?[jt]sx?$/i.test(p) && !/(?:^|\/)pages\/api\//.test(p));
 }
 
 const HASH_COMMENT_EXTS = new Set(['.py', '.rb', '.sh', '.yml', '.yaml', '.tf', '.php']);

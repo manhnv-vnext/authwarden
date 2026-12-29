@@ -22,6 +22,8 @@ Adding a new rule is straightforward:
    - `src/engines/authContext.js`: Project-wide auth guards (middleware, router mounts, fallback policies).
    - `src/engines/helperAuth.js`: Auth checks inside helpers, wrappers and middleware, also in other files.
    - `src/engines/fastapiDependencies.js` and `src/engines/fastapiClasses.js`: FastAPI dependencies and class-based views.
+   - `src/engines/fastapiScopes.js` and `src/engines/fastapiBodies.js`: Guards defined in or given to functions, and what the body of a dependency or a Flask decorator does.
+   - `src/engines/expressNesting.js`: Express routers mounted on another router of the same file.
    - `src/engines/djangoScanner.js`: Django / DRF URL confs and views.
    - `src/engines/connexionScanner.js`: Connexion routes from an OpenAPI document.
 
@@ -48,7 +50,7 @@ Adding a new rule is straightforward:
 
 5. **Add a vulnerable and a safe case to `test/benchmark/corpus.mjs`** and check the result with `npm run bench`.
 
-6. **Check that no result changed by accident:** `npm run shapes`. The files in `test/shapes/` hold about 500 small projects with the right answer and today's result, and `npm test` fails when a result changes. Add the shapes your change is about (`name`, `want`, `files`), then record them with `npm run shapes -- --update`. A shape that was right and is wrong now is reported as a regression and is not recorded: fix the scanner instead.
+6. **Check that no result changed by accident:** `npm run shapes`. The files in `test/shapes/` hold about 650 small projects with the right answer and today's result, and `npm test` fails when a result changes. Add the shapes your change is about (`name`, `want`, `files`), then record them with `npm run shapes -- --update`. A shape that was right and is wrong now is reported as a regression and is not recorded: fix the scanner instead.
 
 7. **Run the test suite:**
    ```bash

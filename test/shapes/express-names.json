@@ -303,5 +303,140 @@
       "POST /orders unknown",
       "AUTH-002 MEDIUM LOW"
     ]
+  },
+  {
+    "name": "router declared after a destructuring",
+    "want": "unprotected",
+    "files": {
+      "routes.js": [
+        "const express = require('express');",
+        "const { Router } = express;",
+        "module.exports = (ctx) => {",
+        "  const { db } = ctx, r = Router();",
+        "  r.post('/orders', (req, res) => { save(req.body); res.end(); });",
+        "  return r;",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router declared with a guard next to it",
+    "want": "protected",
+    "files": {
+      "routes.js": [
+        "const express = require('express');",
+        "const { Router } = express;",
+        "module.exports = (ctx) => {",
+        "  const { db } = ctx, r = Router(), auth = ctx.requireAuth;",
+        "  r.use(auth);",
+        "  r.post('/orders', (req, res) => { save(req.body); res.end(); });",
+        "  return r;",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "router declared assigned after let",
+    "want": "protected",
+    "files": {
+      "routes.js": [
+        "const express = require('express');",
+        "const { Router } = express;",
+        "module.exports = (ctx) => {",
+        "  let r;",
+        "  r = express.Router();",
+        "  r.use(requireAuth);",
+        "  r.post('/orders', (req, res) => { save(req.body); res.end(); });",
+        "  return r;",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "router of the same file: guard before the mount",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const { requireAuth } = require('./guards');",
+        "const app = express();",
+        "const orders = express.Router();",
+        "app.use('/orders', requireAuth);",
+        "app.use('/orders', orders);",
+        "orders.post('/new', create);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /new protected"
+    ]
+  },
+  {
+    "name": "router of the same file: guard in the mount",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const { requireAuth } = require('./guards');",
+        "const app = express();",
+        "const orders = express.Router();",
+        "app.use('/orders', requireAuth, orders);",
+        "orders.post('/new', create);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /new protected"
+    ]
+  },
+  {
+    "name": "router of the same file: guard after the mount",
+    "want": "not protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const { requireAuth } = require('./guards');",
+        "const app = express();",
+        "const orders = express.Router();",
+        "app.use('/orders', orders);",
+        "app.use('/orders', requireAuth);",
+        "orders.post('/new', create);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router of the same file: mounted twice, once open",
+    "want": "not protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const { requireAuth } = require('./guards');",
+        "const app = express();",
+        "const orders = express.Router();",
+        "app.use('/orders', requireAuth, orders);",
+        "app.use('/open', orders);",
+        "orders.post('/new', create);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
   }
 ]

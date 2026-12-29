@@ -458,6 +458,46 @@ function pythonDocstringLines(content) {
   return out;
 }
 
+const STRING = /(["'`])(?:\\.|(?!\1)[^\\])*\1/g;
+const SQL_VERB = /\bSELECT\b[^;]*?\bFROM\b|\bINSERT\s+INTO\b|\bUPDATE\b[^;]*?\bSET\b|\bDELETE\s+FROM\b/i;
+
+/** What a name is set to in a file, when every assignment to it is of the same kind. */
+function alwaysSetTo(code, name, test) {
+  const values = [...code.matchAll(new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}\\s*(?::[^=\\n]{1,80})?=(?![=>])\\s*([^\\n]*)`, 'g'))].map(m => m[1]);
+  return values.length > 0 && values.every(test);
+}
+const isLiteral = (value) => /^(?:"[^"\\]*"|'[^'\\]*'|`[^`$\\]*`)\s*(?:as\s+const\s*)?;?\s*$/.test(value);
+
+/**
+ * The line without what cannot carry input into the query: a complete query handed over as an argument
+ * (`prepare("... ?").run(value)` binds the value), and placeholders filled with a constant of the file.
+ */
+function withoutSafeSql(line, code) {
+  const out = line.replace(STRING, (text, quote, at) => {
+    const complete = /^\s*[,)]/.test(line.slice(at + text.length)) && /[(,]\s*$/.test(line.slice(0, at));
+    return complete && SQL_VERB.test(text) && !(quote === '`' && text.includes('${')) ? '""' : text;
+  });
+  return out.replace(/\$?\{\s*(_*[A-Z][A-Z0-9_]*)\s*\}/g, (text, name) => (alwaysSetTo(code, name, isLiteral) ? 'x' : text));
+}
+
+const SANITIZES = /^(?:await\s+)?(?:[\w$]+\.)*(?:(?:sanitize|purify)\w*|\w+(?:Sanitize|Purify)\w*|sanitize)\s*\(/;
+/** True when the whole value is the result of a sanitizer, or a variable that only ever holds one. */
+function isSanitized(line, code) {
+  const value = (line.match(/__html\s*:\s*(.*?)\s*\}\s*\}/) || [])[1];
+  if (!value) return false;
+  if (/^[A-Za-z_$][\w$]*$/.test(value)) return alwaysSetTo(code, value, v => SANITIZES.test(v) && callEnds(v));
+  return SANITIZES.test(value) && callEnds(value);
+}
+/** True when nothing follows the call that starts a text, or when the call goes on over the next lines. */
+function callEnds(text) {
+  let depth = 0;
+  for (let i = text.indexOf('('); i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) return /^[\s;,]*$/.test(text.slice(i + 1));
+  }
+  return true;
+}
+
 export function scanSAST(file) {
   const findings = [];
   const content = readText(file);
@@ -485,7 +525,7 @@ export function scanSAST(file) {
         continue;
       }
 
-      if (rule.id === 'SAST-006' && /DOMPurify\.sanitize/i.test(line)) {
+      if (rule.id === 'SAST-006' && (/DOMPurify\.sanitize/i.test(line) || (line.includes('__html') && isSanitized(line, codeLines.join('\n'))))) {
         continue;
       }
       // js-yaml's load() builds plain data only; in JavaScript the rule is about node-serialize
@@ -507,6 +547,7 @@ export function scanSAST(file) {
       }
 
       const hit = line.match(rule.regex);
+      if (hit && rule.id === 'SAST-001' && !rule.regex.test(withoutSafeSql(line, codeLines.join('\n')))) continue;
       // `verify=False` is Python's requests/httpx keyword; the rule is case-insensitive for the other
       // forms, so without this `const verify = false` in JS or C# would count
       if (hit && rule.id === 'SAST-008' && /^verify\b/i.test(hit[0]) && (file.ext !== '.py' || !/False/.test(hit[0]))) continue;
