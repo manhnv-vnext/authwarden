@@ -10,13 +10,32 @@
   - `Depends(feature("chat", current_user))`: the function that `feature()` returns is read with the arguments of this call.
 - FastAPI: the body of a dependency is read. One that refuses every caller it cannot identify is a guard whatever its name: it looks up a session and raises 401 when there is none, decodes a JWT, or verifies a token in a helper. Only checking that a header is there is not enough. `require_principal` and names like it are recognised.
 - FastAPI: a guard kept in a variable is followed: `gate = require_permission("orders")`, `signed_in = Depends(current_user)` as a default value, `dependencies=ADMIN_ONLY`, and a tuple in `dependencies=(...)`. An object that is called, `Depends(Checker("orders"))`, is read through its `__call__`, also an inherited one. `router: APIRouter = APIRouter(...)` keeps its prefix and guard; some of these routes were not listed.
+- FastAPI: a guard that is told whom to let in is read with the values it was made with. `Gate(allowed={Buyer})` whose `__call__` lets anonymous callers through only `if Anonymous in self.allowed` protects the route; `Gate(allowed={Buyer, Anonymous})` does not. The values have to be written out in the code and must not change afterwards, otherwise the route stays `unknown`.
+- FastAPI: `include_router(build_router(db), prefix="/api", dependencies=[...])`: the routes inside `build_router()` get the prefix and the guard, when every call of the function is included that way. `Depends(cast(Type, get_user))` is read as `Depends(get_user)`.
+- FastAPI and Flask: a view that checks the caller itself is read. `if not hmac.compare_digest(expected, x_signature): raise HTTPException(403)` before anything else makes the route `protected`. A check that comes after some work, or that some requests can pass by, makes a FastAPI route `unknown`.
+- FastAPI: more ways to write a dependency are followed: `dependencies=(Depends(skip_body), *SIGNED_IN)`, and `Annotated[Buyer, needs("read")]` when `needs()` returns `Depends(...)`. A guard that weighs two optional callers, or lets some requests through and refuses the others, is `unknown`.
+- Next.js: folders in brackets and slots are not part of the address: `app/(shop)/cart/route.ts` is `/cart`. The middleware matcher is compared with that address.
+- `AUTH-003`: a query behind an admin-only decorator (`@admins_only`, `@admin_required`, `@staff_member_required`) is a `LOW` note. Deleting an object by the id of one that was loaded in the same function is not reported a second time.
 - Flask: a decorator that the project wrote itself (`@admins_only`) is read. The route is `protected` when the wrapper calls the view only for a caller who is signed in, and `unknown` when it refuses some callers.
 - Express: a router that is mounted on another one of the same file gets the guards of that mount, `app.use('/orders', requireAuth, orders)` or `app.use('/orders', requireAuth)` before it.
+- Express: a list of middleware is followed, also from another file: `module.exports.adminApi = [cors, requireAuth]`.
 - Routes in an `e2e/` directory next to the source are test helpers and are no longer listed. `src/e2e/` is still read.
 - `SEC-008`: a private key header without key material (`-----BEGIN PRIVATE KEY-----\n...`, a sentence about keys) is no finding.
 - `SAST-001`: values bound to a finished query (`prepare("... ?").run(value)`) and placeholders filled with a constant of the same file are no finding.
 - `SAST-006`: HTML that goes through a sanitizer (`sanitizeHtml(bio)`) is no finding, nor is a variable that only holds such a result.
+  The same goes for a stylesheet that is imported and for a constant with fixed text.
+- `SEC-007`: a password that is only a gap to fill in (`***`, `[password]`, `{password}`) is no finding. In tests, examples and docs, an ordinary password for a host that cannot be reached from outside (`localhost`, `db`, `10.0.0.5`, `db.internal`) is `MEDIUM` with `confidence: LOW`. Public hosts, generated passwords and code that runs stay `CRITICAL`.
+- Secrets that cannot be real are no finding: AWS key IDs with a `0`, `1`, `8` or `9` in them (AWS never issues those), Slack webhook addresses that are too short, keys that repeat one character, private keys that are cut off, PostHog project keys (`phc_...`, public by design), names of entries in a secret manager, and gaps such as `YOUR_TOKEN`. Keys made of words (`sk-invalid-for-tests-only`) and the Google key in `google-services.json` are `MEDIUM` with `confidence: LOW`. Complete private keys stay `CRITICAL`, also in tests.
+- `SAST-001`: a generated id (`${randomUUID()}`) in a query is no finding. A query in a migration, seed or maintenance script is `MEDIUM` with `confidence: LOW`, unless the line reads a request.
+- `SAST-004`: an address whose host is written in the code (`${API_BASE}/users/${id}`, or a variable that only holds a fixed URL) is no finding.
+- `SAST-006`: the output of a syntax highlighter is no finding, and a value in a `<style>` element is `MEDIUM`.
+- `*.test.ts`, `*.spec.js`, `*_test.go`, `__mocks__/`, `testdata/` and `loadtest/` count as tests for the code, secret and MCP rules, also next to the source.
+- `MCP-001`: a code block in a guide (```` ```bash ````) is not a server that starts a shell. `MCP-005`: advice in a skill, "do not tell users they need to ...", is not a hidden order; hiding a step, a file or a key still is.
+- `IAC-010`: a build variable that ends up in the pages (`VITE_...`, `NEXT_PUBLIC_...`) is no secret.
 - `IAC-004`: a comment about the Docker socket, or a setting with its path, is not a mount.
+- Express: wrong `protected`.
+  - `app.all('/admin', requireAuth)` guards only `/admin`. Routes below it, such as `/admin/users`, were labelled `protected` as well; that needs `/admin/*` or `app.use`.
+  - A middleware that fills `req.user` with the record named in the URL (`users[req.params.id]`) is no check.
 - FastAPI: wrong `protected`.
   - Two functions in a file that each create a `router`: the routes of one no longer take over the `dependencies` of the other.
   - A guard that is replaced on one line (`if DEBUG: gate = anyone`) no longer counts as the guard.

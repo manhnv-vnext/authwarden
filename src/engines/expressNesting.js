@@ -1,5 +1,5 @@
 import { balancedRange, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
-import { prefixCovers } from './authContext.js';
+import { guardCovers } from './authContext.js';
 
 /**
  * Express routers that are mounted on another router of the same file:
@@ -8,7 +8,7 @@ import { prefixCovers } from './authContext.js';
  *   app.use('/orders', ordersRouter);         or in it: app.use('/orders', requireAuth, ordersRouter)
  *   ordersRouter.post('/', create);
  *
- * Returns (name, index) => evidence for a route that `name` registers at an offset, or null. A router
+ * Returns (name, index, path) => evidence for a route that `name` registers at an offset, or null. A router
  * is guarded when every mount of it is, and when it is not handed to anything else: an exported
  * router may be mounted again elsewhere, without the guard.
  */
@@ -59,25 +59,26 @@ export function nestedRouterGuards({ code, skeleton, receivers, guards, isGuardA
     }
   }
 
-  const evidence = (child, depth = 0) => {
+  const evidence = (child, path, depth = 0) => {
     const own = mounts.filter(m => m.child === child);
     if (!own.length || child.reused || depth > 5) return null;
     let first = null;
     for (const m of own) {
+      const full = `${m.path}/${path}`.replace(/\/{2,}/g, '/');
       const before = guards.find(g => g.receiver === m.parent.name && g.index < m.index && inside(g.scope, m.index) && !g.unless &&
-        declarationOf(g.receiver, g.index) === m.parent && (!g.prefixes || g.prefixes.some(p => prefixCovers(p, m.path, { caseInsensitive: true }))));
+        declarationOf(g.receiver, g.index) === m.parent && guardCovers(g, full));
       const line = (index) => code.slice(0, index).split('\n').length;
       const found = m.own ? `auth middleware where ${child.name} is mounted (line ${line(m.index)})`
-        : before ? `${m.parent.name}.use(auth) at line ${before.line}, before ${child.name} is mounted`
-        : evidence(m.parent, depth + 1);
+        : before ? `${m.parent.name}.${before.all ? 'all' : 'use'}(auth) at line ${before.line}, before ${child.name} is mounted`
+        : evidence(m.parent, full, depth + 1);
       if (!found) return null;
       first = first || found;
     }
     return first;
   };
-  return (name, index) => {
+  return (name, index, path) => {
     const router = declarationOf(name, index);
-    return router && evidence(router);
+    return router && evidence(router, path);
   };
 }
 

@@ -3428,8 +3428,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -3741,8 +3741,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -5032,10 +5032,8 @@
       ]
     },
     "result": [
-      "POST /x unprotected",
-      "AUTH-002 HIGH MEDIUM"
-    ],
-    "known": true
+      "POST /x protected"
+    ]
   },
   {
     "name": "review, FastAPI: crlf",
@@ -5326,6 +5324,500 @@
     },
     "result": [
       "POST /orders protected"
+    ]
+  },
+  {
+    "name": "object told whom to let in",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, Depends, Request, HTTPException",
+        "class Anonymous: ...",
+        "class Buyer: ...",
+        "def current(request: Request):",
+        "    return request.state.caller",
+        "class Gate:",
+        "    def __init__(self, allowed):",
+        "        self.allowed = allowed",
+        "    def __call__(self, caller=Depends(current)):",
+        "        if is_anonymous(caller):",
+        "            if Anonymous in self.allowed:",
+        "                return caller",
+        "            raise HTTPException(status_code=401)",
+        "        return caller",
+        "app = FastAPI()",
+        "gate = Gate({Buyer})",
+        "@app.post(\"/orders\")",
+        "def create(body: dict, who=Depends(gate)): ...",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "object told to let guests in",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, Depends, Request, HTTPException",
+        "class Anonymous: ...",
+        "class Buyer: ...",
+        "def current(request: Request):",
+        "    return request.state.caller",
+        "class Gate:",
+        "    def __init__(self, allowed):",
+        "        self.allowed = allowed",
+        "    def __call__(self, caller=Depends(current)):",
+        "        if is_anonymous(caller):",
+        "            if Anonymous in self.allowed:",
+        "                return caller",
+        "            raise HTTPException(status_code=401)",
+        "        return caller",
+        "app = FastAPI()",
+        "gate = Gate({Buyer, Anonymous})",
+        "@app.post(\"/orders\")",
+        "def create(body: dict, who=Depends(gate)): ...",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "options of an object changed later",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, Depends, Request, HTTPException",
+        "class Anonymous: ...",
+        "class Buyer: ...",
+        "def current(request: Request):",
+        "    return request.state.caller",
+        "class Gate:",
+        "    def __init__(self, allowed):",
+        "        self.allowed = allowed",
+        "    def __call__(self, caller=Depends(current)):",
+        "        if is_anonymous(caller):",
+        "            if Anonymous in self.allowed:",
+        "                return caller",
+        "            raise HTTPException(status_code=401)",
+        "        return caller",
+        "app = FastAPI()",
+        "gate = Gate({Buyer})",
+        "gate.allowed = {Anonymous}",
+        "@app.post(\"/orders\")",
+        "def create(body: dict, who=Depends(gate)): ...",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "router made by a call, guard at include_router",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, APIRouter, Depends",
+        "def get_current_user(): ...",
+        "def build_router(db):",
+        "    router = APIRouter()",
+        "    @router.post(\"/orders\")",
+        "    def create(body: dict): ...",
+        "    return router",
+        "app = FastAPI()",
+        "app.include_router(build_router(db), dependencies=[Depends(get_current_user)])",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "router made by a call, included twice, once open",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, APIRouter, Depends",
+        "def get_current_user(): ...",
+        "def build_router(db):",
+        "    router = APIRouter()",
+        "    @router.post(\"/orders\")",
+        "    def create(body: dict): ...",
+        "    return router",
+        "app = FastAPI()",
+        "app.include_router(build_router(db), dependencies=[Depends(get_current_user)])",
+        "app.include_router(build_router(db), prefix=\"/open\")",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: signature compared first",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(request: Request, x_signature: str = Header()):",
+        "    raw = await request.body()",
+        "    expected = hmac.new(settings.KEY, raw, \"sha256\").hexdigest()",
+        "    if not hmac.compare_digest(expected, x_signature):",
+        "        raise HTTPException(403)",
+        "    return await process(raw)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} protected"
+    ]
+  },
+  {
+    "name": "check in the view: signature, answer 401",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(request: Request, x_signature: str = Header()):",
+        "    raw = await request.body()",
+        "    expected = hmac.new(settings.KEY, raw, \"sha256\").hexdigest()",
+        "    if not hmac.compare_digest(expected, x_signature):",
+        "        return Response(status_code=401)",
+        "    return await process(raw)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} protected"
+    ]
+  },
+  {
+    "name": "check in the view: signature after the work",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(request: Request, x_signature: str = Header()):",
+        "    raw = await request.body()",
+        "    expected = hmac.new(settings.KEY, raw, \"sha256\").hexdigest()",
+        "    await process(raw)",
+        "    if not hmac.compare_digest(expected, x_signature):",
+        "        raise HTTPException(403)",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "check in the view: signature after assigned work",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(request: Request, x_signature: str = Header()):",
+        "    raw = await request.body()",
+        "    expected = hmac.new(settings.KEY, raw, \"sha256\").hexdigest()",
+        "    done = await process(raw)",
+        "    if not hmac.compare_digest(expected, x_signature):",
+        "        raise HTTPException(403)",
+        "    return done"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "check in the view: signature only when present",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(request: Request, x_signature: str = Header()):",
+        "    raw = await request.body()",
+        "    expected = hmac.new(settings.KEY, raw, \"sha256\").hexdigest()",
+        "    if x_signature:",
+        "        if not hmac.compare_digest(expected, x_signature):",
+        "            raise HTTPException(403)",
+        "    return await process(raw)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "check in the view: refusal is swallowed",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(request: Request, x_signature: str = Header()):",
+        "    raw = await request.body()",
+        "    expected = hmac.new(settings.KEY, raw, \"sha256\").hexdigest()",
+        "    try:",
+        "        if not hmac.compare_digest(expected, x_signature):",
+        "            raise HTTPException(403)",
+        "    except HTTPException:",
+        "        pass",
+        "    return await process(raw)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "check in the view: signature not in debug mode",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(request: Request, x_signature: str = Header()):",
+        "    raw = await request.body()",
+        "    expected = hmac.new(settings.KEY, raw, \"sha256\").hexdigest()",
+        "    if not settings.DEBUG:",
+        "        if not hmac.compare_digest(expected, x_signature):",
+        "            raise HTTPException(403)",
+        "    return await process(raw)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "check in the view: signature only logged",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(request: Request, x_signature: str = Header()):",
+        "    raw = await request.body()",
+        "    expected = hmac.new(settings.KEY, raw, \"sha256\").hexdigest()",
+        "    if not hmac.compare_digest(expected, x_signature):",
+        "        print(\"bad\")",
+        "    return await process(raw)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: header only has to be there",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(request: Request, x_signature: str = Header()):",
+        "    if not x_signature:",
+        "        raise HTTPException(401)",
+        "    return await process(x_signature)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: only 404",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(order_id: int):",
+        "    order = await db.get(order_id)",
+        "    if not order:",
+        "        raise HTTPException(404)",
+        "    return await process(order)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: refuses a locked order",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(order_id: int):",
+        "    order = await db.get(order_id)",
+        "    if order.locked:",
+        "        raise HTTPException(403)",
+        "    return await process(order)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: refuses over a quota",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(order_id: int):",
+        "    if await db.count() > 5:",
+        "        raise HTTPException(status_code=403, detail=\"quota\")",
+        "    return await process(order_id)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: switched off by a setting",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(order_id: int):",
+        "    if not settings.orders_enabled:",
+        "        raise HTTPException(403)",
+        "    return await process(order_id)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: user id from the request",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(order_id: int, user_id: int):",
+        "    user = await find_user(user_id)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return await process(order_id)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: signature in a loop",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import hmac",
+        "from fastapi import FastAPI, Depends, HTTPException, Header, Request, Response",
+        "from app.db import db, find_user, process",
+        "from app.settings import settings",
+        "app = FastAPI()",
+        "@app.post(\"/orders/{order_id}\")",
+        "async def save(request: Request, x_signature: str = Header()):",
+        "    raw = await request.body()",
+        "    expected = hmac.new(settings.KEY, raw, \"sha256\").hexdigest()",
+        "    for key in settings.KEYS:",
+        "        if not hmac.compare_digest(key, x_signature):",
+        "            raise HTTPException(403)",
+        "    return await process(raw)"
+      ]
+    },
+    "result": [
+      "POST /orders/{order_id} unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   }
 ]

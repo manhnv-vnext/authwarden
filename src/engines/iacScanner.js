@@ -56,7 +56,8 @@ export function scanIaC(file) {
       }
 
       // Hardcoded Secret in ENV
-      if (/^[ \t]*ENV[ \t]+.*(?:SECRET|PASSWORD|TOKEN|API_KEY|PRIVATE_KEY)[ \t]*=/i.test(line)) {
+      if (/^[ \t]*ENV[ \t]+.*(?:SECRET|PASSWORD|TOKEN|API_KEY|PRIVATE_KEY)[ \t]*=/i.test(line) &&
+          !/^[ \t]*ENV[ \t]+(?:VITE|NEXT_PUBLIC|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC)_\w+[ \t]*=\S*[ \t]*$/i.test(line)) { // built into the pages that every visitor gets
         findings.push({
           ruleId: 'IAC-010',
           severity: 'CRITICAL',

@@ -1,4 +1,4 @@
-import { readText, getLines, getCodeLines, getSkeleton, isTestPath } from '../utils/fileContext.js';
+import { readText, getLines, getCodeLines, getSkeleton, isTestSource } from '../utils/fileContext.js';
 
 /**
  * SAST (Static Application Security Testing) & Taint-Lite Engine
@@ -14,7 +14,7 @@ export const SAST_RULES = [
     cwe: 'CWE-89',
     owasp: 'A03:2021-Injection',
     languages: ['.js', '.jsx', '.ts', '.tsx', '.py', '.php', '.go', '.java', '.cs'],
-    regex: /(?:\bSELECT\b[^;]*?\bFROM\b|\bINSERT\s+INTO\b|\bUPDATE\b[^;]*?\bSET\b|\bDELETE\s+FROM\b)[^;]*?(?:['"`]\s*\+|\+\s*['"`]|\$\{|\.concat\s*\(|%s['"]\s*%).*?(?:\breq\.(?:query|body|params)\b|\brequest\.(?:args|form|GET|POST)\b|\$_(?:GET|POST|REQUEST)\b)|(?:\bFromSqlRaw|\bExecuteSqlRawAsync|\bExecuteSqlInterpolatedAsync)\s*\(\s*\$["']|new\s+SqlCommand\s*\([^)]*?\+|\bf["'](?:SELECT\b[^"\n]*\bFROM\b|INSERT\s+INTO\b|UPDATE\b[^"\n]*\bSET\b|DELETE\s+FROM\b)[^"\n]*'\{[^}\n]+\}'|`\s*(?:SELECT\b[^`\n]*\bFROM\b|INSERT\s+INTO\b|UPDATE\b[^`\n]*\bSET\b|DELETE\s+FROM\b)[^`\n]*'\$\{[^}\n]+\}'/i,
+    regex: /(?:\bSELECT\b(?!\s*:)[^;]*?\bFROM\b|\bINSERT\s+INTO\b|\bUPDATE\b[^;]*?\bSET\b|\bDELETE\s+FROM\b)[^;]*?(?:['"`]\s*\+|\+\s*['"`]|\$\{|\.concat\s*\(|%s['"]\s*%).*?(?:\breq\.(?:query|body|params)\b|\brequest\.(?:args|form|GET|POST)\b|\$_(?:GET|POST|REQUEST)\b)|(?:\bFromSqlRaw|\bExecuteSqlRawAsync|\bExecuteSqlInterpolatedAsync)\s*\(\s*\$["']|new\s+SqlCommand\s*\([^)]*?\+|\bf["'](?:SELECT\b(?!\s*:)[^"\n]*\bFROM\b|INSERT\s+INTO\b|UPDATE\b[^"\n]*\bSET\b|DELETE\s+FROM\b)[^"\n]*'\{[^}\n]+\}'|`\s*(?:SELECT\b(?!\s*:)[^`\n]*\bFROM\b|INSERT\s+INTO\b|UPDATE\b[^`\n]*\bSET\b|DELETE\s+FROM\b)[^`\n]*'\$\{[^}\n]+\}'/i,
     description: 'Dynamic SQL query constructed directly with untrusted user input without parameterized placeholders.',
     remediation: 'Use parameterized queries, prepared statements (e.g. $1, $2 or ?), or an ORM (Prisma, TypeORM, SQLAlchemy, EF Core).'
   },
@@ -468,6 +468,8 @@ function alwaysSetTo(code, name, test) {
 }
 const isLiteral = (value) => /^(?:"[^"\\]*"|'[^'\\]*'|`[^`$\\]*`)\s*(?:as\s+const\s*)?;?\s*$/.test(value);
 
+// ${randomUUID()}, {int(value)}, ${Date.now()}: digits and dashes, never a quote
+const GENERATED = /\$?\{\s*(?:(?:crypto\.)?randomUUID\(\)|(?:uuid\.)?uuid4\(\)|Date\.now\(\)|(?:Number|parseInt|int|len)\([^(){}]*\))\s*\}/g;
 /**
  * The line without what cannot carry input into the query: a complete query handed over as an argument
  * (`prepare("... ?").run(value)` binds the value), and placeholders filled with a constant of the file.
@@ -477,23 +479,48 @@ function withoutSafeSql(line, code) {
     const complete = /^\s*[,)]/.test(line.slice(at + text.length)) && /[(,]\s*$/.test(line.slice(0, at));
     return complete && SQL_VERB.test(text) && !(quote === '`' && text.includes('${')) ? '""' : text;
   });
-  return out.replace(/\$?\{\s*(_*[A-Z][A-Z0-9_]*)\s*\}/g, (text, name) => (alwaysSetTo(code, name, isLiteral) ? 'x' : text));
+  return out.replace(GENERATED, 'x').replace(/\$?\{\s*(_*[A-Z][A-Z0-9_]*)\s*\}/g, (text, name) => (alwaysSetTo(code, name, isLiteral) ? 'x' : text));
 }
 
+/** True when the host of an outbound call is written in the code: fetch(`${API_BASE}/users/${id}`), or a variable with a fixed URL. */
+function hasFixedHost(line, code) {
+  const arg = (line.match(/\(\s*(?:await\s+)?(?:url\s*=\s*)?(.*)$/) || [])[1] || '';
+  if (/^(?:['"`]|f['"])https?:\/\/[\w.-]+(?::\d+)?(?:[/?'"`])/.test(arg)) return true;
+  if (/^(?:`\$\{|f['"]\{)\s*[A-Z][A-Z0-9_]{2,}(?:\.\w+)*\s*\}\//.test(arg)) return true;
+  const name = (arg.match(/^([A-Za-z_$][\w$]*)\s*[,)]/) || [])[1];
+  return Boolean(name) && alwaysSetTo(code, name, value => isLiteral(value) && /^['"`]https?:\/\//.test(value));
+}
+
+// Written for one run by the team itself: no request reaches it
+const ONE_OFF_SQL = /(?:^|\/)(?:migrations?|alembic|revisions|scripts?|seeds?|seeders?)\//i;
+
 const SANITIZES = /^(?:await\s+)?(?:[\w$]+\.)*(?:(?:sanitize|purify)\w*|\w+(?:Sanitize|Purify)\w*|sanitize)\s*\(/;
+// These escape the text before they add their own markup
+const HIGHLIGHTS = /^(?:await\s+)?(?:[\w$]+\.)*(?:codeToHtml|codeToHast|hljs\.(?:highlight|highlightAuto)|Prism\.highlight|lowlight\.highlight)\s*\(/;
+const isSafeCall = (value) => (SANITIZES.test(value) || HIGHLIGHTS.test(value)) && callEnds(value);
 /** True when the whole value is the result of a sanitizer, or a variable that only ever holds one. */
 function isSanitized(line, code) {
   const value = (line.match(/__html\s*:\s*(.*?)\s*\}\s*\}/) || [])[1];
   if (!value) return false;
-  if (/^[A-Za-z_$][\w$]*$/.test(value)) return alwaysSetTo(code, value, v => SANITIZES.test(v) && callEnds(v));
-  return SANITIZES.test(value) && callEnds(value);
+  if (/^[A-Za-z_$][\w$]*$/.test(value)) return isFixedText(code, value) || alwaysSetTo(code, value, isSafeCall);
+  return isSafeCall(value);
+}
+/** True for a name that holds text of the project itself: a stylesheet import, or a const with a literal, also over several lines. */
+function isFixedText(code, name) {
+  const word = name.replace(/\$/g, '\\$');
+  if (new RegExp(`\\{[^{}]*(?<![\\w$.])${word}\\b[^{}]*\\}\\s*(?::[^()]*)?\\)\\s*(?:=>|\\{|:)`).test(code)) return false; // a prop with that name
+  if (new RegExp(`\\bimport\\s+${word}\\s+from\\s*(['"])[^'"\\n]+\\.(?:css|scss|sass|less|svg|html|txt|md)(?:\\?\\w+)?\\1`).test(code)) return true;
+  const set = [...code.matchAll(new RegExp(`(?<![\\w$.])${word}\\s*(?::[^=\\n]{1,80})?=(?![=>])\\s*`, 'g'))];
+  if (set.length !== 1 || !/\bconst\s+$/.test(code.slice(0, set[0].index))) return false;
+  const text = code.slice(set[0].index + set[0][0].length);
+  return /^(?:`(?:[^`$\\]|\\.|\$(?!\{))*`|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")\s*(?:as\s+const\s*)?(?:;|\n(?!\s*[+.?])|$)/.test(text);
 }
 /** True when nothing follows the call that starts a text, or when the call goes on over the next lines. */
 function callEnds(text) {
   let depth = 0;
   for (let i = text.indexOf('('); i < text.length; i++) {
     if (text[i] === '(') depth++;
-    else if (text[i] === ')' && --depth === 0) return /^[\s;,]*$/.test(text.slice(i + 1));
+    else if (text[i] === ')' && --depth === 0) return /^(?:\.value\b)?[\s;,]*$/.test(text.slice(i + 1));
   }
   return true;
 }
@@ -504,7 +531,7 @@ export function scanSAST(file) {
   if (content === null) return findings;
 
   // Skip test fixtures or test directories for SAST checks to prevent false positives
-  if (isTestPath(file.relative)) {
+  if (isTestSource(file.relative)) {
     return findings;
   }
 
@@ -551,10 +578,16 @@ export function scanSAST(file) {
       // `verify=False` is Python's requests/httpx keyword; the rule is case-insensitive for the other
       // forms, so without this `const verify = false` in JS or C# would count
       if (hit && rule.id === 'SAST-008' && /^verify\b/i.test(hit[0]) && (file.ext !== '.py' || !/False/.test(hit[0]))) continue;
+      if (hit && rule.id === 'SAST-004' && !/\breq\.|\brequest\.|\$_(?:GET|POST|REQUEST)/.test(line) && hasFixedHost(line.slice(hit.index), codeLines.join('\n'))) continue;
       if (hit) {
+        // Nothing on the line comes from a request: worth a look, not an open door
+        const lower = (rule.id === 'SAST-001' && ONE_OFF_SQL.test(relPath) && !/\breq\.|\brequest\.|\$_(?:GET|POST|REQUEST)/.test(line)) ||
+          // CSS in a <style> element runs no script in the browser; it can leave the element only when the server renders it
+          (rule.id === 'SAST-006' && /<style\b[^>]*$/.test(lines.slice(Math.max(0, i - 2), i).join(' ') + ' ' + line.slice(0, hit.index)));
         findings.push({
           ruleId: rule.id,
-          severity: rule.severity,
+          severity: lower ? 'MEDIUM' : rule.severity,
+          ...(lower ? { confidence: 'LOW' } : {}),
           title: rule.title,
           file: relPath,
           line: i + 1,

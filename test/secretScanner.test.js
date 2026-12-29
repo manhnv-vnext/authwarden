@@ -46,7 +46,7 @@ test('detects GCP API key with hyphen and Anthropic API key', () => {
   const envFile = path.join(tmpDir, '.env');
   
   const gcpKey = 'AIzaSy' + 'D-abcdefABCDEF12345679abcdefABCDE';
-  const antKey = 'sk-ant-api03-' + 'x'.repeat(82);
+  const antKey = 'sk-ant-api03-' + 'Qz7Lm2Xc9Vb4'.repeat(3) + 'Tn5Rw8Kd1Hf6Gj3Ps0Yu'.repeat(2) + 'aB3dE6';
   const redisUri = ['redis:', '', 'default:pass@redis.cache.internal:6379'].join('/');
 
   const code = `GCP_KEY=${gcpKey}\nANTHROPIC_KEY=${antKey}\nREDIS_URL=${redisUri}\n`;

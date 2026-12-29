@@ -224,7 +224,157 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "check in the view: aborts for others",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from flask import Flask, request, redirect, abort, session, url_for",
+        "from app.db import db, process",
+        "from app.auth import current_user, is_admin",
+        "app = Flask(__name__)",
+        "@app.route(\"/orders/<order_id>\", methods=[\"POST\"])",
+        "def save(order_id):",
+        "    if not is_admin():",
+        "        abort(403)",
+        "    return process(order_id)"
+      ]
+    },
+    "result": [
+      "POST /orders/<order_id> protected"
+    ]
+  },
+  {
+    "name": "check in the view: sends others to the login page",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from flask import Flask, request, redirect, abort, session, url_for",
+        "from app.db import db, process",
+        "from app.auth import current_user, is_admin",
+        "app = Flask(__name__)",
+        "@app.route(\"/orders/<order_id>\", methods=[\"POST\"])",
+        "def save(order_id):",
+        "    if not current_user.is_authenticated:",
+        "        return redirect(url_for(\"auth.login\"))",
+        "    return process(order_id)"
+      ]
+    },
+    "result": [
+      "POST /orders/<order_id> protected"
+    ]
+  },
+  {
+    "name": "check in the view: redirects after the work",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from flask import Flask, request, redirect, abort, session, url_for",
+        "from app.db import db, process",
+        "from app.auth import current_user, is_admin",
+        "app = Flask(__name__)",
+        "@app.route(\"/orders/<order_id>\", methods=[\"POST\"])",
+        "def save(order_id):",
+        "    if current_user.is_authenticated:",
+        "        return redirect(\"/mine\")",
+        "    result = process(request.form)",
+        "    return redirect(\"/done\")"
+      ]
+    },
+    "result": [
+      "POST /orders/<order_id> unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: log out",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from flask import Flask, request, redirect, abort, session, url_for",
+        "from app.db import db, process",
+        "from app.auth import current_user, is_admin",
+        "app = Flask(__name__)",
+        "@app.route(\"/orders/<order_id>\", methods=[\"POST\"])",
+        "def save(order_id):",
+        "    if current_user.is_authenticated:",
+        "        process(current_user)",
+        "    return redirect(\"/\")"
+      ]
+    },
+    "result": [
+      "POST /orders/<order_id> unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: works before the check",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from flask import Flask, request, redirect, abort, session, url_for",
+        "from app.db import db, process",
+        "from app.auth import current_user, is_admin",
+        "app = Flask(__name__)",
+        "@app.route(\"/orders/<order_id>\", methods=[\"POST\"])",
+        "def save(order_id):",
+        "    result = process(order_id)",
+        "    if not is_admin():",
+        "        abort(403)",
+        "    return result"
+      ]
+    },
+    "result": [
+      "POST /orders/<order_id> unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: checks only GET",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from flask import Flask, request, redirect, abort, session, url_for",
+        "from app.db import db, process",
+        "from app.auth import current_user, is_admin",
+        "app = Flask(__name__)",
+        "@app.route(\"/orders/<order_id>\", methods=[\"POST\"])",
+        "def save(order_id):",
+        "    if request.method == \"GET\":",
+        "        if not is_admin():",
+        "            abort(403)",
+        "    return process(order_id)"
+      ]
+    },
+    "result": [
+      "POST /orders/<order_id> unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check in the view: returns before the check",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from flask import Flask, request, redirect, abort, session, url_for",
+        "from app.db import db, process",
+        "from app.auth import current_user, is_admin",
+        "app = Flask(__name__)",
+        "@app.route(\"/orders/<order_id>\", methods=[\"POST\"])",
+        "def save(order_id):",
+        "    if request.args.get(\"demo\"):",
+        "        return process(order_id)",
+        "    if not is_admin():",
+        "        abort(403)",
+        "    return process(order_id)"
+      ]
+    },
+    "result": [
+      "POST /orders/<order_id> unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
   }

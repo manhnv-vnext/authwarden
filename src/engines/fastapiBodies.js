@@ -25,6 +25,7 @@ const PERSON = setOf('user identity principal account member admin claims caller
 // verify_page_token, check_csrf_token: a token that says nothing about who is calling
 export const OTHER_TOKENS = new Set(['page', 'cursor', 'continuation', 'csrf', 'xsrf', 'captcha', 'recaptcha', 'turnstile', 'upload', 'push', 'unsubscribe', 'invite', 'invitation']);
 const isCredential = (name, set) => hasWord(name, set) && !(words(name).includes('token') && words(name).some(w => OTHER_TOKENS.has(w)));
+const CALLER_TYPE = setOf('auth subject identity principal caller');
 const SESSION_KEY = setOf('user identity principal account member admin claims person staff uid userid username email sub');
 const CARRIER = setOf('bearer header scheme token cookie key');
 const UNVERIFIED = setOf('unverified insecure');
@@ -34,14 +35,18 @@ const EXTRACT = setOf('bearer header headers scheme param params cookie cookies 
 const RESOLVE = setOf('resolve lookup introspect'); // resolve_token() asks for the token's owner, get_token() cuts it out of a header
 const UNRELATED = setOf('unverified insecure rate limit csrf xsrf origin host ip captcha tenant quota feature maintenance version content size throttle locale region path method agent bot');
 const RAISING = /^(?:[\w.]+\.)?(?:jwt\.decode|verify_oauth2_token|verify_id_token|verify_firebase_token|verify_session_cookie)$/;
-const REJECTS = /\b40[13]\b|\bHTTP_40[13]_|^raise\s+[\w.]*(?:auth|unauthor|forbidden|permission|credential|denied|login)/i;
-const SAYS_401 = /^raise\b(?:[\s\S]*\b(?:HTTP_)?401(?:_|\b)|\s+[\w.]*(?:unauthori[sz]ed|unauthenticated|notauthenticated|credential|login))/i;
+const REJECTS = /\b40[13]\b|\bHTTP_40[13]_|^raise\s+[\w.]*(?:auth|unauthor|forbidden|permission|credential|denied|login)|^raise\b[\s\S]*\.(?:UNAUTHORI[SZ]ED|UNAUTHENTICATED|FORBIDDEN|PERMISSION_DENIED|ACCESS_DENIED)\b/i;
+const SAYS_401 = /^raise\b(?:[\s\S]*\b(?:HTTP_)?401(?:_|\b)|[\s\S]*\.(?:UNAUTHORI[SZ]ED|UNAUTHENTICATED)\b|\s+[\w.]*(?:unauthori[sz]ed|unauthenticated|notauthenticated|credential|login))/i;
 const GUEST = /\bdefault\s*=(?!=)(?!\s*None\b)|\b\w*(?:guest|anonymous)\w*\b/i;
 const EMPTY_DEFAULT = /\bor\b|\bget(?:env)?\s*\([^(),]*,(?!\s*None\b)/;
 const REQUEST_TYPE = /(?:^|[\s.[])(?:Request|HTTPConnection|WebSocket)\b/;
 // Flask: authed(), is_admin(), current_user.is_authenticated, get_current_user()
 const SIGNED_IN = /^(?:[\w.]+\.)?(?:(?:is_|user_is_|is_user_)?(?:user_)?(?:authed|authenticated|logged_?in|signed_?in|admin|superuser|staff|moderator)(?:_user)?|(?:get_|load_|fetch_)?(?:current|logged_?in|session|authenticated)_(?:user|admin|account|member)|get_jwt_identity)\s*\(\s*(?:request|session|g\.user|current_user)?\s*\)$|^(?:flask_login\.)?current_user\.(?:is_)?(?:authenticated|admin|superuser|staff|moderator)$|^(?:flask\.)?g\.(?:current_)?(?:user|account|member|admin|identity|user_id|uid)$/;
 const FLASK_REFUSAL = /\b40[13]\b|\bredirect\s*\(|\bunauthori[sz]ed\b|\bforbidden\b/i;
+const RETURNS_REFUSAL = /^return\b(?=[\s\S]*(?:\b40[13]\b|\bHTTP_40[13]_))/; // return JSONResponse(..., status_code=401)
+// Work done before the caller is checked: it happens for everybody
+const CHANGES_DATA = /\.(?:add|commit|delete|save|create|insert|update_one|execute|publish|enqueue|send)\w*\s*\(/;
+const READS = /^_*(?:get|find|load|fetch|read|select|query|parse|json|loads|dumps|decode|encode|b64|hex|digest|sha\d|new|body|form|stream|auth|is|has|check|validate|verify|require|ensure|from|to|str|int|len|bool|bytes|dict|list|set|tuple|hash|hmac|strip|split|join|lower|upper|startswith|endswith|removeprefix|format|time|now|utcnow|first|one|all|filter|where|log|debug|info|warn|error|exception|print|url_for|redirect|bearer|request|page|browser|session|current|cast|getattr|isinstance)(?![a-z])|^_*(?:get|find|load|fetch|read|is|has|check|verify|validate)[a-z]*(?:_|$)|_from_|(?:digest|identity|headers?|signature)$/;
 const FLASK_LEAVES = /^(?:return\b|raise\b|(?:flask\.)?abort\s*\()/;
 const MAX_DEPTH = 6;
 const MAX_BODY = 50_000;
@@ -113,27 +118,33 @@ const mentions = (text, names) => names.size > 0 && [...text.matchAll(/(?<![\w.]
 
 /**
  * resolve(file, name, at) gives the definitions of a name, functionAt(file, index) the def they point
- * to, inheritedBy(file, at, name) the method that super().name() calls there.
+ * to, inheritedBy(file, at, name) the method that super().name() calls there, decide(file, cond, at, from)
+ * whether a condition on the options of a guard holds.
  */
-export function createPyBodies({ resolve, functionAt, inheritedBy }) {
+export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
   const memo = new Map();
 
-  /** { checked, doubt } for a function, given which of its parameters carry the credential. */
-  const judge = (file, fn, carried = null, depth = 0) => {
+  /**
+   * { checked, doubt } for a function, given which of its parameters carry the credential.
+   * from: the definition it was found by, with the object or the call that it belongs to.
+   */
+  const judge = (file, fn, carried = null, depth = 0, from = null) => {
     const skeleton = getSkeleton(file);
-    const key = `${file.relative}@${fn.index}<${carried ? [...carried].join() : ''}`;
+    const key = `${file.relative}@${fn.index}<${carried ? [...carried].join() : ''}<${from?.frame?.id || ''}${from?.object?.id || ''}`;
     if (memo.has(key)) return memo.get(key);
     const unknown = { checked: false, doubt: depth > 0 };
     if (depth > MAX_DEPTH) return unknown;
     memo.set(key, unknown); // functions that call each other prove nothing
-    const st = { file, depth, at: fn.index, cred: new Set(), id: new Set(), req: new Set(), bad: new Set(), sessionUser: keepsUser(getCode(file).slice(...fn.body)), open: false, refuses: false, doubt: false, seen: false, optional: false };
+    const st = { file, depth, from, at: fn.index, cred: new Set(), id: new Set(), who: new Set(), req: new Set(), bad: new Set(), sessionUser: keepsUser(getCode(file).slice(...fn.body)), open: false, refuses: false, doubt: false, seen: false, optional: false };
     readParameters(file, fn, carried, st);
     st.options = new Set(parametersOf(skeleton, fn).map(p => p.name).filter(n => !st.cred.has(n) && !st.id.has(n) && !st.req.has(n)));
     if (fn.body[1] - fn.body[0] > MAX_BODY) return unknown;
     // def get_db(): raise NotImplementedError is a slot that the app fills in, not a refusal
     const closed = run(statements(skeleton, ...fn.body), st);
     const checked = closed && !st.open && st.refuses;
-    const result = { checked, doubt: !checked && (st.doubt || st.seen || (closed && st.refuses && st.optional)) };
+    // some callers are let through first, the others are turned away
+    const partly = closed && st.open && st.refuses && (st.cred.size + st.req.size + st.id.size + st.who.size > 0);
+    const result = { checked, doubt: !checked && (st.doubt || st.seen || partly || (closed && st.refuses && st.optional)) };
     memo.set(key, result);
     return result;
   };
@@ -158,7 +169,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
     const wrapper = given[0];
     const code = getCode(file).slice(...wrapper.body);
     const st = {
-      file, depth: 0, at: wrapper.index, cred: new Set(), id: new Set(), req: new Set(['request']), bad: new Set(),
+      file, depth: 0, at: wrapper.index, cred: new Set(), id: new Set(), who: new Set(), req: new Set(['request']), bad: new Set(),
       sessionUser: sessionNamesUser(code), open: false, refuses: false, doubt: false, seen: false,
       // def call(): return view() inside the wrapper: calling it runs the view as well
       view: new RegExp(`(?<![\\w.])(?:${[view, ...inside.filter(f => wrapper.body[0] <= f.index && f.index < wrapper.body[1]).map(f => f.name)].join('|')})\\b`)
@@ -168,6 +179,45 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
     const checked = always && !st.open && st.refuses;
     return { checked, doubt: !checked && (st.refuses || st.doubt) };
   };
+
+  /**
+   * { checked, doubt } for a route handler that checks the caller itself:
+   *   if not hmac.compare_digest(expected, x_signature): raise HTTPException(403)
+   * Refusing for any other reason (a closed account, a quota) says nothing about the caller, so a
+   * handler has to ask who is calling before its refusals count.
+   */
+  const judgeView = (file, fn, flask) => {
+    const no = { checked: false, doubt: false };
+    if (fn.body[1] - fn.body[0] > MAX_BODY) return no;
+    const skeleton = getSkeleton(file);
+    const st = { file, depth: 0, from: null, at: fn.index, cred: new Set(), id: new Set(), who: new Set(), req: new Set(), bad: new Set(), options: new Set(), open: false, refuses: false, doubt: false, seen: false, optional: false, asked: false };
+    const code = getCode(file).slice(...fn.body);
+    st.sessionUser = flask ? sessionNamesUser(code) : keepsUser(code);
+    if (flask) Object.assign(st, { view: /(?!)/, handler: true, req: new Set(['request']) });
+    else readParameters(file, fn, null, st);
+    const list = statements(skeleton, ...fn.body);
+    if (!flask) refusalsRaise(list);
+    const closed = run(list, st);
+    const before = skeleton.slice(fn.body[0], st.at);
+    const early = CHANGES_DATA.test(before) || worksIn(before);
+    const checked = closed && !st.open && st.refuses && st.asked && !early;
+    if (flask) return { checked, doubt: false };
+    return { checked, doubt: !checked && st.asked && (st.doubt || st.seen || st.refuses) };
+  };
+  /** True when a view may do its work in this code: it calls something that does not just read or compute. */
+  const worksIn = (text) => callsIn(text.replace(/^[ \t]*(?:if|elif|from|import)\b.*$/gm, ''))
+    .some(c => {
+      const name = c.callee.split('.').pop();
+      return !READS.test(name) && !/^_*[A-Z]/.test(name);
+    });
+  /** return redirect("/orders/done"): how a view ends when all went well. Only the way to the login page turns somebody away. */
+  const leadsOn = (s, st) => /\bredirect\s*\(/.test(s.text) &&
+    !/log_?in|sign_?in|\bsso\b/i.test(getCode(st.file).slice(s.at, getCode(st.file).indexOf('\n', s.at) >>> 0));
+  /** A handler may answer 401 with a return: it is read like a raise. */
+  const refusalsRaise = (list) => list.forEach(s => {
+    if (s.kw === '' && RETURNS_REFUSAL.test(s.text)) s.text = s.text.replace(/^return/, 'raise ');
+    if (s.block) refusalsRaise(s.block);
+  });
 
   const readParameters = (file, fn, carried, st) => {
     const code = getCode(file);
@@ -181,10 +231,13 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
       if (!name) continue;
       const rest = part.slice(name.length);
       const text = code.slice(at, from);
+      // caller=Depends(...), subject: AuthSubject: not a value that the client types in
+      if (!carried && (/\b(?:Depends|Security)\s*\(/.test(rest) || hasWord((rest.match(/^\s*:\s*(\w+)/) || [])[1], CALLER_TYPE))) st.who.add(name);
       if (carried?.has(`req:${name}`) || REQUEST_TYPE.test(rest) || (!carried && name === 'request')) st.req.add(name);
       else if (carried) {
         if (carried.has(name)) st.cred.add(name);
         if (carried.has(`id:${name}`)) st.id.add(name);
+        if (carried.has(`who:${name}`)) st.who.add(name);
       }
       else if (/\b(?:Header|Cookie)\s*\(/.test(rest)) {
         if (isCredential(name, CREDENTIAL) || words((text.match(/alias\s*=\s*['"]?([\w-]+)/) || [])[1]?.replace(/-/g, '_')).some(w => CREDENTIAL.has(w))) st.cred.add(name);
@@ -206,7 +259,8 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
         if (st.view) {
           if (st.view.test(s.text)) { st.open = true; return false; } // the view runs, and nobody was asked for yet
           if (FLASK_LEAVES.test(s.text)) {
-            if (FLASK_REFUSAL.test(s.text)) st.refuses = true;
+            if (FLASK_REFUSAL.test(s.text) && !(st.handler && leadsOn(s, st))) st.refuses = true;
+            else if (st.handler) { st.open = true; return false; } // the page itself, for a caller nobody asked about
             return true;
           }
         }
@@ -251,8 +305,17 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
     return false;
   };
 
-  const runIf = (branches, st) => {
+  const runIf = (written, st) => {
     let allClosed = true;
+    // if Anonymous in self.allowed: ... for an object that was made without it
+    const branches = [];
+    for (const b of written) {
+      const holds = b.kw === 'else' || !st.from ? null : decide(st.file, bare(b.head), st.at, st.from);
+      if (holds === false) continue;
+      branches.push(holds ? { ...b, kw: 'else' } : b);
+      if (holds) break;
+    }
+    if (!branches.length) return false;
     // if guests: return GUEST / if is_guest(subject): raise Unauthorized(): it depends on how the check was set up
     if (!st.view && branches.some(b => mentions(b.head, st.options))) {
       if (branches.some(b => b.block.some(s => SAYS_401.test(s.text)))) st.doubt = true;
@@ -271,6 +334,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
         const why = cond ? missing(cond, st) : null;
         if (stops && refused && (why || !cond)) st.refuses = true;
         if (stops && refused && cond && !why && /\b401\b/.test(textOf(b.block)) && !onlyPresence(cond, st)) st.doubt = true;
+        if (stops && refused && cond && !why && splitWord(bare(cond), 'and').some(part => missing(part, st))) st.doubt = true; // if is_setup() and not is_admin()
         if (stops && refused && why && allClosed) return true;
         allClosed = allClosed && stops;
         continue;
@@ -282,8 +346,15 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
         st.refuses = true;
         if (allClosed) return true;
       }
+      const { doubt, refuses: before } = st;
+      const nobody = cond && !refuses ? missing(cond, st) : null;
+      st.doubt = doubt;
+      st.refuses = false;
       const inside = run(b.block, st);
+      const refused = st.refuses;
+      st.refuses = before || refused;
       if (inside && !refuses) st.seen = true;
+      if (inside && refused && nobody && allClosed) return true; // if user is None: with the refusal further inside
       allClosed = allClosed && inside;
     }
     return allClosed && branches[branches.length - 1].kw === 'else';
@@ -319,6 +390,8 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
 
   /** user.is_anonymous: true for a caller who is not signed in. */
   const isAnonymous = (text, st) => {
+    const asked = bare(text).match(/^(?:\w+\.)*is_(?:anonymous|guest)\s*\(\s*(\w+)\s*\)$/); // is_anonymous(caller)
+    if (asked) return (st.who.has(asked[1]) || st.id.has(asked[1])) && !st.bad.has(asked[1]);
     const m = bare(text).match(/^(\w+(?:\.\w+)*)\.(?:is_)?(?:anonymous|guest)(?:\s*\(\s*\))?$/);
     return Boolean(m && isId(m[1], st));
   };
@@ -353,11 +426,18 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
     if (hasWord(name, EXTRACT)) return null;
     return hasWord(name, LOOKUP) || hasWord(name, IDENTITY) ? 'lookup' : null;
   };
-  const isAsync = (callee, st) => resolve(st.file, callee, st.at).some(d => d?.index !== undefined && functionAt(d.file, d.index)?.async);
+  const isAsync = (callee, st) => callee !== ')' && resolve(st.file, callee, st.at).some(d => d?.index !== undefined && functionAt(d.file, d.index)?.async);
   const headerOf = (text, st) => [...st.req].some(r => new RegExp(`(?<![\\w.])${r}\\s*\\.\\s*(?:headers|cookies)\\b`).test(text));
 
+  /** Notes that a handler looks at who is calling. */
+  const asked = (st, verdict) => {
+    if (verdict) st.asked = true;
+    return verdict;
+  };
+
   /** True when a condition holds only for a caller who was found. */
-  const known = (cond, st) => splitWord(bare(cond), 'or').every(alt => splitWord(alt, 'and').some(part => {
+  const known = (cond, st) => asked(st, isKnown(cond, st));
+  const isKnown = (cond, st) => splitWord(bare(cond), 'or').every(alt => splitWord(alt, 'and').some(part => {
     const p = bare(part);
     if (/^not\b/.test(p)) return isAnonymous(p.slice(3), st);
     if (isAnonymous(p, st)) return false;
@@ -369,7 +449,8 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
    * Why a condition is true for every caller who is not signed in: 'found' when nobody was found for
    * the credential, 'checked' when it failed a verification, null when that is not certain.
    */
-  const missing = (cond, st) => {
+  const missing = (cond, st) => asked(st, whyMissing(cond, st));
+  const whyMissing = (cond, st) => {
     for (const alt of splitWord(bare(cond), 'or')) {
       if (splitWord(alt, 'and').length > 1) continue;
       const p = bare(alt);
@@ -402,6 +483,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
   const verifies = (s, st) => {
     const conditional = /\b(?:if|or|and|lambda|for)\b/.test(s.text);
     let sure = false;
+    const doubted = st.doubt;
     for (const c of callsIn(s.text)) {
       if (c.callee === ')') continue;
       const inherited = /\bsuper\(\s*\)$/.test(s.text.slice(0, c.at)) ? calledCheck(c, s, st, inheritedBy(st.file, s.at, c.callee.slice(1))) : null;
@@ -414,6 +496,10 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
         const found = calledCheck(c, s, st); // return await check_user(user)
         if (found?.checked) { sure = true; continue; }
         if (found?.doubt) st.doubt = true;
+      } else if (mentions(c.args, st.who)) {
+        // order_access(buyer, guest) turns away who is neither: what `buyer` stands for is not known here
+        const found = calledCheck(c, s, st);
+        if (found?.checked || found?.doubt) st.doubt = true;
       }
       const carries = mentions(c.args, st.cred) || headerOf(c.args, st);
       if (!carries && !mentions(c.args, st.req)) continue;
@@ -430,6 +516,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
       else if (verdict?.doubt || (!verdict && hasWord(c.callee, VERIFY) && !hasWord(c.callee, UNRELATED) && (carries || hasWord(c.callee, IDENTITY)))) st.doubt = true;
     }
     if (sure && conditional) st.seen = true;
+    if (sure || (st.doubt && !doubted)) st.asked = true;
     return sure && !conditional;
   };
 
@@ -450,8 +537,9 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
         if (mentions(arg, st.cred) || headerOf(arg, st)) carried.add(p.name);
         else if (mentions(arg, st.req) && /^\w+$/.test(arg.trim())) carried.add(`req:${p.name}`);
         else if (isId(arg.trim(), st)) carried.add(`id:${p.name}`);
+        if (st.who.has(arg.trim()) && !st.bad.has(arg.trim())) carried.add(`who:${p.name}`);
       }
-      return carried.size || inherited ? judge(d.file, fn, carried, st.depth + 1) : { checked: false, doubt: false };
+      return carried.size || inherited ? judge(d.file, fn, carried, st.depth + 1, inherited && st.from ? { ...d, object: st.from.object } : d) : { checked: false, doubt: false };
     });
     return { checked: verdicts.every(v => v.checked), doubt: verdicts.some(v => v.checked || v.doubt) };
   };
@@ -467,8 +555,13 @@ export function createPyBodies({ resolve, functionAt, inheritedBy }) {
     if (st.unsafe === st.at) { names.forEach(n => st.bad.add(n)); return; }
     if (!mixed && (asks(m[2], st) || isId(value, st))) names.forEach(n => st.id.add(n));
     else if ((headerOf(value, st) || mentions(value, st.cred)) && !(mixed && asks(splitWord(value, 'or')[0], st))) names.forEach(n => st.cred.add(n));
-    else names.forEach(n => { st.bad.add(n); st.cred.delete(n); });
+    else names.forEach(n => {
+      st.cred.delete(n);
+      // caller = Caller(Anonymous()): nobody, but is_anonymous(caller) can still be asked
+      if (st.who.has(n) && /^\w+\s*\(\s*(?:Anonymous|Guest)\w*\s*\(/.test(value)) st.id.delete(n);
+      else st.bad.add(n);
+    });
   };
 
-  return { judge, judgeDecorator };
+  return { judge, judgeDecorator, judgeView };
 }

@@ -130,7 +130,7 @@ function mentionsOf(file, name) {
 }
 
 /** The lines of a file that mention a name: [{ start, text }]. */
-function linesNaming(file, name) {
+export function linesNaming(file, name) {
   const skeleton = getSkeleton(file);
   const out = [];
   let end = -1;
@@ -269,7 +269,7 @@ export function createPyScopes(files, { definitionsOf, importsOf, modulesOf, isA
   const distinct = (defs) => {
     const seen = new Set();
     return defs.filter(d => {
-      const key = d?.file ? `${relOf(d.file)}#${d.index ?? d.value ?? d.cls?.name ?? ''}@${d.at}<${d.frame?.id || ''}` : JSON.stringify(d);
+      const key = d?.file ? `${relOf(d.file)}#${d.index ?? d.value ?? d.cls?.name ?? ''}@${d.at}<${d.frame?.id || ''}${d.object?.id || ''}` : JSON.stringify(d);
       return !seen.has(key) && seen.add(key);
     });
   };
@@ -407,6 +407,18 @@ export function createPyScopes(files, { definitionsOf, importsOf, modulesOf, isA
     return module.split('.').pop();
   };
 
+  /** True when a function hands back Depends(...) wherever it returns: such a call can stand where Depends() can. */
+  const returnsDepends = (file, callee, at, frame) => {
+    const defs = lookup(file, callee, at, frame);
+    return defs.length > 0 && defs.every(d => {
+      const fn = d && d.index !== undefined ? functionAt(d.file, d.index) : null;
+      if (!fn) return false;
+      const body = getSkeleton(d.file).slice(...fn.body);
+      const returns = [...body.matchAll(/\breturn\b[ \t]*([^\n]*)/g)].filter(m => around(d.file, fn.body[0] + m.index)[0] === fn);
+      return returns.length > 0 && returns.every(m => /^(?:[\w.]+\.)?(?:Depends|Security)\s*\(/.test(m[1]));
+    });
+  };
+
   /**
    * The dependency that a call returns: feature("chat", admin_only) with `return dependency` in
    * feature(), or __call__ of the object when a class is called: Checker("chat").
@@ -418,7 +430,13 @@ export function createPyScopes(files, { definitionsOf, importsOf, modulesOf, isA
     const from = at ?? 0;
     const out = [];
     for (const d of lookup(file, callee, at, frame)) {
-      if (d?.cls) { out.push(methodOf(d.file, d.cls.index, '__call__', d.frame || null)); continue; }
+      if (d?.cls) {
+        const call = methodOf(d.file, d.cls.index, '__call__', d.frame || null);
+        // the object keeps what it was made with, see fastapiOptions.js
+        const id = `(${args.replace(/\s+/g, ' ')})<${relOf(file)}@${from}<${frame?.id || ''}`;
+        out.push(call && { ...call, object: { file: d.file, index: d.cls.index, by: { file, args, at: from, frame }, id } });
+        continue;
+      }
       const fn = d && d.index !== undefined ? functionAt(d.file, d.index) : null;
       if (!fn || fn.async) return [null];
       const skeleton = getSkeleton(d.file);
@@ -461,7 +479,7 @@ export function createPyScopes(files, { definitionsOf, importsOf, modulesOf, isA
   /** The body of the innermost function around an offset, or the whole file. */
   const scopeAt = (file, at) => around(file, at)[0]?.body || [0, Infinity];
 
-  return { lookup, returnedBy, functionAt, inheritedBy, functionsOf, scopeKey, scopeAt };
+  return { lookup, returnedBy, returnsDepends, functionAt, methodOf, inheritedBy, functionsOf, callsOf, around, inBrackets, keyOf, scopeKey, scopeAt };
 }
 
 /** True for a name inside an import statement, also one in brackets over several lines. */

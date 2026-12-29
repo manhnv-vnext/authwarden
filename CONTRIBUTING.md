@@ -22,7 +22,8 @@ Adding a new rule is straightforward:
    - `src/engines/authContext.js`: Project-wide auth guards (middleware, router mounts, fallback policies).
    - `src/engines/helperAuth.js`: Auth checks inside helpers, wrappers and middleware, also in other files.
    - `src/engines/fastapiDependencies.js` and `src/engines/fastapiClasses.js`: FastAPI dependencies and class-based views.
-   - `src/engines/fastapiScopes.js` and `src/engines/fastapiBodies.js`: Guards defined in or given to functions, and what the body of a dependency or a Flask decorator does.
+   - `src/engines/fastapiScopes.js` and `src/engines/fastapiBodies.js`: Guards defined in or given to functions, and what the body of a dependency, a Flask decorator or a view does.
+   - `src/engines/fastapiOptions.js`: The values a guard object was made with, `Gate(allowed={Buyer})`.
    - `src/engines/expressNesting.js`: Express routers mounted on another router of the same file.
    - `src/engines/djangoScanner.js`: Django / DRF URL confs and views.
    - `src/engines/connexionScanner.js`: Connexion routes from an OpenAPI document.

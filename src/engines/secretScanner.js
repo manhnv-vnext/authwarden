@@ -1,4 +1,4 @@
-import { readText, getLines, isTestPath, lineAt } from '../utils/fileContext.js';
+import { readText, getLines, isTestSource, lineAt } from '../utils/fileContext.js';
 
 /**
  * Secret Scanner with Precision Regexes and Automatic Redaction.
@@ -10,7 +10,8 @@ export const SECRET_RULES = [
     name: 'AWS Access Key ID',
     severity: 'CRITICAL',
     type: 'aws_key',
-    regex: /\b(AKIA|ASIA|AROA|AIPA)[A-Z0-9]{16}\b/g
+    // The part after the prefix is base32: an ID with 0, 1, 8 or 9 in it was never issued
+    regex: /\b(AKIA|ASIA|AROA|AIPA)[A-Z2-7]{16}\b/g
   },
   {
     id: 'SEC-002',
@@ -44,7 +45,7 @@ export const SECRET_RULES = [
     severity: 'HIGH',
     type: 'slack_token',
     // xoxb- bot, xoxp- user, xoxa- / xoxr- / xoxs- legacy and refresh, xapp- app-level
-    regex: /\b(xoxb-[0-9]{10,13}-[0-9]{10,13}-[a-zA-Z0-9]{24}|xox[aprs]-[0-9]{8,}-[0-9A-Za-z-]{20,}|xapp-[0-9]-[A-Z0-9]{8,}-[0-9]{8,}-[a-f0-9]{32,}|https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]+\/B[A-Z0-9]+\/[a-zA-Z0-9]+)\b/g
+    regex: /\b(xoxb-[0-9]{10,13}-[0-9]{10,13}-[a-zA-Z0-9]{24}|xox[aprs]-[0-9]{8,}-[0-9A-Za-z-]{20,}|xapp-[0-9]-[A-Z0-9]{8,}-[0-9]{8,}-[a-f0-9]{32,}|https:\/\/hooks\.slack\.com\/services\/T[A-Z0-9]{7,}\/B[A-Z0-9]{7,}\/[a-zA-Z0-9]{20,})\b/g
   },
   {
     id: 'SEC-006',
@@ -132,6 +133,51 @@ function isLocalDefaultConnection(uri) {
   return localHost && (pass.toLowerCase() === user.toLowerCase() || DEFAULT_DB_PASSWORDS.has(pass.toLowerCase()));
 }
 
+// https://user:***@db, :[password]@, :{password}@, :xxxxxxxx@ : a gap, not a password
+const PASSWORD_GAP = /^(?:\*+|\.{3,}|x{4,}|\[[^\]]*\]|\{[^}]*\})$/i;
+const PASSWORD_TO_FILL_IN = /^(?:change|replace)[_-]?(?:me|this|with|it)\b|^(?:change|replace)[_-]?(?:me|this|it)_|^your[_-]/i;
+const EXAMPLE_FILE = /(?:^|\/)(?:docs?|examples?|samples?|\.github|\.ci|\.circleci)\/|\.(?:mdx?|rst|adoc)$|\.(?:example|sample|template)(?:\.|$)|(?:^|\/)[^/]*\.(?:example|sample)\.[^/]*$/i;
+// Not reachable from outside: this computer, private and documentation addresses, service names, reserved domains
+const PRIVATE_HOST = /^(?:[^.]+|(?:127|10|0)\.[\d.]+|192\.168\.[\d.]+|172\.(?:1[6-9]|2\d|3[01])\.[\d.]+|169\.254\.[\d.]+|192\.0\.2\.\d+|198\.51\.100\.\d+|203\.0\.113\.\d+|(?:.+\.)?example\.(?:com|org|net)|host(?:name)?\.com|(?:my|your)\w*host(?:name)?\.com|.+\.(?:internal|local|localhost|test|invalid|example|svc))$/i;
+
+const connectionParts = (uri) => {
+  const m = String(uri).match(/:\/\/[^:@\s/]*:([^@\s]+)@([a-zA-Z0-9.-]+)/);
+  return m && { password: m[1], host: m[2] };
+};
+/** True for a password that looks generated: such a one is reported wherever it stands. */
+function looksGenerated(password) {
+  if (password.length < 12 || /pass|secret|word|example|test/i.test(password)) return false;
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/].filter(k => k.test(password)).length;
+  return (kinds === 3 && calculateShannonEntropy(password) >= 3) || (kinds === 2 && /\d/.test(password) && password.length >= 16 && calculateShannonEntropy(password) >= 3);
+}
+/** An ordinary password for a host that nobody outside can reach, in a test, an example or the docs. */
+function isExampleConnection(uri, rel, inTest) {
+  const parts = connectionParts(uri);
+  return Boolean(parts) && (EXAMPLE_FILE.test(rel) || inTest) && PRIVATE_HOST.test(parts.host) && !looksGenerated(parts.password);
+}
+
+const KEY_ALPHABET = 'abcdefghijklmnopqrstuvwxyz';
+/** True for a value that nobody generated: a run of one character, or, in tests and examples, the alphabet. */
+function isFiller(value, sample) {
+  const text = value.toLowerCase();
+  if (/([a-z0-9])\1{7,}/.test(text) || /([a-z0-9]{3,8})\1{3,}/.test(text)) return true;
+  if (!sample) return false;
+  for (let i = 0; i + 10 <= KEY_ALPHABET.length; i++) if (text.includes(KEY_ALPHABET.slice(i, i + 10))) return true;
+  return false;
+}
+/** True for words with dashes, never-reach-a-provider: hardly a digit, and at least `atLeast` of them. */
+function isReadable(value, atLeast = 4) {
+  const parts = value.split(/[-_]+/).filter(Boolean);
+  const plain = parts.filter(p => /^(?:[a-z]+|[A-Z]+|[A-Z][a-z]+)$/.test(p) && p.length <= 14);
+  return plain.length >= atLeast && parts.every(p => plain.includes(p) || p.length <= 3 || /^[a-z]{0,3}\d{1,4}$/i.test(p));
+}
+// Fill this in: YOUR_ACCESS_TOKEN, Enter_the_Client_Secret_Here
+const TO_FILL_IN = /^(?:<|(?:your|enter|insert|replace|change)[_-])/i;
+// PostHog project keys are sent to every browser
+const PUBLIC_KEY = /^phc_/;
+// projects/shop/secrets/openai-key: where the secret is kept
+const SECRET_PATH = /^projects\/[^/]+\/secrets\//;
+
 const PRIVATE_KEY_MARKER = /-----BEGIN\s+(?:[A-Z]+\s+)?PRIVATE\s+KEY(?:\s+BLOCK)?-----/;
 
 /** Masks only the password of a connection string so the host stays readable. */
@@ -191,8 +237,8 @@ function compileAllowlist(patterns) {
 
 /** True when base64 text follows a private key header, also in pieces over several lines. A placeholder or a sentence has none. */
 function hasKeyMaterial(content, from) {
-  const body = content.slice(from, from + 1500).split('-----END')[0];
-  return /[A-Za-z0-9+/=]{40}/.test(body.replace(/[ \t"'`,+#*]*(?:\\+[nrt]|\\?\r?\n)[ \t"'`,+#*]*/g, ''));
+  const body = content.slice(from, from + 1500).split('-----END')[0]; // the shortest key, Ed25519, has 64 characters
+  return /[A-Za-z0-9+/=]{60}/.test(body.replace(/[ \t"'`,+#*]*(?:\\+[nrt]|\\?\r?\n)[ \t"'`,+#*]*/g, ''));
 }
 
 /**
@@ -206,7 +252,7 @@ export function scanSecrets(file, options = {}) {
   if (content === null) return findings;
 
   // In test and example files, a line that says it is a placeholder is believed; the rest is scanned
-  const lenientFile = isTestPath(file.relative) || file.relative.includes('.example');
+  const lenientFile = isTestSource(file.relative) || file.relative.includes('.example');
 
   const lines = getLines(file);
 
@@ -229,9 +275,25 @@ export function scanSecrets(file, options = {}) {
         continue;
       }
 
+      const relative = file.relative.replace(/\\/g, '/');
+      // Rust keeps its unit tests at the end of the file they test
+      const inTest = isTestSource(relative) || (file.ext === '.rs' && content.slice(0, match.index).includes('#[cfg(test)]'));
+      const made = secretValue.replace(/^(?:sk-(?:proj-|live-|ant-(?:api|oat)\d\d-)?|gh[pousr]_|https:\/\/hooks\.slack\.com\/services\/)/, '');
+      if (['aws_key', 'github_pat', 'openai_key', 'anthropic_key', 'slack_token', 'high_entropy_secret'].includes(rule.type) && isFiller(made, inTest || EXAMPLE_FILE.test(relative))) continue;
+      if (rule.type === 'high_entropy_secret') {
+        if (TO_FILL_IN.test(secretValue) || PUBLIC_KEY.test(secretValue) || SECRET_PATH.test(secretValue)) continue;
+        if (/\bexample\b[^'"\n]{0,20}$/i.test(content.slice(Math.max(0, match.index - 30), match.index))) continue; // Example api_key='...'
+        if (inTest && /^[a-z]+(?:[-_][a-z0-9]+)+$/i.test(secretValue) && isReadable(`${secretValue}-is-text`)) continue;
+      }
+
       // A connection string whose password is a template placeholder holds no secret
       if (rule.type === 'db_uri' && /:\/\/[^:@\s]*:(?:\$\{|\$\(|\{\{|%s|<|\$[A-Za-z_])/.test(secretValue)) {
         continue;
+      }
+
+      if (rule.type === 'db_uri') {
+        const password = connectionParts(secretValue)?.password || '';
+        if (PASSWORD_GAP.test(password) || (PASSWORD_TO_FILL_IN.test(password) && EXAMPLE_FILE.test(relative))) continue;
       }
 
       const matchIndex = match.index;
@@ -248,11 +310,16 @@ export function scanSecrets(file, options = {}) {
 
       // A stock user / password pair on a compose service host is a local default, not a leaked credential
       const devDefault = rule.type === 'db_uri' && isLocalDefaultConnection(secretValue);
+      const example = !devDefault && rule.type === 'db_uri' && isExampleConnection(secretValue, relative, inTest);
+      const readable = ['openai_key', 'high_entropy_secret'].includes(rule.type) && isReadable(made, inTest || EXAMPLE_FILE.test(relative) ? 2 : 4);
+      const wordsInTest = rule.type === 'aws_key' && inTest && !/\d/.test(secretValue);
+      const inApp = rule.type === 'gcp_key' && /(?:^|\/)(?:google-services\.json|GoogleService-Info\.plist)$/.test(relative); // shipped to every phone
+      const weak = devDefault || example || readable || wordsInTest || inApp;
       const finding = {
         ruleId: rule.id,
-        severity: devDefault ? 'MEDIUM' : rule.severity,
-        ...(devDefault ? { confidence: 'LOW' } : {}),
-        title: devDefault ? `${rule.name} (Local Development Default)` : `${rule.name} Exposed in Source`,
+        severity: weak ? 'MEDIUM' : rule.severity,
+        ...(weak ? { confidence: 'LOW' } : {}),
+        title: devDefault ? `${rule.name} (Local Development Default)` : example ? `${rule.name} (Example for a Private Host)` : inApp ? `${rule.name} (Part of the Mobile App)` : weak ? `${rule.name} (Reads Like Made-up Text)` : `${rule.name} Exposed in Source`,
         file: file.relative.replace(/\\/g, '/'),
         line: lineNo,
         secretType: rule.type,
@@ -268,14 +335,16 @@ export function scanSecrets(file, options = {}) {
 
   // SEC-011: a signing or session secret written into the code, directly or as the fallback of
   // an environment lookup. Short and low-entropy by nature, so the generic rule cannot see it.
-  if (APP_SECRET_EXTS.has(file.ext) && !isTestPath(file.relative) && !/(?:\.(?:spec|test)\.[cm]?[jt]sx?|(?:^|\/)test_[^/]*\.py|_test\.py)$/i.test(file.relative.replace(/\\/g, '/'))) {
+  if (APP_SECRET_EXTS.has(file.ext) && !isTestSource(file.relative) && !/(?:^|\/)test_[^/]*\.py$|_test\.py$/i.test(file.relative.replace(/\\/g, '/'))) {
     for (const { regex: source, fallback } of APP_SECRET_PATTERNS) {
       const regex = new RegExp(source);
       let match;
       while ((match = regex.exec(content)) !== null) {
         const value = match[2];
         if (/\$\{|<|>|process\.env|^\s*$/.test(value) || /^(.)\1*$/.test(value)) continue;
-        if (/example|dummy|placeholder|your[_-]|12345678/i.test(value)) continue;
+        if (/example|dummy|placeholder|your[_-]|12345678/i.test(value) || TO_FILL_IN.test(value)) continue;
+        // { "secret": "api-key", "version": "latest" } names an entry of a secret manager
+        if (/^['"]?secret['"]?\s*:/.test(match[0]) && /^\s*,\s*['"]?version['"]?\s*:/.test(content.slice(match.index + match[0].length))) continue;
         const lineNo = lineAt(content, match.index);
         const lineText = lines[lineNo - 1] || '';
         if (/^\s*(?:\/\/|#|\*)/.test(lineText)) continue;

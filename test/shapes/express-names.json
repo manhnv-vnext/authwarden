@@ -438,5 +438,87 @@
       "POST /new unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
+  },
+  {
+    "name": "app.all guard on the exact path",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.all('/admin', requireAuth);",
+        "app.post('/admin', save);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin protected"
+    ]
+  },
+  {
+    "name": "app.all guard does not cover paths below",
+    "want": "not protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.all('/admin', requireAuth);",
+        "app.post('/admin/users', save);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/users unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "app.all guard with a wildcard",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.all('/admin/*', requireAuth);",
+        "app.post('/admin/users', save);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/users protected"
+    ]
+  },
+  {
+    "name": "list of middleware with a guard",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const chain = [parseBody, requireAuth];",
+        "app.post('/orders', chain, save);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "list of middleware without a guard",
+    "want": "not protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const chain = [parseBody, cors];",
+        "app.post('/orders', chain, save);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   }
 ]

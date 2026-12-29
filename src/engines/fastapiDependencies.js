@@ -3,6 +3,7 @@ import { getCode, getSkeleton, balancedRange } from '../utils/fileContext.js';
 import { createPyClasses, pyClasses } from './fastapiClasses.js';
 import { createPyScopes, laterBindings, splitTopLevel } from './fastapiScopes.js';
 import { createPyBodies, OTHER_TOKENS } from './fastapiBodies.js';
+import { createPyOptions } from './fastapiOptions.js';
 
 /**
  * FastAPI dependencies: which names are an auth check, and what a name leads to in other files.
@@ -102,6 +103,10 @@ const DEPENDS_ON_CALL = /\b(?:Depends|Security)\s*\(\s*(?:dependency\s*=\s*)?([A
 const PLUMBING = new Set(['db', 'database', 'conn', 'connection', 'engine', 'pool', 'uow', 'settings', 'config', 'repo', 'repository', 'service', 'services', 'store', 'storage', 'client', 'cache', 'logger', 'queue', 'factory']);
 const SECURITY_SCHEME = /^(?:[\w.]+\.)?(?:HTTPBearer|OAuth2PasswordBearer|OAuth2AuthorizationCodeBearer|HTTPBasic|HTTPDigest|APIKey(?:Header|Cookie|Query))\s*\(/;
 const DEPENDENCY_VALUE = /^(?:[\w.]+\.)?(?:Annotated\s*\[|(?:Depends|Security)\s*\()/;
+// cast(Callable[..., Any], get_user) is get_user
+const CAST = /\b(?:(?:typing|t)\s*\.\s*)?cast\s*\(\s*[^()]*,\s*([A-Za-z_][\w.]*)\s*\)/g;
+// Annotated[Platform, needs_scope("read")], me=needs_scope("read"): counts when the function returns Depends(...)
+const MARKER_CALL = /^([A-Za-z_][\w.]*)\s*\(/;
 const DEPENDENCY_LIST = /^[[(]\s*(?:[\w.]+\.)?(?:Depends|Security)\s*\(/;
 const MADE_BY_CALL = /^[A-Za-z_][\w.]*\s*\(/;
 // Checker(auto_error=False), Checker({Guest, User}): an object that may let everybody in
@@ -117,9 +122,17 @@ const MAX_DEFINITIONS = 20;
  */
 function dependencyNames(text, kind) {
   const names = [];
-  const take = (part) => { if (DOTTED_NAME.test(part)) names.push(part); };
+  const take = (part) => {
+    if (DOTTED_NAME.test(part)) names.push(part);
+    const call = part.match(MARKER_CALL);
+    if (call && !/^(?:[\w.]+\.)?(?:Depends|Security)$/.test(call[1]) && balancedRange(part, call[0].length - 1)[1] === part.length - 1) {
+      names.push({ name: call[1], args: part.slice(call[0].length, -1) });
+    }
+  };
+  // (Depends(skip_body), *SIGNED_IN)
+  if (kind === 'value' && /^[[(]/.test(text.trim())) splitTopLevel(text.trim().slice(1, -1)).forEach(p => { if (/^\*/.test(p.trim())) take(p.trim().slice(1).trim()); });
   if (kind === 'value') take(text.trim());
-  if (kind === 'list') splitTopLevel(text.trim().replace(/^[[(]|[\])]$/g, '')).forEach(take);
+  if (kind === 'list') splitTopLevel(text.trim().replace(/^[[(]|[\])]$/g, '')).forEach(p => take(p.trim().replace(/^\*\s*/, '')));
   if (kind === 'params') {
     for (const param of splitTopLevel(text.trim().replace(/^\(|\)$/g, ''))) {
       const m = param.match(/^\w+\s*(?::([^=]*))?(?:=([\s\S]*))?$/);
@@ -220,6 +233,7 @@ export function createPyDependencies(files, extraAuth = null) {
    * { file, made } for `gate = require_role("admin")`, null for anything else.
    */
   const definitionsOf = (file, name, hops = 0) => {
+    if (!DOTTED_NAME.test(name)) return [null]; // the ")" of make(a)(b)
     const key = `${relOf(file)}#${name}`;
     if (definitions.has(key)) return definitions.get(key);
     if (hops > MAX_HOPS) return [null];
@@ -321,28 +335,30 @@ export function createPyDependencies(files, extraAuth = null) {
   };
 
   const scopes = createPyScopes(files, { definitionsOf, importsOf, modulesOf, isAuthName: (name) => pyDependencyIsAuth(name) || Boolean(extraAuth?.test(name)) });
-  const bodies = createPyBodies({ resolve: scopes.lookup, functionAt: scopes.functionAt, inheritedBy: scopes.inheritedBy });
+  const bodies = createPyBodies({ resolve: scopes.lookup, functionAt: scopes.functionAt, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide });
 
   /**
    * What a text asks for: { direct } when it names an auth dependency itself, and what to follow:
    * [{ name }] for Depends(name), [{ name, args }] for Depends(factory(args)).
    */
-  const askedBy = (file, text, kind) => {
+  const askedBy = (file, source, kind) => {
+    const text = source.replace(CAST, '$1');
     const open = schemesIn(file, text);
     if (pyHasAuth(text, open, (alias) => isOpenAlias(file, alias)) || (extraAuth && extraAuth.test(text))) return { direct: true, follow: [] };
     const called = new Set([...text.matchAll(DEPENDS_ON)].map(m => m[1]));
-    const names = new Set([...called, ...dependencyNames(text, kind)]);
+    const found = dependencyNames(text, kind);
+    const names = new Set([...called, ...found.filter(n => typeof n === 'string')]);
     const calls = [...text.matchAll(DEPENDS_ON_CALL)].map(m => {
       const [from, to] = balancedRange(text, m.index + m[0].length - 1);
       return { name: m[1], args: text.slice(from + 1, to) };
     });
     // get_optional_user stays optional, even when it is built on a dependency that reads as strict
-    return { direct: false, follow: [...[...names].map(name => ({ name, called: called.has(name) })), ...calls.map(c => ({ ...c, called: true }))].filter(n => !open.has(n.name) && !readsOptional(n.name)) };
+    return { direct: false, follow: [...[...names].map(name => ({ name, called: called.has(name) })), ...calls.map(c => ({ ...c, called: true })), ...found.filter(n => n.name).map(n => ({ ...n, called: true, marker: true }))].filter(n => !open.has(n.name) && !readsOptional(n.name)) };
   };
 
   const placeOf = (file, asked, at, frame) => ({
     ...asked, file, at, frame,
-    key: `${relOf(file)}#${asked.called ? '' : ':'}${asked.name}${asked.args === undefined ? '' : `(${asked.args})`}@${scopes.scopeKey(file, at)}<${frame?.id || ''}`
+    key: `${relOf(file)}#${asked.called ? '' : ':'}${asked.marker ? '=' : ''}${asked.name}${asked.args === undefined ? '' : `(${asked.args})`}@${scopes.scopeKey(file, at)}<${frame?.id || ''}`
   });
 
   /**
@@ -363,6 +379,7 @@ export function createPyDependencies(files, extraAuth = null) {
           continue;
         }
         const defs = next.args === undefined ? scopes.lookup(next.file, next.name, next.at, next.frame)
+          : next.marker && !scopes.returnsDepends(next.file, next.name, next.at, next.frame) ? []
           : scopes.returnedBy(next.file, next.name, next.args, next.at, next.frame);
         const first = defs.find(d => d?.file);
         const node = { key: next.key, file: first ? relOf(first.file) : null, needsUser: false, doubt: null, asks: [], usedBy: [] };
@@ -378,7 +395,7 @@ export function createPyDependencies(files, extraAuth = null) {
           const places = asked.follow.map(n => placeOf(d.file, n, d.at ?? null, d.frame || null));
           todo.push(...places);
           const fn = d.index === undefined ? null : scopes.functionAt(d.file, d.index);
-          const body = fn && !readsOptional(next.name) ? bodies.judge(d.file, fn) : null;
+          const body = fn && !readsOptional(next.name) ? bodies.judge(d.file, fn, null, 0, d) : null;
           if (body?.doubt) node.doubt = node.doubt || `${next.name}()`;
           return { direct: Boolean(body?.checked), keys: places.map(p => p.key) };
         });
@@ -425,6 +442,13 @@ export function createPyDependencies(files, extraAuth = null) {
     return null;
   };
 
+  /** { checked, doubt } for the body of a view itself, see judgeView(). index: where its def starts. */
+  const viewGuard = (file, index, flask) => {
+    const word = getSkeleton(file).slice(Math.max(0, index - 40), index).match(/\basync[ \t]+$/);
+    const fn = scopes.functionAt(file, index - (word ? word[0].length : 0));
+    return fn ? bodies.judgeView(file, fn, flask) : null;
+  };
+
   /**
    * What the decorators of a Flask view do with a caller who is not signed in, for the ones that the
    * project wrote itself: { checked: name } when one always turns such a caller away, { doubt: name }
@@ -442,6 +466,22 @@ export function createPyDependencies(files, extraAuth = null) {
     return doubt && { doubt };
   };
 
+  /**
+   * The router that a call like build_router(db) returns: { file, name, scope, calls, open }, or null.
+   * calls, open: every place that calls the function, see callsOf().
+   */
+  const madeRouter = (file, callee, at) => {
+    const defs = scopes.lookup(file, callee, at);
+    const fn = defs.length === 1 && defs[0]?.index !== undefined ? scopes.functionAt(defs[0].file, defs[0].index) : null;
+    if (!fn) return null;
+    const home = defs[0].file;
+    const returned = [...getSkeleton(home).slice(...fn.body).matchAll(/\breturn\b[ \t]*([^\n]*)/g)]
+      .filter(m => scopes.around(home, fn.body[0] + m.index)[0] === fn).map(m => m[1].trim());
+    const router = routersIn(home).filter(r => r.name === returned[0] && r.scope[0] === fn.body[0]);
+    if (router.length !== 1 || returned.some(r => r !== returned[0])) return null;
+    return { file: home, name: returned[0], scope: fn.body[0], ...scopes.callsOf(home, fn) };
+  };
+
   const { viewNeedsUser, routerClass } = createPyClasses({ definitionsOf, needsUser });
 
   return {
@@ -449,6 +489,8 @@ export function createPyDependencies(files, extraAuth = null) {
     needsUser,
     mayNeedUser,
     decoratorGuard,
+    viewGuard,
+    madeRouter,
     viewNeedsUser,
     /**
      * The routers a file creates: APIRouter(), FastAPI(), Flask's Blueprint() and Flask(), and classes

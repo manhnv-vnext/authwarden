@@ -264,6 +264,17 @@ export function surely(skel, codeText = skel) {
   return out;
 }
 
+/** True when a body fills req.user with a value taken straight from the params, the query or the body of the request. */
+function loadsChosenUser(skel) {
+  const chosen = /\b(?:req|request)\.(?:params|query|body)\b/;
+  const sets = [...skel.matchAll(/\b(?:req|request)\.user\s*=(?!=)\s*([^;\n]*)/g)].map(m => m[1]);
+  return sets.length > 0 && sets.every(value => chosen.test(value) || [...value.matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)].some(([name]) => {
+    const word = name.replace(/\$/g, '\\$');
+    const from = skel.match(new RegExp(`\\b(?:const|let|var)\\s+(?:${word}|\\{[^{}]*(?<![\\w$])${word}(?![\\w$])[^{}]*\\})\\s*=(?!=)\\s*([^;\\n]*)`));
+    return Boolean(from) && chosen.test(from[1]);
+  }));
+}
+
 /**
  * True when a function body enforces auth:
  *  - it calls something that rejects on its own (not inside a try/catch that swallows the error), or
@@ -276,8 +287,10 @@ export function surely(skel, codeText = skel) {
  *   goes back to the caller); options.identities: more variables that hold the caller's identity;
  *   options.swallowed: try ranges whose errors are dropped, when the body given is only a part
  */
-export function bodyEnforces(skel, codeText = skel, extraAuth = null, options = {}) {
-  if (hasEnforcingCall(skel, options) || Boolean(extraAuth && extraAuth.test(skel))) return true;
+export function bodyEnforces(source, codeText = source, extraAuth = null, options = {}) {
+  if (hasEnforcingCall(source, options) || Boolean(extraAuth && extraAuth.test(source))) return true;
+  // req.user = users[req.params.id] is the record that the caller asked for, not the caller
+  const skel = loadsChosenUser(source) ? source.replace(/\b(req|request)\.user\b/g, '$1.____') : source;
   const vars = new Set([...identityVariables(skel), ...(options.identities || [])]);
   const names = [...vars].map(v => v.replace(/\$/g, '\\$'));
   const subject = '(?:' + [
@@ -367,6 +380,25 @@ export function prefixCovers(prefix, routePath, { caseInsensitive = false } = {}
   if (caseInsensitive) { p = p.toLowerCase(); r = r.toLowerCase(); }
   if (p === '') return true;
   return r === p || r.startsWith(p + '/');
+}
+
+/** app.all(path, guard) matches whole paths, unlike use: '/admin' is only /admin, '/admin/*' what is below it. */
+function allCovers(pattern, routePath) {
+  const clean = (p) => ('/' + String(p).toLowerCase()).replace(/\/{2,}/g, '/').replace(/(?!^)\/$/, '');
+  const p = clean(pattern);
+  const r = clean(routePath);
+  if (/^\/?(?:\{\/?)?\*\w*\}?$/.test(p)) return true;
+  const optional = p.match(/^(.*?)\/?\{\/?\*\w*\}$/); // /admin{/*rest}: also /admin itself
+  if (optional) return r === optional[1] || r.startsWith(optional[1] + '/');
+  const star = p.search(/\(?\.?\*/);
+  if (star !== -1) return r.startsWith(p.slice(0, star)) && (p[star - 1] !== '/' || r.length > star);
+  const [a, b] = [p.split('/'), r.split('/')];
+  return a.length === b.length && a.every((part, i) => part === b[i] || part.startsWith(':'));
+}
+
+/** True when a guard found by collectExpressGuards covers a path. */
+export function guardCovers(guard, routePath) {
+  return !guard.prefixes || guard.prefixes.some(p => (guard.all ? allCovers(p, routePath) : prefixCovers(p, routePath, { caseInsensitive: true })));
 }
 
 /**
@@ -1138,7 +1170,12 @@ function collectPyIncludes(files, pyDependencies) {
       else if (importedNames.has(first)) routerVar = importedNames.get(first);
       const dotted = modules.get(local);
       let target = dotted ? resolvePyModule(pyRels, dotted, rel(file)) : null;
-      if (!target && dotted) {
+      const made = /^\s*[\w.]+\s*\(/.test(argsSkel) && !isTestSource(rel(file)) ? pyDependencies.madeRouter(file, first, o) : null;
+      if (made) {
+        // include_router(build_router(db)): the routes are in build_router()
+        target = rel(made.file);
+        routerVar = `${made.name}@${made.scope}`;
+      } else if (!target && dotted) {
         // from .auth import auth as auth_blueprint -> no auth/auth.py, so auth is a variable of the auth module
         const cut = dotted.lastIndexOf('.');
         target = resolvePyModule(pyRels, dotted.slice(0, cut) || '.', rel(file));
@@ -1162,6 +1199,7 @@ function collectPyIncludes(files, pyDependencies) {
       const receiver = pyDependencies.routerAt(file, m[1], m.index);
       const inherited = Boolean(receiver?.guarded);
       sites.get(key).push({
+        made,
         guarded: listed || inherited,
         doubt: listed || inherited ? null : pyDependencies.mayNeedUser(file, list, 'list', o) || receiver?.doubt || null,
         prefix,
@@ -1169,6 +1207,13 @@ function collectPyIncludes(files, pyDependencies) {
         evidence: listed || !inherited ? `include_router dependencies (${rel(file)})` : `router dependencies on ${m[1]} (${rel(file)})`
       });
     }
+  }
+  // Routers of build_router() that go somewhere else as well: what guards them there is not known
+  for (const list of sites.values()) {
+    const { made } = list[0];
+    if (!made || (!made.open && made.calls.length === list.length)) continue;
+    const guarded = list.some(x => x.guarded);
+    for (const x of list) Object.assign(x, { guarded: false, doubt: guarded ? 'where the router is included' : x.doubt, parent: null });
   }
   // A router included into another router inherits that router's own prefix and dependencies
   const out = new Map();
