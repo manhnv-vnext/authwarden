@@ -1034,5 +1034,72 @@
       "POST /api/posts unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
+  },
+  {
+    "name": ".gitignore: /memory/ does not hide a nested memory folder",
+    "want": "not protected",
+    "files": {
+      ".gitignore": [
+        "/memory/",
+        ""
+      ],
+      "app/api/memory/[id]/route.js": [
+        "import { NextResponse } from 'next/server';",
+        "import { db } from '@/lib/db';",
+        "",
+        "export async function DELETE(req, { params }) {",
+        "  await db.memory.delete({ where: { id: params.id } });",
+        "  return NextResponse.json({ ok: true });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/memory/[id] unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": ".gitignore: /app/ still hides the root folder",
+    "want": "no AUTH-002",
+    "files": {
+      ".gitignore": [
+        "/app/",
+        ""
+      ],
+      "app/api/memory/[id]/route.js": [
+        "import { NextResponse } from 'next/server';",
+        "import { db } from '@/lib/db';",
+        "",
+        "export async function DELETE(req, { params }) {",
+        "  await db.memory.delete({ where: { id: params.id } });",
+        "  return NextResponse.json({ ok: true });",
+        "}",
+        ""
+      ]
+    },
+    "result": []
+  },
+  {
+    "name": ".gitignore: memory/ hides the folder at any depth",
+    "want": "no AUTH-002",
+    "files": {
+      ".gitignore": [
+        "memory/",
+        ""
+      ],
+      "app/api/memory/[id]/route.js": [
+        "import { NextResponse } from 'next/server';",
+        "import { db } from '@/lib/db';",
+        "",
+        "export async function DELETE(req, { params }) {",
+        "  await db.memory.delete({ where: { id: params.id } });",
+        "  return NextResponse.json({ ok: true });",
+        "}",
+        ""
+      ]
+    },
+    "result": []
   }
 ]
