@@ -5,6 +5,9 @@ import { readText, getLines } from '../utils/fileContext.js';
  * Audits Dockerfiles, Docker Compose, Kubernetes manifests, and Terraform files.
  */
 
+// A comment, or a setting that only names the path: DOCKER_SOCKET=/var/run/docker.sock
+const SOCKET_NOT_MOUNTED = /^\s*(?:#|\/\/)|\b[A-Z][A-Z0-9_]*["']?\s*[=:]\s*["']?(?:unix:\/\/)?\/var\/run\/docker\.sock|^\s*(?:-\s*)?value:/;
+
 export function scanIaC(file) {
   const findings = [];
   const fileName = file.name.toLowerCase();
@@ -17,17 +20,24 @@ export function scanIaC(file) {
   // 1. Dockerfile Analysis
   if (fileName === 'dockerfile' || fileName.startsWith('dockerfile.')) {
     let hasUser = false;
-    
+    let rootUserIdx = -1;
+
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
       if (line.startsWith('#')) continue;
 
       if (/^FROM\s+/i.test(line)) {
         hasUser = false; // Reset for each build stage
+        rootUserIdx = -1;
       }
 
-      if (/^USER\s+/i.test(line)) {
-        hasUser = true;
+      const userMatch = /^USER\s+(\S+)/i.exec(line);
+      if (userMatch) {
+        // The last USER of the stage wins, and naming root (or uid 0) explicitly
+        // still runs as root: only a non-root user counts.
+        const isRoot = /^(?:root|0)(?::\S*)?$/i.test(userMatch[1]);
+        hasUser = !isRoot;
+        rootUserIdx = isRoot ? i : -1;
       }
 
       // Insecure curl pipe. The shell must be a whole word: "| sha256sum" is the checksum check
@@ -46,7 +56,8 @@ export function scanIaC(file) {
       }
 
       // Hardcoded Secret in ENV
-      if (/^[ \t]*ENV[ \t]+.*(?:SECRET|PASSWORD|TOKEN|API_KEY|PRIVATE_KEY)[ \t]*=/i.test(line)) {
+      if (/^[ \t]*ENV[ \t]+.*(?:SECRET|PASSWORD|TOKEN|API_KEY|PRIVATE_KEY)[ \t]*=/i.test(line) &&
+          !/^[ \t]*ENV[ \t]+(?:VITE|NEXT_PUBLIC|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC)_\w+[ \t]*=\S*[ \t]*$/i.test(line)) { // built into the pages that every visitor gets
         findings.push({
           ruleId: 'IAC-010',
           severity: 'CRITICAL',
@@ -84,13 +95,14 @@ export function scanIaC(file) {
       // The final stage is the image that runs: anchor there, not on a comment or a build stage
       let fromIdx = -1;
       lines.forEach((l, idx) => { if (/^\s*FROM\s/i.test(l)) fromIdx = idx; });
+      const anchorIdx = rootUserIdx !== -1 ? rootUserIdx : fromIdx;
       findings.push({
         ruleId: 'IAC-001',
         severity: 'MEDIUM',
         title: 'Container Default Execution as Root',
         file: relPath,
-        line: fromIdx === -1 ? 1 : fromIdx + 1,
-        snippet: (fromIdx === -1 ? lines[0] : lines[fromIdx]) || 'FROM ...',
+        line: anchorIdx === -1 ? 1 : anchorIdx + 1,
+        snippet: (anchorIdx === -1 ? lines[0] : lines[anchorIdx]) || 'FROM ...',
         description: 'Dockerfile does not specify a non-root USER directive. If the application is compromised, the attacker has root privileges.',
         remediation: 'Add a non-privileged user: RUN addgroup -S app && adduser -S app -G app \\n USER app'
       });
@@ -105,7 +117,7 @@ export function scanIaC(file) {
       const line = lines[i];
 
       // Docker socket mount
-      if (line.includes('/var/run/docker.sock')) {
+      if (line.includes('/var/run/docker.sock') && !SOCKET_NOT_MOUNTED.test(line)) {
         findings.push({
           ruleId: 'IAC-004',
           severity: 'CRITICAL',

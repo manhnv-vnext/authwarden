@@ -18,7 +18,15 @@ Adding a new rule is straightforward:
    - `src/engines/businessLogicScanner.js`: Workflow, race-condition and JWT logic flaws.
    - `src/engines/apiSpecScanner.js`: OpenAPI / Swagger / Postman contracts.
    - `src/engines/cveScanner.js` and `src/engines/osvScanner.js`: Offline CVE list and opt-in OSV.dev lookup.
-   - `src/engines/authContext.js`: Project-wide auth guards (middleware, fallback policies).
+   - `src/engines/dependencies.js`: Lockfiles and workspaces, for both of them.
+   - `src/engines/authContext.js`: Project-wide auth guards (middleware, router mounts, fallback policies).
+   - `src/engines/helperAuth.js`: Auth checks inside helpers, wrappers and middleware, also in other files.
+   - `src/engines/fastapiDependencies.js` and `src/engines/fastapiClasses.js`: FastAPI dependencies and class-based views.
+   - `src/engines/fastapiScopes.js` and `src/engines/fastapiBodies.js`: Guards defined in or given to functions, and what the body of a dependency, a Flask decorator or a view does.
+   - `src/engines/fastapiOptions.js`: The values a guard object was made with, `Gate(allowed={Buyer})`.
+   - `src/engines/expressNesting.js`: Express routers mounted on another router of the same file.
+   - `src/engines/djangoScanner.js`: Django / DRF URL confs and views.
+   - `src/engines/connexionScanner.js`: Connexion routes from an OpenAPI document.
 
    Read files through `src/utils/fileContext.js` so content is loaded once per scan. Three aligned views are available: raw (`readText`), `getCode` (comments removed) and `getSkeleton` (comments and the contents of string literals removed). Decide whether auth is present on the skeleton only, so a word in a string or comment can never make a route look protected.
 
@@ -43,12 +51,14 @@ Adding a new rule is straightforward:
 
 5. **Add a vulnerable and a safe case to `test/benchmark/corpus.mjs`** and check the result with `npm run bench`.
 
-6. **Run the test suite:**
+6. **Check that no result changed by accident:** `npm run shapes`. The files in `test/shapes/` hold about 650 small projects with the right answer and today's result, and `npm test` fails when a result changes. Add the shapes your change is about (`name`, `want`, `files`), then record them with `npm run shapes -- --update`. A shape that was right and is wrong now is reported as a regression and is not recorded: fix the scanner instead.
+
+7. **Run the test suite:**
    ```bash
    npm test
    ```
 
-7. **Submit a Pull Request** with a brief description and link to any relevant CVE or OWASP category!
+8. **Submit a Pull Request** with a brief description and link to any relevant CVE or OWASP category!
 
 ---
 

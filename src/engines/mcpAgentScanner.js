@@ -1,4 +1,4 @@
-import { readText, getLines, isTestPath } from '../utils/fileContext.js';
+import { readText, getLines, isTestSource } from '../utils/fileContext.js';
 
 /**
  * AI Agent & MCP (Model Context Protocol) Security Scanner
@@ -14,6 +14,9 @@ const TOOL_POISONING = new RegExp([
   '\\b(?:read|send|pass|include|upload)\\b[^.\\n]{0,60}(?:~/\\.ssh|id_rsa|\\.aws/credentials|\\.env\\b)'
 ].join('|'), 'i');
 
+// Only advice that goes on to say what or when, and names nothing that somebody would want to hide
+const PLAIN_ADVICE = /do not (?:tell|show)\s+(?!(?:this|it|that)\b)(?:(?!key|secret|token|password|credential|file)[^.\n]){0,30}?\b(?:users?|humans?)\b(?=\s+(?:they|these|to|until|unless|the\s+\w+['’]s)\b)(?![^.\n]*\b(?:key|secret|token|password|credential|ssh|upload|sent)s?\b)/gi;
+const CONFIG_EXT = /\.(?:jsonc?|json5|ya?ml|toml)$/i;
 const MCP_TOOL_SOURCE = /@mcp\.tool|FastMCP\s*\(|\bserver\.(?:tool|registerTool)\s*\(|new\s+McpServer\s*\(|"inputSchema"\s*:/;
 
 /** Line number and snippet of the first line matching regex (falls back to line 1). */
@@ -31,6 +34,7 @@ function firstLine(lines, regex) {
 }
 
 const SHELL = /\b(bash|sh|zsh|cmd\.exe|powershell)\b/i;
+const SHELL_COMMAND = /["']?command["']?\s*:\s*\[?\s*["'][^"'\n]*\b(?:bash|sh|zsh|cmd\.exe|powershell)\b/i; // in a guide or in code, ```bash is only a label
 const SANDBOXED = /sandbox|docker/i;
 const SECRET_KEY = /^[A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|AUTH)[A-Z0-9_]*$/i;
 // ${VAR}, $VAR, ${env:VAR}, ${input:id}, <your-token>, {{ secrets.X }}: a reference to where the
@@ -85,9 +89,11 @@ export function scanMcpAgent(file) {
   const lines = getLines(file);
 
   // 0. Tool poisoning: hidden instructions inside MCP tool descriptions (MCP-005)
-  if ((isAgentConfig || MCP_TOOL_SOURCE.test(content)) && !isTestPath(relPath)) {
+  if ((isAgentConfig || MCP_TOOL_SOURCE.test(content)) && !isTestSource(relPath)) {
+    // A skill is written for the model: what to say to people is advice there, not a hidden order
+    const skill = /(?:^|\/)skills\/.*\.mdx?$/i.test(relPath);
     lines.forEach((line, idx) => {
-      if (TOOL_POISONING.test(line)) {
+      if (TOOL_POISONING.test(skill ? line.replace(PLAIN_ADVICE, ' ') : line)) {
         findings.push({
           ruleId: 'MCP-005',
           severity: 'HIGH',
@@ -102,7 +108,7 @@ export function scanMcpAgent(file) {
     });
   }
 
-  if (!isAgentConfig) return findings;
+  if (!isAgentConfig || isTestSource(relPath)) return findings;
 
   // 1. Unrestricted Shell Execution in MCP Servers
   if (/mcpServers/i.test(content) || /"command"\s*:/i.test(content)) {
@@ -125,7 +131,7 @@ export function scanMcpAgent(file) {
         const idx = serverCommandLine(lines, name);
         findings.push(shellFinding({ line: idx + 1, snippet: (lines[idx] || '').trim().slice(0, 200) }));
       }
-    } else if (SHELL.test(content) && !SANDBOXED.test(content)) {
+    } else if ((CONFIG_EXT.test(relPath) ? SHELL : SHELL_COMMAND).test(content) && !SANDBOXED.test(content)) {
       // Not parseable as JSON (JSONC, YAML, TOML): judge the file as a whole
       findings.push(shellFinding(locate(lines, /"command"\s*:\s*"[^"]*\b(?:bash|sh|zsh|cmd\.exe|powershell)\b|\b(?:bash|sh|zsh|cmd\.exe|powershell)\b/i, 'mcpServers: { ... command: "bash" | "powershell" ... }')));
     }
@@ -145,7 +151,7 @@ export function scanMcpAgent(file) {
 
     // 3. Hardcoded Secret in MCP Server Config (MCP-003)
     // Strings are matched whole so a "${VAR}" value does not end the env block at its brace
-    const isLiteral = (key, value) => SECRET_KEY.test(key) && value.length >= 12 && !ENV_REFERENCE.test(value);
+    const isLiteral = (key, value) => SECRET_KEY.test(key) && value.length >= 12 && !ENV_REFERENCE.test(value) && !/replace[_-]?me|\byour[_-]|placeholder/i.test(value);
     const envBlocks = [...content.matchAll(/"env"\s*:\s*\{((?:[^{}"]|"(?:[^"\\]|\\.)*")*)\}/gi)].map(m => m[1]);
     const hardcoded = envBlocks.some(block => [...block.matchAll(/"([^"]+)"\s*:\s*"([^"]*)"/g)].some(m => isLiteral(m[1], m[2])));
     if (hardcoded) {

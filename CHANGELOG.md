@@ -1,5 +1,105 @@
 # Changelog
 
+## 1.21.0
+
+### Fixed
+- Express: routes that were not listed at all. A router was only found when it came first after `const`, `let` or `var`. It is now found anywhere in a declaration list (`const { db } = ctx, r = Router();`) and when it is assigned later (`let r; r = Router();`). The same holds for route files loaded with `require` in such a list, which now keep their prefix and guard. These routes are new in the inventory, so an open one can show a new finding.
+- FastAPI: false alarms in apps that are built by functions.
+  - A guard given to a function that builds a router (`build_router(admin_only=admin_only)` with `Depends(admin_only)` inside) is followed to every caller. All of them have to give a guard; calls in tests do not count.
+  - A guard defined inside a function counts for the routes in that function, and hides one with the same name outside.
+  - `Depends(feature("chat", current_user))`: the function that `feature()` returns is read with the arguments of this call.
+- FastAPI: the body of a dependency is read. One that refuses every caller it cannot identify is a guard whatever its name: it looks up a session and raises 401 when there is none, decodes a JWT, or verifies a token in a helper. Only checking that a header is there is not enough. `require_principal` and names like it are recognised.
+- FastAPI: a guard kept in a variable is followed: `gate = require_permission("orders")`, `signed_in = Depends(current_user)` as a default value, `dependencies=ADMIN_ONLY`, and a tuple in `dependencies=(...)`. An object that is called, `Depends(Checker("orders"))`, is read through its `__call__`, also an inherited one. `router: APIRouter = APIRouter(...)` keeps its prefix and guard; some of these routes were not listed.
+- FastAPI: a guard that is told whom to let in is read with the values it was made with. `Gate(allowed={Buyer})` whose `__call__` lets anonymous callers through only `if Anonymous in self.allowed` protects the route; `Gate(allowed={Buyer, Anonymous})` does not. The values have to be written out in the code and must not change afterwards, otherwise the route stays `unknown`.
+- FastAPI: `include_router(build_router(db), prefix="/api", dependencies=[...])`: the routes inside `build_router()` get the prefix and the guard, when every call of the function is included that way. `Depends(cast(Type, get_user))` is read as `Depends(get_user)`.
+- FastAPI and Flask: a view that checks the caller itself is read. `if not hmac.compare_digest(expected, x_signature): raise HTTPException(403)` before anything else makes the route `protected`. A check that comes after some work, or that some requests can pass by, makes a FastAPI route `unknown`.
+- FastAPI: more ways to write a dependency are followed: `dependencies=(Depends(skip_body), *SIGNED_IN)`, and `Annotated[Buyer, needs("read")]` when `needs()` returns `Depends(...)`. A guard that weighs two optional callers, or lets some requests through and refuses the others, is `unknown`.
+- Next.js: folders in brackets and slots are not part of the address: `app/(shop)/cart/route.ts` is `/cart`. The middleware matcher is compared with that address.
+- `AUTH-003`: a query behind an admin-only decorator (`@admins_only`, `@admin_required`, `@staff_member_required`) is a `LOW` note. Deleting an object by the id of one that was loaded in the same function is not reported a second time.
+- Flask: a decorator that the project wrote itself (`@admins_only`) is read. The route is `protected` when the wrapper calls the view only for a caller who is signed in, and `unknown` when it refuses some callers.
+- Express: a router that is mounted on another one of the same file gets the guards of that mount, `app.use('/orders', requireAuth, orders)` or `app.use('/orders', requireAuth)` before it.
+- Express: a list of middleware is followed, also from another file: `module.exports.adminApi = [cors, requireAuth]`.
+- Routes in an `e2e/` directory next to the source are test helpers and are no longer listed. `src/e2e/` is still read.
+- `SEC-008`: a private key header without key material (`-----BEGIN PRIVATE KEY-----\n...`, a sentence about keys) is no finding.
+- `SAST-001`: values bound to a finished query (`prepare("... ?").run(value)`) and placeholders filled with a constant of the same file are no finding.
+- `SAST-006`: HTML that goes through a sanitizer (`sanitizeHtml(bio)`) is no finding, nor is a variable that only holds such a result.
+  The same goes for a stylesheet that is imported and for a constant with fixed text.
+- `SEC-007`: a password that is only a gap to fill in (`***`, `[password]`, `{password}`) is no finding. In tests, examples and docs, an ordinary password for a host that cannot be reached from outside (`localhost`, `db`, `10.0.0.5`, `db.internal`) is `MEDIUM` with `confidence: LOW`. Public hosts, generated passwords and code that runs stay `CRITICAL`.
+- Secrets that cannot be real are no finding: AWS key IDs with a `0`, `1`, `8` or `9` in them (AWS never issues those), Slack webhook addresses that are too short, keys that repeat one character, private keys that are cut off, PostHog project keys (`phc_...`, public by design), names of entries in a secret manager, and gaps such as `YOUR_TOKEN`. Keys made of words (`sk-invalid-for-tests-only`) and the Google key in `google-services.json` are `MEDIUM` with `confidence: LOW`. Complete private keys stay `CRITICAL`, also in tests.
+- `SAST-001`: a generated id (`${randomUUID()}`) in a query is no finding. A query in a migration, seed or maintenance script is `MEDIUM` with `confidence: LOW`, unless the line reads a request.
+- `SAST-004`: an address whose host is written in the code (`${API_BASE}/users/${id}`, or a variable that only holds a fixed URL) is no finding.
+- `SAST-006`: the output of a syntax highlighter is no finding, and a value in a `<style>` element is `MEDIUM`.
+- `*.test.ts`, `*.spec.js`, `*_test.go`, `__mocks__/`, `testdata/` and `loadtest/` count as tests for the code, secret and MCP rules, also next to the source.
+- `MCP-001`: a code block in a guide (```` ```bash ````) is not a server that starts a shell. `MCP-005`: advice in a skill, "do not tell users they need to ...", is not a hidden order; hiding a step, a file or a key still is.
+- `IAC-010`: a build variable that ends up in the pages (`VITE_...`, `NEXT_PUBLIC_...`) is no secret.
+- `IAC-004`: a comment about the Docker socket, or a setting with its path, is not a mount.
+- Express: wrong `protected`.
+  - `app.all('/admin', requireAuth)` guards only `/admin`. Routes below it, such as `/admin/users`, were labelled `protected` as well; that needs `/admin/*` or `app.use`.
+  - A middleware that fills `req.user` with the record named in the URL (`users[req.params.id]`) is no check.
+- FastAPI: wrong `protected`.
+  - Two functions in a file that each create a `router`: the routes of one no longer take over the `dependencies` of the other.
+  - A guard that is replaced on one line (`if DEBUG: gate = anyone`) no longer counts as the guard.
+  - `Depends(get_auth_service)`: a service, client or repository with `auth` in its name is not a check. Login routes often have one, so an open route can show a new finding.
+  - A page token, CSRF token or upload token does not say who is calling.
+
+### Changed
+- FastAPI and Flask routes can be `unknown`: a dependency that may refuse the caller, but not provably on every request, or a guard given to a router factory whose callers cannot be seen. They were `unprotected`. `AUTH-002` on such a route is `MEDIUM` with `confidence: LOW`, as for Express, Fastify and Django.
+
+## 1.20.1
+
+### Fixed
+- Django: a decorator listed under `authIdentifiers` counts on a method (`@my_gate` above `def post`) and inside `@method_decorator(my_gate, name='dispatch')`. On a method it had the opposite effect: the route went from `unknown` to `unprotected`.
+- `authwarden routes` without any result names Django and Connexion among the supported frameworks.
+- Documentation brought up to date: numbers measured again on the sample projects, new sections for FastAPI and Connexion, the security policy, and the case studies. An example in the README added `appendUserId` to `authIdentifiers`; only names that reject anonymous callers belong there.
+
+## 1.20.0
+
+### Added
+- Vulnerable versions: `bun.lock` is read, like the npm, yarn and pnpm lockfiles.
+
+### Fixed
+- FastAPI: false alarms.
+  - A dependency is followed by name to the place that defines it, also in another file: `me: CurrentActiveUser` with `CurrentActiveUser = Annotated[User, Depends(get_current_active_user)]`, and `Depends(get_verified_user)` with `def get_verified_user(user=Depends(get_current_user))`.
+  - Class-based views (`@cbv(router)`): a user on the class, or on one of its bases, counts for each route in the class.
+  - Routers: a class built on `APIRouter` that adds `dependencies=[...]`, a guarded router that is imported from another file, and a router or an app with `dependencies` that includes other routers.
+  - Optional users stay `unprotected`.
+- FastAPI: a wrong `protected`. A scheme such as `OAuth2PasswordBearer()` only looks for a credential and does not check it. That was known only when the scheme was declared in the same file; now it is also known when it is imported, or used through an alias such as `TokenDep`. Such a route can show a new finding.
+- Django: a view that a package exports again (`from .order import OrderView` in `views/__init__.py`) is found. Its routes were `unknown`. They now have a label of their own, so an open one can show a new finding.
+- Django: AUTH-002 on an `unknown` route is `MEDIUM`, as it is for Express. Something is there that may be a guard, so it is a hint and does not stop a build with `--fail-on high`.
+- Express and Hono: false alarms. Guards with names like `requireJwtAuth` and `ensureSessionAuth` are recognised. A middleware in another file is also read when it has a type (`export const members: RequestHandler = ...`) or is made with `createMiddleware()`.
+- Express: routes in `*.spec.ts` and `*.test.js` files are no longer listed or reported, like those in a `tests/` folder. A guard that only a test puts in front of a router no longer makes its routes `protected`.
+- Vulnerable versions: false alarms in workspaces. With one lockfile at the root, each `package.json` below it was checked by the lowest version its range allows, not by the version in the lockfile: `"next": "^16.3.3"` was reported although the lockfile had 16.4.6. A package that the root lockfile does not list, such as an example, is still checked by its range.
+
+## 1.19.2
+
+### Fixed
+- Secrets: an Anthropic key (`sk-ant-api03-...`) was reported twice, once as an OpenAI key. With `--verify`, that second finding sent the key to OpenAI, and OpenAI's "invalid" answer was then shown for the Anthropic finding too, so a live key could look revoked. The key is now reported once and checked only with Anthropic. Admin and OAuth keys (`sk-ant-admin01-...`, `sk-ant-oat01-...`) are still reported as OpenAI keys. (Contributed by Vuap12 in #53.)
+- Ignored files: a `.gitignore` entry with a leading slash, such as `/memory/`, applies to the root folder only, as in git. It also hid every nested file or folder with that name, so their routes were missing from the inventory. A project with such entries can show new routes and findings. (Contributed by Vuap12 in #58.)
+- Secrets: missed findings. SEC-007 now reads Redis over TLS (`rediss://`) and connection strings with a password but no user name. The password is masked in the report. (Contributed by Vuap12 in #59.)
+- Docker: a missed finding. `USER root` and `USER 0` in the final stage are reported by IAC-001, on that line. Any `USER` line used to count as a non-root user. The last `USER` of the stage decides. (Contributed by Vuap12 in #54.)
+- API specs: a missed finding. SPEC-004 took `http://localhost.evil.com` and `http://localhost@evil.com` for the local machine. (Contributed by Vuap12 in #56.)
+- Supply chain: a missed finding. SUPPLY-002 also checks `optionalDependencies` for git dependencies that are not pinned to a commit. (Contributed by Vuap12 in #57.)
+- Vulnerable versions: pre-release versions are ordered as semver says, so `1.0.0-alpha.1` comes before `1.0.0-alpha.beta`. A vulnerable pre-release that was fixed in a later pre-release could be missed. (Contributed by Vuap12 in #55.)
+- Colours: `NO_COLOR` turns colours off also when it is set to an empty value, as no-color.org asks. (Contributed by Vuap12 in #52.)
+
+## 1.19.1
+
+### Fixed
+- Flask: a `url_prefix` given at `register_blueprint()` is applied when the blueprint is declared in the same file or imported under an alias (`from .auth import auth as auth_blueprint`), and it replaces the prefix given to `Blueprint()`, as Flask does. Routes were listed as `/login` instead of `/auth/login`. (Contributed by blazze-dev in #49, closes #1.)
+- Django: a missed finding. A class-based view whose `dispatch()` writes before it calls `super().dispatch()` was labelled `protected`, although the auth mixins and the DRF permission checks run only after that write. The route is now `unknown` and its finding has LOW confidence. A write that only a signed-in user reaches still counts as protected: inside `if request.user.is_authenticated:`, or after a branch that returns or raises for anonymous callers. (Contributed by ysfce in #46, closes #44.)
+- Django: a missed finding. AUTH-003 now reads `get_object_or_404(Order, pk=pk)`. A view that loads an object this way and never checks who owns it was not reported. An owner field in the lookup (`user=request.user`), `check_object_permissions()` after the lookup, or an owner comparison that raises or returns counts as a check. A branch that only logs does not, and neither does `if settings.STRICT and order.owner != request.user:`. These findings have LOW confidence. (Contributed by Vuap12 in #47, closes #45.)
+- Django: fewer false alarms from AUTH-003 after `Model.objects.get()`. `if order.owner != request.user:` followed by `raise PermissionDenied` or a `return` on the next line is recognised, also with `order.shop.owner`, `owner_id`, brackets, or `and not request.user.is_staff`. Still reported although it is safe: `if order.owner == request.user: return ...` with the `raise` at the end of the view. (Contributed by Vuap12 in #47.)
+- Django: fewer false alarms for a view that checks `request.user` in its body. The check still counts after an exit that can only answer 404 or 405, with `redirect_to_login()`, with `not request.user.is_authenticated or not request.user.is_active`, and after a call on a plain local collection (`seen = set()`, then `seen.add(1)`). (Contributed by Shahbaz Ahmed in #50.)
+- Django: a missed finding. A many-to-many `.set()` before the check (`post.tags.set([1])`) is a write, so the view is not `protected`. (Contributed by Shahbaz Ahmed in #50.)
+
+## 1.19.0
+
+### Added
+- Django and Django REST Framework routes are read: `urlpatterns` with `path()`, `re_path()` and `include()` prefixes, function and class-based views. Recognised guards are `@login_required`, `@permission_required`, `LoginRequiredMixin`, `PermissionRequiredMixin`, `LoginRequiredMiddleware`, DRF `permission_classes` with `DEFAULT_PERMISSION_CLASSES`, and a check of `request.user` at the start of the view. A decorator, mixin or permission class that AuthWarden does not know makes the route `unknown`, not `unprotected`. DRF routers (`include(router.urls)`) are reported as `unknown`. (Contributed by Shahbaz Ahmed in #38, closes #4.)
+
+### Fixed
+- AUTH-003 no longer counts an owner word in a TypeScript type as an ownership check. `const { userId } = jwt.decode(token) as { userId: string }` was clean, while the same line without the cast was HIGH. The same goes for `satisfies`, `const data: { userId: string } = ...`, `parse<{ userId: string }>(...)`, and `JSON.parse(...).userId`. A type on a value that comes from the session changes nothing. (Reported by Sunnatulla E. in a comment on the Medium write-up.)
+
 ## 1.18.1
 
 ### Fixed

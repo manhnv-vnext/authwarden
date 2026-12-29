@@ -46,7 +46,7 @@ test('detects GCP API key with hyphen and Anthropic API key', () => {
   const envFile = path.join(tmpDir, '.env');
   
   const gcpKey = 'AIzaSy' + 'D-abcdefABCDEF12345679abcdefABCDE';
-  const antKey = 'sk-ant-api03-' + 'x'.repeat(82);
+  const antKey = 'sk-ant-api03-' + 'Qz7Lm2Xc9Vb4'.repeat(3) + 'Tn5Rw8Kd1Hf6Gj3Ps0Yu'.repeat(2) + 'aB3dE6';
   const redisUri = ['redis:', '', 'default:pass@redis.cache.internal:6379'].join('/');
 
   const code = `GCP_KEY=${gcpKey}\nANTHROPIC_KEY=${antKey}\nREDIS_URL=${redisUri}\n`;
@@ -93,6 +93,41 @@ test('calculates Shannon entropy and detects high-entropy generic secret (SEC-01
   const sec10 = findings.find(f => f.ruleId === 'SEC-010');
   assert.ok(sec10, 'Expected SEC-010 for generic high entropy api_secret');
   assert.equal(sec10.severity, 'HIGH');
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('an Anthropic key is reported once, as Anthropic, not also as an OpenAI key', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-test-anthropic-'));
+  const envFile = path.join(tmpDir, '.env');
+  // Assembled at runtime so this file does not trip the scanner itself
+  const antKey = 'sk-ant-api03-' + 'xY9-'.repeat(21);
+  const openAiKey = 'sk-proj-' + 'aB3dE5fG7hJ9'.repeat(4);
+  fs.writeFileSync(envFile, `ANTHROPIC_KEY=${antKey}\nOPENAI_KEY=${openAiKey}\n`);
+
+  const findings = scanSecrets({ path: envFile, relative: '.env', name: '.env', ext: '' });
+  assert.deepEqual(findings.map(f => [f.ruleId, f.line]).sort((a, b) => a[1] - b[1]),
+    [['SEC-009', 1], ['SEC-003', 2]]);
+
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test('SEC-007 detects rediss:// and password-only redis:// credentials, redacted', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-test-sec007-'));
+  const envFile = path.join(tmpDir, '.env');
+  const tlsUri = ['rediss:', '', 'default:s3cr3t-value@cache.corp.internal:6380'].join('/');
+  const passwordOnlyUri = ['redis:', '', ':hunter2-value@cache.corp.internal:6379'].join('/');
+  const placeholderUri = ['redis:', '', ':${REDIS_PASSWORD}@cache.corp.internal:6379'].join('/');
+  const bareUri = ['rediss:', '', 'cache.corp.internal:6380'].join('/');
+  fs.writeFileSync(envFile, `REDIS_TLS_URL=${tlsUri}\nREDIS_URL=${passwordOnlyUri}\nREDIS_TEMPLATE=${placeholderUri}\nREDIS_BARE=${bareUri}\n`);
+
+  const findings = scanSecrets({ path: envFile, relative: '.env', name: '.env', ext: '' })
+    .filter(f => f.ruleId === 'SEC-007');
+  assert.deepEqual(findings.map(f => f.line), [1, 2]);
+  assert.ok(!findings[0].snippet.includes('s3cr3t-value'), findings[0].snippet);
+  assert.ok(findings[0].snippet.includes('***@cache.corp.internal'), findings[0].snippet);
+  assert.ok(!findings[1].snippet.includes('hunter2-value'), findings[1].snippet);
+  assert.ok(findings[1].snippet.includes('***@cache.corp.internal'), findings[1].snippet);
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

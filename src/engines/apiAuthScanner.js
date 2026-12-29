@@ -1,10 +1,12 @@
 import path from 'path';
-import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLines, isTestPath, lineAt, balancedRange, bodyBraceAfter, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLines, isTestSource, lineAt, balancedRange, bodyBraceAfter, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { nestedRouterGuards } from './expressNesting.js';
 import { helperAuth, firstWrite } from './helperAuth.js';
 import {
-  findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, pyHasAuth, pyOptionalSchemes, pySchemeNames, pyHookGuard, pyFunctionBody, importedPyRouter, pyHookGuards,
+  findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, guardCovers, pyHookGuard, pyFunctionBody, importedPyRouter, pyHookGuards,
   AUTH_IDENT, NON_ENFORCING, bodyEnforces, swallowingTries, guardArgEnforces, unlessPaths
 } from './authContext.js';
+import { createPyDependencies, pyDependencyList } from './fastapiDependencies.js';
 
 /**
  * API & Authorization Scanner
@@ -58,6 +60,75 @@ const RATE_LIMIT_SIGNALS = [
 const JS_ROUTE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
 // Per scanned project: request body keys the server fills in from the caller's identity.
 const serverSetBodyKeysMemo = new WeakMap();
+const TS_EXTS = new Set(['.ts', '.tsx', '.mts', '.cts']);
+/** End of the type expression that starts at `at` in a skeleton, or -1: `{ userId: string }[] | null`. */
+function typeEnd(skel, at) {
+  const CLOSE = { '{': '}', '[': ']', '(': ')', '<': '>' };
+  const limit = Math.min(skel.length, at + 2000);
+  const blank = (k) => { while (k < limit && /\s/.test(skel[k])) k++; return k; };
+  const group = (k) => {
+    const open = skel[k];
+    for (let depth = 0; k < limit; k++) {
+      if (skel[k] === open) depth++;
+      else if (skel[k] === CLOSE[open] && !(open === '<' && skel[k - 1] === '=') && --depth === 0) return k + 1;
+    }
+    return -1;
+  };
+  let k = blank(at);
+  for (;;) {
+    if (skel[k] === '|' || skel[k] === '&') k = blank(k + 1); // a leading bar, as in multi-line unions
+    const word = /^(?:(?:readonly|keyof|typeof)\s+)*[\w$]+(?:\s*\.\s*[\w$]+)*/.exec(skel.slice(k, k + 200));
+    if (word) k += word[0].length;
+    else if (/["'`]/.test(skel[k] || '')) {
+      const end = skel.indexOf(skel[k], k + 1);
+      if (end === -1 || end >= limit) return -1;
+      k = end + 1;
+    } else if (skel[k] === '{' || skel[k] === '(' || skel[k] === '[') k = group(k);
+    else return -1;
+    // Type arguments and array brackets belong to the operand they follow.
+    while (k !== -1 && (skel[k] === '<' || skel[k] === '[')) k = group(k);
+    if (k === -1) return -1;
+    const next = blank(k);
+    if (!/[|&]/.test(skel[next] || '') || skel[next + 1] === skel[next]) return k;
+    k = next;
+  }
+}
+const lineWithoutTypesMemo = new WeakMap();
+/**
+ * The code lines of a TypeScript file with the types of values blanked: `x as { userId: string }`,
+ * `x satisfies T`, `const x: { userId: string } = ...`, `<{ userId: string }>x`, `parse<{ userId: string }>(x)`,
+ * and the bodies of `type T = ...` and `interface T { ... }`.
+ * A type describes a value and checks nothing, so an owner word in it is no evidence of an
+ * ownership check. Signatures keep their types. Line numbers and columns do not move.
+ */
+function codeLinesWithoutTypes(file) {
+  if (!TS_EXTS.has(file.ext)) return getCodeLines(file);
+  if (lineWithoutTypesMemo.has(file)) return lineWithoutTypesMemo.get(file);
+  const skel = getSkeleton(file);
+  const spans = [];
+  for (const m of skel.matchAll(/\b(?:as|satisfies)\s+(?!const\b)|\b(?:const|let|var)\s+(?:\{[^{}]*\}|\[[^[\]]*\]|[\w$]+)\s*:|<(?=\s*\{)|\btype\s+[\w$]+\s*=(?!=)|\binterface\s+[\w$]+\s*(?=\{)/g)) {
+    if (/^(?:as|satisfies)/.test(m[0])) {
+      let prev = m.index - 1;
+      while (prev >= 0 && /\s/.test(skel[prev])) prev--;
+      if (!/[\w$)\]}"'`!]/.test(skel[prev] || '')) continue; // a name (`as = 1`), not a cast
+      if (/^\s*(?:import|export)\b/.test(skel.slice(skel.lastIndexOf('\n', m.index) + 1, m.index))) continue; // a renamed import
+    }
+    const from = m.index + m[0].length;
+    const to = typeEnd(skel, from);
+    if (to === -1) continue;
+    if (/:$/.test(m[0]) && !/^\s*(?:=(?![=>])|;|\n)/.test(skel.slice(to, to + 80))) continue;
+    if (m[0] === '<' && !/^\s*>/.test(skel.slice(to, to + 80))) continue;
+    spans.push([from, to]);
+  }
+  let lines = getCodeLines(file);
+  if (spans.length) {
+    const chars = getCode(file).split('');
+    for (const [from, to] of spans) for (let k = from; k < to; k++) if (chars[k] !== '\n') chars[k] = ' ';
+    lines = chars.join('').split('\n');
+  }
+  lineWithoutTypesMemo.set(file, lines);
+  return lines;
+}
 // Names of owner keys. A Server Action argument or a variable taken from the request with one of
 // these names is chosen by the caller, so it identifies nobody.
 const OWNER_WORD = 'user_?id|tenant_?id|owner_?id|org_?id|account_?id|author_?id|member_?id|customer_?id';
@@ -119,12 +190,18 @@ function paramNames(text) {
 const VERIFIED_IDENTITY = /\b(?:session|auth|claims|token|jwt|currentUser|viewer|me)\s*\??\.\s*(?:user\s*\??\.\s*)?(?:id|userId|user_id|sub|tenantId|orgId|accountId)\b|\b(?:verifySession|getSession|getServerSession|auth|currentUser|getUser|requireUser)\s*\(\s*\)/;
 
 
+// Between a name and its value: `: RequestHandler =`, `: MiddlewareHandler<Env> =`, and Hono's createMiddleware(
+const TYPE_ANNOTATION = '(?:\\s*:\\s*[\\w$.]+(?:<[^=;{}()]*>)?)?';
+const FUNCTION_VALUE = '\\s*=\\s*(?:createMiddleware(?:<[^=;{}()]*>)?\\s*\\(\\s*)?(?:async\\s*)?(?:function\\s*[\\w$]*\\s*)?';
+/** Matches a declaration up to the bracket of its parameters: function name(   const name = async ( */
+const namedFunction = (esc) => new RegExp(`\\bfunction\\s+${esc}\\s*\\(|\\b(?:const|let|var)\\s+${esc}${TYPE_ANNOTATION}${FUNCTION_VALUE}\\(`);
+
 /** Body range [open, close] of a function named `name` (or the default export when name is null) in a skeleton. */
 function functionBodyIn(skeleton, name) {
   let decl;
   if (name) {
     const esc = name.replace(/\$/g, '\\$');
-    decl = new RegExp(`\\bfunction\\s+${esc}\\s*\\(|\\b(?:const|let|var)\\s+${esc}\\s*=\\s*(?:async\\s*)?(?:function\\s*\\w*\\s*)?\\(`).exec(skeleton);
+    decl = namedFunction(esc).exec(skeleton);
   } else {
     decl = /\bexport\s+default\s+(?:async\s+)?function\s*[\w$]*\s*\(/.exec(skeleton);
   }
@@ -140,11 +217,28 @@ function functionBodyIn(skeleton, name) {
  */
 function exportedFunctionBodyIn(skeleton, name) {
   const esc = name.replace(/\$/g, '\\$');
-  const decl = new RegExp(`(?:\\bfunction\\s+${esc}|(?:\\b(?:const|let|var)\\s+${esc}|\\b(?:module\\s*\\.\\s*)?exports\\s*\\.\\s*${esc})\\s*=\\s*(?:async\\s*)?(?:function\\s*[\\w$]*\\s*)?)\\s*\\(`).exec(skeleton);
+  const decl = new RegExp(`(?:\\bfunction\\s+${esc}|(?:\\b(?:const|let|var)\\s+${esc}${TYPE_ANNOTATION}|\\b(?:module\\s*\\.\\s*)?exports\\s*\\.\\s*${esc})${FUNCTION_VALUE})\\s*\\(`).exec(skeleton);
   if (!decl) return null;
   const [, close] = balancedRange(skeleton, decl.index + decl[0].length - 1);
   const brace = bodyBraceAfter(skeleton, close, { arrow: !/\bfunction\b/.test(decl[0]) });
   return brace === -1 ? null : balancedRange(skeleton, brace);
+}
+
+/** True when a file sets `name` once, to a list of plain middleware names with an auth check among them. */
+function listHasGuard(skeleton, code, name, isAuthName, extraAuth) {
+  const word = `(?<![\\w$])${escapeRe(name)}`;
+  const set = [...skeleton.matchAll(new RegExp(`${word}\\s*(?::[^=;\\n]*)?=(?![=>])\\s*`, 'g'))];
+  if (set.length !== 1 || new RegExp(`${word}\\s*(?:\\.\\s*(?:splice|shift|pop|length|fill)\\b|\\[[^\\]]*\\]\\s*=(?!=))`).test(skeleton)) return false;
+  const open = set[0].index + set[0][0].length;
+  if (skeleton[open] !== '[' || !/(?:\b(?:const|let|var)\s+|\bexports\s*\.\s*)$/.test(skeleton.slice(0, set[0].index))) return false;
+  const close = balancedRange(skeleton, open)[1];
+  if (!/^\s*(?:as\s+const\s*)?(?:;|\n|$)/.test(skeleton.slice(close + 1))) return false; // [a, b].filter(...)
+  return splitRanges(skeleton, open + 1, close).some(([s, e]) => {
+    const item = skeleton.slice(s, e).trim();
+    if (!/^[A-Za-z_$][\w$.]*(?:\s*\([^()]*\))?$/.test(item) || NON_ENFORCING.test(code.slice(s, e))) return false;
+    const own = /^[\w$]+$/.test(item) ? exportedFunctionBodyIn(skeleton, item) : null;
+    return own ? bodyEnforces(skeleton.slice(own[0], own[1] + 1), code.slice(own[0], own[1] + 1), extraAuth) : isAuthName(item);
+  });
 }
 
 // A middleware that answers 401 / 403, passes control on otherwise and reads the caller's
@@ -209,7 +303,8 @@ function declStart(skeleton, index) {
 function routeReceivers(code, skeleton) {
   const receivers = new Map([['router', 'express'], ['app', 'express'], ['fastify', 'fastify']]);
   const importsExpress = /(?:\bfrom\s*|\brequire\s*\(\s*)['"]express['"]/.test(code);
-  const decl = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::\s*[\w$.<>]+\s*)?=\s*(?:await\s+)?(express\s*(?:\.\s*Router\s*)?\(|Router\s*\(|[Ff]astify\s*\(|require\s*\(\s*['"](express|fastify)['"]\s*\)\s*(?:\.\s*Router\s*)?\()/g;
+  // Any place in a declaration list: const { db } = ctx, r = Router(), auth = ctx.requireAuth;
+  const decl = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?::\s*[\w$.<>]+\s*)?=\s*(?:await\s+)?(express\s*(?:\.\s*Router\s*)?\(|Router\s*\(|[Ff]astify\s*\(|require\s*\(\s*['"](express|fastify)['"]\s*\)\s*(?:\.\s*Router\s*)?\()/g;
   for (const m of code.matchAll(decl)) {
     if (!/\w/.test(skeleton[m.index])) continue; // inside a string or comment
     if (receivers.has(m[1])) continue;
@@ -244,8 +339,8 @@ function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth,
       guards.push({ receiver: h[1], prefixes: null, index: h.index, scope: scopeOf(h.index), line: lineOf(code, h.index), label: `${h[1]}.addHook(auth)` });
     }
   }
-  // app.all('/admin/*', requireAuth) runs the guard for every method under the path, like use
-  const useRe = new RegExp(`(?<![\\w$])(${namesOf('express')})\\.(?:use|all)\\s*\\(`, 'g');
+  // app.all('/admin/*', requireAuth) runs the guard for every method, but only on the paths that match
+  const useRe = new RegExp(`(?<![\\w$])(${namesOf('express')})\\.(use|all)\\s*\\(`, 'g');
   for (const m of skeleton.matchAll(useRe)) {
     const open = m.index + m[0].length - 1;
     const [, end] = balancedRange(skeleton, open);
@@ -274,12 +369,12 @@ function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth,
     if (guarding.length === 0) continue;
     // expressjwt(...).unless({ path: [...] }): those paths skip the guard
     const unless = guarding.map(([s, e]) => unlessPaths(code.slice(s, e))).find(Boolean) || null;
-    guards.push({ receiver: m[1], prefixes, unless, index: m.index, scope: scopeOf(m.index), line: lineOf(code, m.index) });
+    guards.push({ receiver: m[1], all: m[2] === 'all', prefixes, unless, index: m.index, scope: scopeOf(m.index), line: lineOf(code, m.index) });
   }
   // Identical guards (same receiver, prefixes, exemptions and scope) add nothing: keep the first
   const seen = new Set();
   return guards.filter(g => {
-    const key = [g.receiver, JSON.stringify(g.prefixes), JSON.stringify(g.unless || null), g.scope.join(':')].join('|');
+    const key = [g.receiver, g.all, JSON.stringify(g.prefixes), JSON.stringify(g.unless || null), g.scope.join(':')].join('|');
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -287,24 +382,23 @@ function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth,
 }
 
 /**
- * name -> { prefix, guarded, line } for every FastAPI APIRouter()/FastAPI() and
+ * routerAt(name, offset) -> { prefix, guarded, line } for every FastAPI APIRouter()/FastAPI() and
  * Flask Blueprint()/Flask() declared in a file. A Flask blueprint is guarded
  * when its @bp.before_request hook checks the caller and rejects.
  */
-function collectFastApiRouters(code, skeleton, extraAuth) {
-  const routers = new Map();
-  for (const m of skeleton.matchAll(/\b(\w+)\s*=\s*(?:APIRouter|FastAPI|Blueprint|Flask)\s*\(/g)) {
-    const [open, close] = balancedRange(skeleton, m.index + m[0].length - 1);
-    const prefix = (code.slice(open, close).match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] || '';
-    const deps = (skeleton.slice(open, close).match(/\bdependencies\s*=\s*\[([\s\S]*?)\]\s*(?:,|$)/) || [])[1] || '';
-    routers.set(m[1], { prefix: prefix.replace(/\/$/, ''), guarded: pyHasAuth(deps, pyOptionalSchemes(code), pySchemeNames(code)) || Boolean(extraAuth && extraAuth.test(deps)), line: lineOf(code, m.index) });
-  }
-  for (const [name, g] of pyHookGuards(code, extraAuth)) {
-    const info = routers.get(name);
-    if (!info || info.guarded) continue;
-    routers.set(name, { ...info, guarded: true, exempts: g.exempts, hook: lineOf(code, g.index) });
-  }
-  return routers;
+function collectFastApiRouters(file, pyDependencies, extraAuth) {
+  const code = getCode(file);
+  const hooks = pyHookGuards(code, extraAuth);
+  return (name, at) => {
+    const r = pyDependencies.routerAt(file, name, at);
+    if (!r) return undefined;
+    const prefix = (code.slice(...r.args).match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] || '';
+    const hook = r.guarded ? null : hooks.get(name);
+    return {
+      prefix: prefix.replace(/\/$/, ''), guarded: r.guarded, doubt: r.doubt, line: lineOf(code, r.index), scope: r.scope[0],
+      ...(hook ? { guarded: true, exempts: hook.exempts, hook: lineOf(code, hook.index) } : {})
+    };
+  };
 }
 
 /**
@@ -323,7 +417,7 @@ export function scanApiAuth(file, ctx = {}) {
   if (content === null) return findings;
 
   // Skip test files for auth heuristics
-  if (isTestPath(file.relative)) {
+  if (isTestSource(file.relative)) {
     return findings;
   }
 
@@ -423,7 +517,7 @@ export function scanApiAuth(file, ctx = {}) {
   /** Body range of a function declared in this file under `name`, or null. */
   const namedFunctionBody = (name) => {
     const esc = name.replace(/\$/g, '\\$');
-    const decl = new RegExp(`\\bfunction\\s+${esc}\\s*\\(|\\b(?:const|let|var)\\s+${esc}\\s*=\\s*(?:async\\s*)?(?:function\\s*\\w*\\s*)?\\(`).exec(skeleton);
+    const decl = namedFunction(esc).exec(skeleton);
     if (!decl) return null;
     const open = decl.index + decl[0].length - 1;
     const [, close] = balancedRange(skeleton, open);
@@ -467,7 +561,7 @@ export function scanApiAuth(file, ctx = {}) {
       const target = resolveSpec(m[2]);
       if (target) moduleBindings.set(m[1], { file: target, exported: null });
     }
-    for (const m of code.matchAll(/\b(?:const|let|var)\s+(?:([A-Za-z_$][\w$]*)|\{([^}]*)\})\s*=\s*require\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g)) {
+    for (const m of code.matchAll(/(?:(?<![\w$.])([A-Za-z_$][\w$]*)|\{([^{}]*)\})\s*=\s*require\s*\(\s*['"](\.[^'"]+)['"]\s*\)/g)) {
       const target = resolveSpec(m[3]);
       if (!target) continue;
       if (m[1]) moduleBindings.set(m[1], { file: target, exported: null });
@@ -503,7 +597,25 @@ export function scanApiAuth(file, ctx = {}) {
     importedBodyMemo.set(key, body);
     return body;
   };
+  /**
+   * True when a name stands for a list of middleware, `module.exports.adminApi = [cors, requireAuth]`,
+   * with a guard in it. Express runs all of them in order.
+   */
+  const guardListMemo = new Map();
+  const isGuardList = (argSkel) => {
+    const m = String(argSkel).trim().match(/^([A-Za-z_$][\w$]*)(?:\s*\.\s*([A-Za-z_$][\w$]*))?$/);
+    if (!m) return false;
+    const key = m[1] + '.' + (m[2] || '');
+    if (guardListMemo.has(key)) return guardListMemo.get(key);
+    const binding = importedBindings().get(m[1]);
+    const home = binding ? project.filesByRel.get(binding.file) : m[2] ? null : file;
+    const name = m[2] || (binding ? binding.exported : m[1]);
+    const found = Boolean(home && name) && listHasGuard(getSkeleton(home), getCode(home), name, isAuthName, extraAuth);
+    guardListMemo.set(key, found);
+    return found;
+  };
   const importedGuard = (argSkel) => {
+    if (isGuardList(argSkel)) return true;
     const body = importedBody(argSkel);
     return Boolean(body) && (bodyEnforces(body.skel, body.code, extraAuth) ||
       (MW_REJECTS.test(body.code) && MW_PASSES.test(body.skel) && MW_IDENTITY.test(body.skel)));
@@ -543,7 +655,8 @@ export function scanApiAuth(file, ctx = {}) {
   // 1. Next.js App Router route handlers: app/**/route.(ts|js), not only under app/api
   const appRouteMatch = JS_ROUTE_EXTS.has(file.ext) ? relPath.match(/(?:^|\/)app\/((?:[^/]+\/)*?)route\.(?:ts|js|mjs)$/) : null;
   if (appRouteMatch) {
-    const routeUrl = ('/' + appRouteMatch[1]).replace(/\/$/, '') || '/';
+    // app/(shop)/cart/route.ts answers /cart: a folder in brackets only groups files
+    const routeUrl = ('/' + appRouteMatch[1]).replace(/\/(?:\([^/()]+\)|@[^/]+)(?=\/)/g, '').replace(/\/$/, '') || '/';
     const isAdmin = ADMIN_ROUTE_PATTERNS.some(p => p.test(routeUrl));
     const METHODS = /^(GET|POST|PUT|DELETE|PATCH)$/;
 
@@ -892,6 +1005,7 @@ export function scanApiAuth(file, ctx = {}) {
     const expressGuards = collectExpressGuards(code, skeleton, isAuthName, project?.expressRouterVars?.get(relPath), extraAuth, localFunction, receivers, importedGuard);
     const mountPrefix = project?.expressMountPrefixes?.get(relPath) || '';
     const mountGuard = project?.expressMountGuards?.get(relPath) || null;
+    let nestedGuard = null;
     const fileRateLimit = RATE_LIMIT_SIGNALS.some(s => s.test(skeleton));
     const projectRateLimits = project?.expressRateLimits || { global: false, prefixes: [] };
     const clientSide = CLIENT_SIDE_FILE.test(code);
@@ -974,7 +1088,7 @@ export function scanApiAuth(file, ctx = {}) {
       const guard = inChain ? null : expressGuards.find(g =>
         g.receiver === receiver && g.index < expMatch.index &&
         g.scope[0] < expMatch.index && expMatch.index < g.scope[1] &&
-        (!g.prefixes || g.prefixes.some(p => prefixCovers(p, localPath, { caseInsensitive: true }))) &&
+        guardCovers(g, localPath) &&
         !(g.unless && (g.unless.unresolved || (g.unless.methods || []).includes(method) || g.unless.paths.some(p => p.toLowerCase() === localPath.toLowerCase() || p.toLowerCase() === routePath.toLowerCase()))));
 
       let inBody = false;
@@ -1001,7 +1115,9 @@ export function scanApiAuth(file, ctx = {}) {
       const routeKey = `${receiver} ${method} ${localPath}`;
       const earlierAuth = !inChain && !guard && !inBody ? chainAuthLine.get(routeKey) : undefined;
       if (inChain && !chainAuthLine.has(routeKey)) chainAuthLine.set(routeKey, lineNo);
-      const hasAuth = inChain || Boolean(guard) || inBody || Boolean(earlierAuth) || Boolean(mountGuard);
+      const nested = !inChain && !guard && !inBody && !earlierAuth && !mountGuard && receivers.get(receiver) === 'express'
+        ? (nestedGuard = nestedGuard || nestedRouterGuards({ code, skeleton, receivers, guards: expressGuards, isGuardArg }))(receiver, expMatch.index, localPath) : null;
+      const hasAuth = inChain || Boolean(guard) || inBody || Boolean(earlierAuth) || Boolean(mountGuard) || Boolean(nested);
       // Middleware is present but none of it is recognised as auth: say so instead of guessing
       const unknownMiddleware = hasAuth || site.options ? [] : middlewares.filter(arg => !NOT_AUTH_MIDDLEWARE.test(arg.text.trim()) && !NON_ENFORCING.test(code.slice(arg.start, arg.end)))
         .map(arg => arg.text.trim().replace(/\s+/g, ' ').slice(0, 40)).filter(Boolean);
@@ -1011,11 +1127,12 @@ export function scanApiAuth(file, ctx = {}) {
         method, path: routePath, line: lineNo, framework: receivers.get(receiver) === 'fastify' ? 'Fastify' : 'Express',
         auth: hasAuth ? 'protected' : isUnknown ? 'unknown' : 'unprotected',
         evidence: inChain ? 'auth middleware in route chain'
-          : guard ? `${guard.label || `${guard.receiver}.use(${guard.prefixes ? `'${guard.prefixes.join("', '")}', ` : ''}auth)`} at line ${guard.line}`
+          : guard ? `${guard.label || `${guard.receiver}.${guard.all ? 'all' : 'use'}(${guard.prefixes ? `'${guard.prefixes.join("', '")}', ` : ''}auth)`} at line ${guard.line}`
           : handlerFile ? `auth check in handler body (${handlerFile})`
           : inBody ? 'auth check in handler body'
           : earlierAuth ? `auth middleware on an earlier registration of this route (line ${earlierAuth})`
           : mountGuard ? mountGuard
+          : nested ? nested
           : unknownMiddleware.length ? `middleware not recognised as auth: ${unknownMiddleware.join(', ')}`
           : doubt ? doubt
           : lateCheck || floating ? noAuthEvidence()
@@ -1078,26 +1195,26 @@ export function scanApiAuth(file, ctx = {}) {
 
   // 4. FastAPI / Python Route Patterns
   if (file.ext === '.py') {
-    const pyRouters = collectFastApiRouters(code, skeleton, extraAuth);
-    const optionalSchemes = pyOptionalSchemes(code);
-    const presenceOnly = pySchemeNames(code);
+    const pyDependencies = project?.pyDependencies || createPyDependencies([file], extraAuth);
+    const routerAt = collectFastApiRouters(file, pyDependencies, extraAuth);
     const importedRouters = new Map(); // memo: receiver name -> imported router declaration
     const isFlask = /\bFlask\s*\(|\bfrom\s+flask\b|\bBlueprint\s*\(/.test(skeleton + code.slice(0, 2000));
     const pyRouteRegex = /@(\w+)\.(get|post|put|delete|patch|route)\s*\(/g;
     let pyMatch;
     while ((pyMatch = pyRouteRegex.exec(skeleton)) !== null) {
       const routerName = pyMatch[1];
-      let routerInfo = pyRouters.get(routerName);
+      let routerInfo = routerAt(routerName, pyMatch.index);
       if (!routerInfo) {
         // Declared in another module and imported here: from app.main import bp
         if (!importedRouters.has(routerName)) importedRouters.set(routerName, importedPyRouter(project, code, routerName, relPath));
         const imported = importedRouters.get(routerName);
-        if (imported) routerInfo = { prefix: imported.prefix, guarded: Boolean(imported.guarded), exempts: imported.exempts || [], hook: imported.guarded ? 1 : undefined, hookFile: imported.hookFile, line: 0, flask: imported.flask };
+        if (imported) routerInfo = { prefix: imported.prefix, guarded: Boolean(imported.guarded), exempts: imported.exempts || [], hook: imported.hookFile ? 1 : undefined, hookFile: imported.hookFile, declFile: imported.module, line: 0, flask: imported.flask };
       }
       if (!routerInfo && routerName !== 'app' && routerName !== 'router') continue;
       const flask = isFlask || Boolean(routerInfo?.flask);
       const importedDecl = importedRouters.get(routerName);
-      const include = project?.pyIncludes?.get(`${relPath}#${routerName}`) ||
+      const include = (routerInfo?.scope && project?.pyIncludes?.get(`${relPath}#${routerName}@${routerInfo.scope}`)) || // made by a function
+        project?.pyIncludes?.get(`${relPath}#${routerName}`) ||
         (importedDecl ? project?.pyIncludes?.get(`${importedDecl.module}#${importedDecl.name}`) : null) || null;
       const [decOpen, decClose] = balancedRange(skeleton, pyMatch.index + pyMatch[0].length - 1);
       const pathMatch = code.slice(decOpen, decClose).match(/^\(\s*(?:path\s*=\s*)?['"]([^'"]*)['"]/);
@@ -1111,7 +1228,9 @@ export function scanApiAuth(file, ctx = {}) {
         })()
         : [pyMatch[2].toUpperCase()];
       const method = methods[0];
-      const routePath = (((include?.prefix) || '') + (routerInfo?.prefix || '') + pathMatch[1]) || '/';
+      // Flask: url_prefix given at register_blueprint() replaces the one given to Blueprint()
+      const declaredPrefix = flask && include?.ownPrefix != null ? '' : routerInfo?.prefix || '';
+      const routePath = (((include?.prefix) || '') + declaredPrefix + pathMatch[1]) || '/';
       const lineNo = lineOf(code, pyMatch.index);
 
       // Only the decorator arguments and the function parameters can declare a dependency
@@ -1119,13 +1238,16 @@ export function scanApiAuth(file, ctx = {}) {
       defMatch.lastIndex = decClose;
       const def = defMatch.exec(skeleton);
       let paramsSkel = '';
-      if (def && def.index - decClose < 600) {
+      let paramsAt = null;
+      if (def && def.index - decClose < 3000) {
         const [pOpen, pClose] = balancedRange(skeleton, def.index + def[0].length - 1);
         paramsSkel = skeleton.slice(pOpen, pClose + 1);
+        paramsAt = pOpen;
       }
       const decoratorSkel = skeleton.slice(decOpen, decClose + 1);
-      const inSignature = pyHasAuth(decoratorSkel, optionalSchemes, presenceOnly) || pyHasAuth(paramsSkel, optionalSchemes, presenceOnly) ||
-        Boolean(extraAuth && (extraAuth.test(decoratorSkel) || extraAuth.test(paramsSkel)));
+      const declared = [[decoratorSkel, 'decorator', decOpen], [paramsSkel, 'params', paramsAt], [pyDependencyList(decoratorSkel), 'list', decOpen]];
+      const firstOf = (judge) => declared.reduce((hit, [text, kind, at]) => hit || judge(file, text, kind, at), null);
+      const inSignature = firstOf(pyDependencies.needsUser) || pyDependencies.viewNeedsUser(file, pyMatch.index, routerName);
       // Other decorators between the route decorator and the def: @login_required, @jwt_required()
       // @jwt_required(optional=True) lets anonymous callers through: drop such decorators first.
       // Decorators are split as units, so an argument list across several lines stays with its decorator.
@@ -1140,17 +1262,26 @@ export function scanApiAuth(file, ctx = {}) {
       const routerGuarded = Boolean(routerInfo?.guarded) && !(routerInfo.exempts || []).some(p => routePath.startsWith(p) || pathMatch[1].startsWith(p));
       const includeGuarded = Boolean(include?.guarded);
       // if not current_user.is_authenticated: return login_manager.unauthorized() — a check inside the view itself
-      const inView = !inSignature && !inDecorators && def ? Boolean(pyHookGuard(pyFunctionBody(code, def.index), extraAuth)) : false;
-      const hasAuth = inSignature || inDecorators || inView || routerGuarded || includeGuarded;
+      const ownCheck = !inSignature && !inDecorators && def && def.index - decClose < 3000 ? pyDependencies.viewGuard(file, def.index, flask) : null;
+      const inView = !inSignature && !inDecorators && def ? Boolean(ownCheck?.checked || pyHookGuard(pyFunctionBody(code, def.index), extraAuth)) : false;
+      // @admins_only, written by the project itself: its wrapper is read
+      const ownDecorator = flask && !inSignature && !inDecorators && !inView ? pyDependencies.decoratorGuard(file, stackSkel) : null;
+      const hasAuth = inSignature || inDecorators || inView || Boolean(ownDecorator?.checked) || routerGuarded || includeGuarded;
+      // A dependency that may turn the caller away, but not provably: unknown, not open
+      const maybe = hasAuth ? null : firstOf(pyDependencies.mayNeedUser) || (ownDecorator?.doubt && `@${ownDecorator.doubt}`) || routerInfo?.doubt || include?.doubt || (ownCheck?.doubt ? 'in the view' : null);
+      const kind = maybe === 'in the view' ? 'check' : maybe?.startsWith('@') ? 'decorator' : 'dependency';
+      const hint = maybe ? ` The ${kind} ${maybe} may check the caller, but that could not be shown for every request; if it does, list its name under "authIdentifiers" in .authwardenrc.json.` : '';
       const isAdmin = ADMIN_ROUTE_PATTERNS.some(p => p.test(routePath));
       for (const m of methods) {
         recordRoute({
           method: m, path: routePath, line: lineNo, framework: flask ? 'Flask' : 'FastAPI',
-          auth: hasAuth ? 'protected' : 'unprotected',
-          evidence: inSignature ? 'security dependency on route'
+          auth: hasAuth ? 'protected' : maybe ? 'unknown' : 'unprotected',
+          evidence: maybe ? `${kind} not proven to check the caller: ${maybe}`
+            : inSignature ? (inSignature === 'direct' ? 'security dependency on route' : `security dependency on route: ${inSignature.name} (${inSignature.file})`)
             : inDecorators ? 'auth decorator on route'
+            : ownDecorator?.checked ? `auth decorator on route: @${ownDecorator.checked}`
             : inView ? 'auth check in view'
-            : routerGuarded ? (routerInfo.hookFile ? `before_request check on ${routerName} (${routerInfo.hookFile})` : routerInfo.hook ? `before_request check on ${routerName} (line ${routerInfo.hook})` : `router dependencies on ${routerName} (line ${routerInfo.line})`)
+            : routerGuarded ? (routerInfo.hookFile ? `before_request check on ${routerName} (${routerInfo.hookFile})` : routerInfo.hook ? `before_request check on ${routerName} (line ${routerInfo.hook})` : `router dependencies on ${routerName} (${routerInfo.declFile || `line ${routerInfo.line}`})`)
             : includeGuarded ? include.evidence
             : 'no security dependency found'
         });
@@ -1164,7 +1295,8 @@ export function scanApiAuth(file, ctx = {}) {
           file: relPath,
           line: lineNo,
           snippet: lines[lineNo - 1]?.trim(),
-          description: flask
+          ...(maybe ? { confidence: 'LOW' } : {}),
+          description: maybe ? `${flask ? 'Flask' : 'FastAPI'} endpoint "${routePath}" looks like an administrative API without a recognised security dependency.${hint}` : flask
             ? `Flask endpoint "${routePath}" has no @login_required (or similar) decorator and no rejecting before_request hook on its blueprint.`
             : `FastAPI endpoint "${routePath}" is defined without a Depends(verify_admin_token) or Security dependency.`,
           remediation: flask
@@ -1177,15 +1309,15 @@ export function scanApiAuth(file, ctx = {}) {
           const signup = mutating.length === 1 && looksLikeRegistration(mutating[0], routePath);
           findings.push({
             ruleId: 'AUTH-002',
-            severity: signup ? 'MEDIUM' : 'HIGH',
-            ...(signup ? { confidence: 'LOW' } : {}),
+            severity: signup || maybe ? 'MEDIUM' : 'HIGH',
+            ...(signup || maybe ? { confidence: 'LOW' } : {}),
             title: `State-Modifying Route Without Auth: ${mutating.join('/')} ${routePath}`,
             file: relPath,
             line: lineNo,
             snippet: lines[lineNo - 1]?.trim(),
             description: (flask
               ? `Flask endpoint "${mutating.join('/')} ${routePath}" changes state but has no @login_required (or similar) decorator, in-view check or rejecting before_request hook.`
-              : `FastAPI endpoint "${mutating.join('/')} ${routePath}" changes state but declares no security dependency on the route, its router or its include_router call.`) + (signup ? REGISTRATION_NOTE : ''),
+              : `FastAPI endpoint "${mutating.join('/')} ${routePath}" changes state but declares no security dependency on the route, its router or its include_router call.`) + (signup ? REGISTRATION_NOTE : '') + hint,
             remediation: flask
               ? 'Add @login_required (Flask-Login) or @jwt_required() (Flask-JWT-Extended) below the route decorator.'
               : 'Add a security dependency: current_user = Depends(get_current_user), or dependencies=[Depends(...)] on the router.'
@@ -1205,7 +1337,7 @@ export function scanApiAuth(file, ctx = {}) {
       const cls = new RegExp(`^([ \\t]*)class\\s+${view[1]}\\s*\\(([^)]*)\\)\\s*:`, 'm').exec(code);
       if (!cls) continue;
       const clsBody = pyFunctionBody(code, cls.index + cls[1].length);
-      const routerInfo = pyRouters.get(r[1]);
+      const routerInfo = routerAt(r[1], r.index);
       const routePath = ((routerInfo?.prefix || '') + rule[1]) || '/';
       const classDecorators = (clsBody.match(/\bdecorators\s*=\s*\[([^\]]*)\]/) || [])[1] || '';
       const classAuth = AUTH_DECORATOR_NAME.test(classDecorators) && !/optional\s*=\s*True/.test(classDecorators);
@@ -1707,6 +1839,7 @@ export function scanApiAuth(file, ctx = {}) {
 
   // 8. BOLA / IDOR Pattern & Sensitive Data Exposure
   const codeLines = getCodeLines(file);
+  const valueLines = codeLinesWithoutTypes(file); // the same lines, types blanked
 
   // Ownership evidence has to come from the function that runs the query. A fixed window of
   // nearby lines let a req.user in a neighbouring route hide an unscoped lookup.
@@ -1955,7 +2088,7 @@ export function scanApiAuth(file, ctx = {}) {
     const fromParam = params.length ? new RegExp(`(?<![\\w$.])(?:${params.map(esc).join('|')})(?![\\w$])`) : null;
     const assigns = [];
     for (let k = lo; k <= hi; k++) {
-      for (const m of (codeLines[k] || '').matchAll(/\b(?:const|let|var)\s+(\{[^}=]*\}|\[[^\]=]*\]|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=(?![=>])([^;]*)/g)) {
+      for (const m of (valueLines[k] || '').matchAll(/\b(?:const|let|var)\s+(\{[^}=]*\}|\[[^\]=]*\]|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=(?![=>])([^;]*)/g)) {
         const rhs = m[2];
         if (VERIFIED_IDENTITY.test(rhs) || CALLER_IDENTITY.test(rhs)) continue;
         // A token that has been verified or decoded yields the caller's identity, even though the
@@ -1963,12 +2096,13 @@ export function scanApiAuth(file, ctx = {}) {
         if (TOKEN_IDENTITY_CALL.test(rhs)) continue;
         // A lookup result is the stored row, not the input: const post = await db.post.find(...)
         if (/\bawait\s+[\w$.]+\s*\.\s*(?:find|get|load|fetch|query|select)\w*\s*\(/i.test(rhs)) continue;
-        assigns.push({ lhs: m[1], rhs });
+        assigns.push({ lhs: m[1], rhs, line: k });
       }
     }
     // Follow the value through intermediate names: const parsed = Schema.safeParse(Object.fromEntries(formData)),
     // then const { userId } = parsed.data; or const data = Schema.parse(...), then data.userId.
     const sourceOf = new Map();
+    const lines = new Set();
     for (let changed = true, pass = 0; changed && pass < 4; pass++) {
       changed = false;
       const viaName = all.size ? new RegExp(`(?<![\\w$.])(?:${[...all].map(esc).join('|')})(?![\\w$])`) : null;
@@ -1980,13 +2114,14 @@ export function scanApiAuth(file, ctx = {}) {
           if (hit) from = sourceOf.get(hit[0]) || 'action';
         }
         if (!from) continue;
+        lines.add(a.line);
         for (const n of a.lhs.match(/[A-Za-z_$][\w$]*/g) || []) {
           if (!all.has(n)) { all.add(n); sourceOf.set(n, from); changed = true; }
           if (ACTION_OWNER_PARAM.test(n) && !source.has(n)) source.set(n, from);
         }
       }
     }
-    const result = { owner: [...source.keys()], source, sourceOf, all: [...all], params, sig: action ? action.sig : -1, from: action ? action.from : -1 };
+    const result = { owner: [...source.keys()], source, sourceOf, lines, all: [...all], params, sig: action ? action.sig : -1, from: action ? action.from : -1 };
     callerChosenMemo.set(key, result);
     return result;
   };
@@ -2014,10 +2149,13 @@ export function scanApiAuth(file, ctx = {}) {
       reps.push(new RegExp(`(?<![\\w$.])(?:${p})\\s*\\??\\.\\s*get\\s*\\(\\s*['"][^'"\\n]*['"]\\s*\\)`, 'g'));
     }
     const ownerWords = new RegExp(`\\b(?:${OWNER_WORD})\\b`, 'gi');
+    const inputProperty = new RegExp(`\\)\\s*\\??\\.\\s*(?:${OWNER_WORD})\\s*;?\\s*$`, 'i');
     return text.split('\n').map((l, k) => {
       const at = first + k;
       if (cc.sig >= 0 && at >= cc.sig && at <= cc.from) return l.replace(ownerWords, ' ');
       if (VERIFIED_IDENTITY.test(l) || CALLER_IDENTITY.test(l)) return l;
+      // const userId = JSON.parse(formData.get('data')).userId: the property read off the input
+      if (cc.lines.has(at)) l = l.replace(inputProperty, ')');
       return reps.reduce((t, re) => t.replace(re, ' '), l);
     }).join('\n');
   };
@@ -2026,8 +2164,8 @@ export function scanApiAuth(file, ctx = {}) {
     const args = callerChosenAt(i);
     let end = i;
     for (let depth = parenDepth(codeLines[i] || ''); depth > 0 && end + 1 < Math.min(to, i + 8); ) depth += parenDepth(codeLines[++end] || '');
-    if (hasOwnerEvidence(withoutCallerChosen(codeLines.slice(from, end + 1).join('\n'), args, from))) return { ok: true };
-    const after = withoutNonEvidence(withoutCallerChosen(codeLines.slice(end + 1, to).join('\n'), args, end + 1)).split('\n');
+    if (hasOwnerEvidence(withoutCallerChosen(valueLines.slice(from, end + 1).join('\n'), args, from))) return { ok: true };
+    const after = withoutNonEvidence(withoutCallerChosen(valueLines.slice(end + 1, to).join('\n'), args, end + 1)).split('\n');
     // Names and responses are read from the skeleton, so text inside strings is never one.
     const skel = getSkeletonLines(file);
     const lookupLine = skel[i] || '';
@@ -2040,10 +2178,38 @@ export function scanApiAuth(file, ctx = {}) {
     // (const data = { ...order }) it is the object itself.
     const nameRe = (ns) => new RegExp(`(?:(?<=(?<![\\w$.])\\.\\.\\.)|(?<![\\w$.]))(?:${[...ns].map(n => n.replace(/\$/g, '\\$')).join('|')})(?![\\w$])`);
     let varRe = names.size ? nameRe(names) : null;
+    // Django: an owner field is in the lookup itself, get_object_or_404(Order, pk=pk, user=request.user)
+    // or a queryset already filtered that way. Read from the skeleton statement only.
+    if (/\b\w+\s*=\s*request\.user\b/.test(skel.slice(i, end + 1).join('\n'))) return { ok: true };
     for (let k = 0; k < after.length; k++) {
       if (OWNER_EVIDENCE.test(after[k])) return { ok: true };
       if (!varRe) continue;
       const raw = skel[end + 1 + k] || '';
+      // Django/DRF guards after the lookup, on the object just loaded: check_object_permissions
+      // runs has_object_permission, and a request.user comparison that rejects. A guard before
+      // the lookup, on another object, or without a reject is not an owner check.
+      const ns = [...names].map(esc).join('|');
+      if (new RegExp(`\\bcheck_object_permissions\\s*\\(\\s*request\\s*,\\s*(?:${ns})\\s*\\)`).test(raw)) return { ok: true };
+      // `if order.owner != request.user:`, alone, after an `or`, or with a staff exception.
+      // Any other `and` (`and settings.STRICT`) can switch the check off, on either side.
+      const owner = `(?:${ns})(?:\\s*\\.\\s*\\w+)+`;
+      const staff = 'not\\s+request\\.user\\.(?:is_staff|is_superuser)';
+      const guard = raw.match(new RegExp(`^\\s*if\\b\\s*\\(?\\s*(?:[^:()]*\\bor\\s+)?(?:${staff}\\s+and\\s+)*(?:${owner}\\s*(?:!=|is\\s+not)\\s*request\\.user\\b(?:\\s*\\.\\s*(?:id|pk))?|request\\.user\\s*(?:!=|is\\s+not)\\s*${owner})\\s*(?:and\\s+${staff}\\s*)*\\)?\\s*:(.*)$`));
+      if (guard) {
+        // The branch has to end in raise/return at its own level: a log line, a return after
+        // the branch, or a raise under a nested `if` does not reject every other user.
+        const indentOf = l => l.match(/^\s*/)[0].length;
+        const body = guard[1].trim() ? [guard[1]] : [];
+        for (let n = end + 2 + k, level = null; !guard[1].trim() && n < end + 1 + after.length; n++) {
+          const next = skel[n] || '';
+          if (!next.trim()) continue;
+          if (indentOf(next) <= indentOf(raw)) break;
+          level ??= indentOf(next);
+          if (indentOf(next) === level && !/^\s*[)\]}]/.test(next)) body.push(next);
+        }
+        const last = (body[body.length - 1] || '').split(';').map(s => s.trim()).filter(Boolean).pop() || '';
+        if (/^(?:raise|return)\b/.test(last)) return { ok: true };
+      }
       for (const stmt of raw.split(';')) {
         const assign = stmt.match(/^\s*(?:(?:const|let|var|val)\s+|[\w<>\[\],.?]+\s+)?([A-Za-z_$][\w$]*|\{[^}=]*\}|\[[^\]=]*\])\s*(?::[^=]+)?=(?![=>])(.*)$/);
         if (!assign || !varRe.test(assign[2])) continue;
@@ -2230,7 +2396,7 @@ export function scanApiAuth(file, ctx = {}) {
     let allIdentity = true;
     for (const [otherRel, other] of project.filesByRel) {
       if (otherRel === relPath || !JS_ROUTE_EXTS.has(other.ext)) continue;
-      if (isTestPath(otherRel) || /\.(?:spec|test)\.[cm]?[jt]sx?$/i.test(otherRel)) continue; // tests call with fixtures
+      if (isTestSource(otherRel)) continue; // tests call with fixtures
       const otherSkel = getSkeleton(other);
       if (!otherSkel || !otherSkel.includes(name)) continue;
       const otherCode = getCode(other);
@@ -2259,6 +2425,35 @@ export function scanApiAuth(file, ctx = {}) {
     /\bObject\.assign\s*\(\s*[\w$.]+\s*,\s*(?:\{\s*\.\.\.\s*)?(?:req|request)\.body\s*[,)}]/,
     /\.(?:create|update|upsert|insert)\w*\s*\(.*\bdata\s*:\s*(?:\{\s*\.\.\.\s*)?(?:req|request)\.body\s*[,}]/
   ];
+  /** The lines of the Python function around a line: { def, decorators }, or null. */
+  const pyFunctionAt = (i) => {
+    if (file.ext !== '.py') return null;
+    let depth = (codeLines[i].match(/^\s*/) || [''])[0].length;
+    for (let k = i - 1; k >= 0 && depth > 0; k--) {
+      const l = codeLines[k] || '';
+      if (!l.trim()) continue;
+      const indent = l.match(/^\s*/)[0].length;
+      if (indent >= depth) continue;
+      depth = indent;
+      if (!/^\s*(?:async\s+)?def\b/.test(l)) continue;
+      const decorators = [];
+      // a decorator can run over several lines, each deeper than the def or closing a bracket
+      for (let d = k - 1; d >= 0 && k - d < 40; d--) {
+        const above = codeLines[d] || '';
+        if (!above.trim() || (above.match(/^\s*/)[0].length <= indent && !/^\s*[@)\]}]/.test(above))) break;
+        decorators.push(above.trim());
+      }
+      return { def: k, decorators };
+    }
+    return null;
+  };
+  const ADMIN_ONLY = /^@(?:[\w]+\.)*(?:admins?_(?:only|required)|(?:require|requires|required)_(?:super)?admin|superuser_(?:only|required)|staff_member_required)\b/;
+  /** db.query.filter_by(id=order.id), after order was loaded in the same function: that first query is the one to judge. */
+  const loadedBefore = (i, fn, text) => {
+    const name = (text.match(/\bfilter_by\s*\(\s*id\s*=\s*([A-Za-z_]\w*)\.id\s*\)/) || [])[1];
+    return Boolean(name) && codeLines.slice(fn.def + 1, i).some(l => new RegExp(`^\\s*${name}\\s*=\\s*.*\\.(?:first|first_or_404|one|one_or_none|get|get_or_404|scalar\\w*)\\s*\\(`).test(l || ''));
+  };
+
   for (let i = 0; i < lines.length; i++) {
     const line = codeLines[i] || '';
     const rawLine = lines[i];
@@ -2271,7 +2466,7 @@ export function scanApiAuth(file, ctx = {}) {
     const probe = /\.\w+\s*\(\s*\{?\s*$/.test(line)
       ? [line, ...codeLines.slice(i + 1, i + 4)].map(l => (l || '').trim()).join(' ')
       : line;
-    if (/\.(?:findById(?:And(?:Update|Delete|Remove))?|findByPk)\s*\([^)]*?(?:id|req\.params|\$id)|\.(?:find(?:Unique|First|One|All)?(?:OrThrow)?|delete(?:Many)?|update(?:Many)?|destroy)\s*\(\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.update\s*\([^;\n]*?,\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.(?:deleteOne|updateOne|update|remove|findOneAndUpdate|findOneAndDelete|findOneAndRemove)\s*\(\s*\{\s*_id\s*:\s*(?:req|request|ctx)\b|\.FindAsync\s*\(\s*(?:id|orderId|userId|accountId|itemId)\b|\.FirstOrDefault(?:Async)?\s*\(\s*[a-zA-Z0-9_]+\s*=>\s*[a-zA-Z0-9_]+\.Id\s*==\s*id\b|filter_by\(id=|\.filter\([a-zA-Z_]+\.id\s*==\s*id|\.objects\.(?:get|filter)\(\s*(?:id|pk)\s*=\s*[a-zA-Z_]\w*\s*\)/i.test(probe) ||
+    if (/\.(?:findById(?:And(?:Update|Delete|Remove))?|findByPk)\s*\([^)]*?(?:id|req\.params|\$id)|\.(?:find(?:Unique|First|One|All)?(?:OrThrow)?|delete(?:Many)?|update(?:Many)?|destroy)\s*\(\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.update\s*\([^;\n]*?,\s*\{\s*where\s*:\s*\{\s*(?:id\b|['"]id['"])|\.(?:deleteOne|updateOne|update|remove|findOneAndUpdate|findOneAndDelete|findOneAndRemove)\s*\(\s*\{\s*_id\s*:\s*(?:req|request|ctx)\b|\.FindAsync\s*\(\s*(?:id|orderId|userId|accountId|itemId)\b|\.FirstOrDefault(?:Async)?\s*\(\s*[a-zA-Z0-9_]+\s*=>\s*[a-zA-Z0-9_]+\.Id\s*==\s*id\b|filter_by\(id=|\.filter\([a-zA-Z_]+\.id\s*==\s*id|\.objects\.(?:get|filter)\(\s*(?:id|pk)\s*=\s*[a-zA-Z_]\w*\s*\)|\bget_object_or_404\s*\((?!\s*self\s*\.\s*queryset\b).*\b(?:id|pk)\s*=/i.test(probe) ||
         PARENT_LOOKUP.test(probe)) {
       // Lookup keyed by the caller's own identity is not an object reference from the client
       const keyedByCaller = /\(\s*(?:req\.user|request\.user|loggedInUser|currentUser|authenticatedUser|authUser|session\.user)\b[\w.?]*\s*[,)]/.test(probe) ||
@@ -2279,7 +2474,7 @@ export function scanApiAuth(file, ctx = {}) {
         /\b_?id\s*:\s*(?:req\.user|request\.user|loggedInUser|currentUser|authenticatedUser|authUser|session\??\.user|ctx\.user|ctx\.state\.user)\b/.test(probe);
       // The call must be code, not text in a string (rule metadata, a demo snippet).
       const skelProbe = [i, i + 1, i + 2, i + 3].slice(0, probe === line ? 1 : 4).map(k => getSkeletonLines(file)[k] || '').join(' ');
-      const inCode = /\.(?:findById\w*|findByPk|find\w*|delete\w*|update\w*|destroy|remove|FindAsync|FirstOrDefault\w*|filter_by|filter|get)\s*\(/.test(skelProbe);
+      const inCode = /\.(?:findById\w*|findByPk|find\w*|delete\w*|update\w*|destroy|remove|FindAsync|FirstOrDefault\w*|filter_by|filter|get)\s*\(|\bget_object_or_404\s*\((?!\s*self\s*\.\s*queryset\b)/.test(skelProbe);
       const ownerCheck = keyedByCaller || !inCode ? { ok: true } : ownerCheckAt(i);
       const hasOwnerCheck = ownerCheck.ok;
 
@@ -2291,25 +2486,30 @@ export function scanApiAuth(file, ctx = {}) {
           !/^\s*(?:vulnerableCode|content|example|sample|snippet|pattern|description|hypothesis|title|lineNumber|isTarget)\s*[:=]/i.test(line)) {
         // Load-then-check through a helper: the callers here check ownership, so this is a hint
         // to confirm callers elsewhere do too, not a missing check.
-        const callers = ownerCheckedCallers(i);
+        const around = pyFunctionAt(i);
+        if (around && loadedBefore(i, around, probe)) continue;
+        const adminOnly = Boolean(around?.decorators.some(d => ADMIN_ONLY.test(d)));
+        const callers = adminOnly ? null : ownerCheckedCallers(i);
         const requestScope = probe.match(new RegExp(SCOPE_FROM_REQUEST.source, 'i'));
         // An owner check that only passes on a caller-chosen value: name that value.
         const cc = !callers && !ownerCheck.check ? callerChosenAt(i) : null;
         const [wFrom, wTo] = ownerRange(i);
-        const wText = codeLines.slice(wFrom, wTo).join('\n');
+        const wText = valueLines.slice(wFrom, wTo).join('\n');
         const chosenName = cc && hasOwnerEvidence(wText)
-          ? (cc.owner.find(n => new RegExp(`(?<![\\w$.])${esc(n)}(?![\\w$])(?!\\s*:)`).test(codeLines.slice(Math.max(wFrom, cc.from + 1), wTo).join('\n'))) ||
+          ? (cc.owner.find(n => new RegExp(`(?<![\\w$.])${esc(n)}(?![\\w$])(?!\\s*:)`).test(valueLines.slice(Math.max(wFrom, cc.from + 1), wTo).join('\n'))) ||
             ((cc.params.length || cc.all.length) ? (wText.match(new RegExp(`(?<![\\w$.])(?:${[...new Set([...cc.params, ...cc.all])].map(esc).join('|')})(?:\\s*\\??\\.\\s*[A-Za-z_$][\\w$]*)*?\\s*\\??\\.\\s*(?:${OWNER_WORD})\\b`, 'i')) || [])[0] : null))
           : null;
         const chosenFrom = chosenName ? (cc.source.get(chosenName) || cc.sourceOf.get(chosenName.split(/\s*\??\.\s*/)[0]) || 'action') : null;
         findings.push({
           ruleId: 'AUTH-003',
-          severity: callers ? 'LOW' : 'HIGH',
+          severity: callers || adminOnly ? 'LOW' : 'HIGH',
           title: 'Potential BOLA / IDOR: Object Query without Ownership Scope',
           file: relPath,
           line: i + 1,
           snippet: rawLine.trim(),
-          description: callers
+          description: adminOnly
+            ? 'Only administrators reach this query, and it has no ownership filter. That matters only when an administrator should see the records of one customer or team, not of all.'
+            : callers
             ? `Helper queries an object by identifier without an ownership filter. ${callers.length > 1 ? `Its callers in this file (lines ${callers.join(', ')}) check` : `Its caller in this file (line ${callers[0]}) checks`} ownership after the lookup; make sure every other caller does too.`
             : ownerCheck.check
               ? `The handler sends the object back (line ${ownerCheck.leak}) before its ownership check (line ${ownerCheck.check}), so any caller can read it through that early response.`

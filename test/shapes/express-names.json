@@ -1,0 +1,524 @@
+[
+  {
+    "name": "guard called requireJwtAuth",
+    "want": "protected",
+    "files": {
+      "src/orders.js": [
+        "const express = require('express');",
+        "const { requireJwtAuth } = require('./guards');",
+        "const router = express.Router();",
+        "router.post('/orders', requireJwtAuth, create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "guard called requireUserAuth",
+    "want": "protected",
+    "files": {
+      "src/orders.js": [
+        "const express = require('express');",
+        "const { requireUserAuth } = require('./guards');",
+        "const router = express.Router();",
+        "router.post('/orders', requireUserAuth, create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "guard called ensureSessionAuth",
+    "want": "protected",
+    "files": {
+      "src/orders.js": [
+        "const express = require('express');",
+        "const { ensureSessionAuth } = require('./guards');",
+        "const router = express.Router();",
+        "router.post('/orders', ensureSessionAuth, create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "guard called verifyApiKeyAuth",
+    "want": "protected",
+    "files": {
+      "src/orders.js": [
+        "const express = require('express');",
+        "const { verifyApiKeyAuth } = require('./guards');",
+        "const router = express.Router();",
+        "router.post('/orders', verifyApiKeyAuth, create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "router.use(requireJwtAuth)",
+    "want": "protected",
+    "files": {
+      "src/orders.js": [
+        "const express = require('express');",
+        "const { requireJwtAuth } = require('./guards');",
+        "const router = express.Router();",
+        "router.use(requireJwtAuth);",
+        "router.post('/orders', create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "middleware called optionalJwtAuth",
+    "want": "unprotected",
+    "files": {
+      "src/orders.js": [
+        "const express = require('express');",
+        "const { optionalJwtAuth } = require('./guards');",
+        "const router = express.Router();",
+        "router.post('/orders', optionalJwtAuth, create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "middleware called requireOptionalAuth",
+    "want": "unprotected",
+    "files": {
+      "src/orders.js": [
+        "const express = require('express');",
+        "const { requireOptionalAuth } = require('./guards');",
+        "const router = express.Router();",
+        "router.post('/orders', requireOptionalAuth, create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "middleware called isOauthEnabled",
+    "want": "unknown",
+    "files": {
+      "src/orders.js": [
+        "const express = require('express');",
+        "const { isOauthEnabled } = require('./guards');",
+        "const router = express.Router();",
+        "router.post('/orders', isOauthEnabled, create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "middleware called loadUserAuthor",
+    "want": "unknown",
+    "files": {
+      "src/orders.js": [
+        "const express = require('express');",
+        "const { loadUserAuthor } = require('./guards');",
+        "const router = express.Router();",
+        "router.post('/orders', loadUserAuthor, create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "middleware called requireUserAuthor",
+    "want": "unknown",
+    "files": {
+      "src/orders.js": [
+        "const express = require('express');",
+        "const { requireUserAuthor } = require('./guards');",
+        "const router = express.Router();",
+        "router.post('/orders', requireUserAuthor, create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "arrow that calls requireJwtAuth",
+    "want": "protected",
+    "files": {
+      "src/orders.js": [
+        "const express = require('express');",
+        "const { requireJwtAuth } = require('./guards');",
+        "const router = express.Router();",
+        "router.use((req, res, next) => requireJwtAuth(req, res, next, { deferBan: true }));",
+        "router.post('/orders', create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Hono: imported middleware with a type",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { reviewers } from './auth';",
+        "const app = new Hono();",
+        "app.use('*', reviewers);",
+        "app.post('/orders', create);",
+        "export default app;"
+      ],
+      "src/auth.ts": [
+        "export const reviewers: MiddlewareHandler<Env> = async (c, next) => {",
+        "  const token = c.req.header('authorization');",
+        "  if (!token) return c.json({ error: 'missing' }, 401);",
+        "  const claims = await verifyJWT(token);",
+        "  if (!claims) return fail(c, 'UNAUTHORIZED');",
+        "  await next();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Hono: imported createMiddleware()",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { reviewers } from './auth';",
+        "const app = new Hono();",
+        "app.use('*', reviewers);",
+        "app.post('/orders', create);",
+        "export default app;"
+      ],
+      "src/auth.ts": [
+        "export const reviewers = createMiddleware<Env>(async (c, next) => {",
+        "  const token = c.req.header('authorization');",
+        "  if (!token) return c.json({ error: 'missing' }, 401);",
+        "  const claims = await verifyJWT(token);",
+        "  if (!claims) return fail(c, 'UNAUTHORIZED');",
+        "  await next();",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Hono: imported middleware with a type that only logs",
+    "want": "unprotected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { reviewers } from './auth';",
+        "const app = new Hono();",
+        "app.use('*', reviewers);",
+        "app.post('/orders', create);",
+        "export default app;"
+      ],
+      "src/auth.ts": [
+        "export const reviewers: MiddlewareHandler<Env> = async (c, next) => {",
+        "  const token = c.req.header('authorization');",
+        "  console.log(token);",
+        "  await next();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Express: imported RequestHandler that rejects",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { Router } from 'express';",
+        "import { members } from './members';",
+        "const router = Router();",
+        "router.post('/orders', members, create);",
+        "export default router;"
+      ],
+      "src/members.ts": [
+        "export const members: RequestHandler = (req, res, next) => {",
+        "  if (!req.user) return res.status(401).end();",
+        "  next();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Express: imported RequestHandler that lets everyone through",
+    "want": "unknown",
+    "files": {
+      "src/app.ts": [
+        "import { Router } from 'express';",
+        "import { members } from './members';",
+        "const router = Router();",
+        "router.post('/orders', members, create);",
+        "export default router;"
+      ],
+      "src/members.ts": [
+        "export const members: RequestHandler = (req, res, next) => {",
+        "  req.seen = Date.now();",
+        "  next();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "router declared after a destructuring",
+    "want": "unprotected",
+    "files": {
+      "routes.js": [
+        "const express = require('express');",
+        "const { Router } = express;",
+        "module.exports = (ctx) => {",
+        "  const { db } = ctx, r = Router();",
+        "  r.post('/orders', (req, res) => { save(req.body); res.end(); });",
+        "  return r;",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router declared with a guard next to it",
+    "want": "protected",
+    "files": {
+      "routes.js": [
+        "const express = require('express');",
+        "const { Router } = express;",
+        "module.exports = (ctx) => {",
+        "  const { db } = ctx, r = Router(), auth = ctx.requireAuth;",
+        "  r.use(auth);",
+        "  r.post('/orders', (req, res) => { save(req.body); res.end(); });",
+        "  return r;",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "router declared assigned after let",
+    "want": "protected",
+    "files": {
+      "routes.js": [
+        "const express = require('express');",
+        "const { Router } = express;",
+        "module.exports = (ctx) => {",
+        "  let r;",
+        "  r = express.Router();",
+        "  r.use(requireAuth);",
+        "  r.post('/orders', (req, res) => { save(req.body); res.end(); });",
+        "  return r;",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "router of the same file: guard before the mount",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const { requireAuth } = require('./guards');",
+        "const app = express();",
+        "const orders = express.Router();",
+        "app.use('/orders', requireAuth);",
+        "app.use('/orders', orders);",
+        "orders.post('/new', create);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /new protected"
+    ]
+  },
+  {
+    "name": "router of the same file: guard in the mount",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const { requireAuth } = require('./guards');",
+        "const app = express();",
+        "const orders = express.Router();",
+        "app.use('/orders', requireAuth, orders);",
+        "orders.post('/new', create);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /new protected"
+    ]
+  },
+  {
+    "name": "router of the same file: guard after the mount",
+    "want": "not protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const { requireAuth } = require('./guards');",
+        "const app = express();",
+        "const orders = express.Router();",
+        "app.use('/orders', orders);",
+        "app.use('/orders', requireAuth);",
+        "orders.post('/new', create);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "router of the same file: mounted twice, once open",
+    "want": "not protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const { requireAuth } = require('./guards');",
+        "const app = express();",
+        "const orders = express.Router();",
+        "app.use('/orders', requireAuth, orders);",
+        "app.use('/open', orders);",
+        "orders.post('/new', create);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "app.all guard on the exact path",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.all('/admin', requireAuth);",
+        "app.post('/admin', save);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin protected"
+    ]
+  },
+  {
+    "name": "app.all guard does not cover paths below",
+    "want": "not protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.all('/admin', requireAuth);",
+        "app.post('/admin/users', save);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/users unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "app.all guard with a wildcard",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.all('/admin/*', requireAuth);",
+        "app.post('/admin/users', save);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/users protected"
+    ]
+  },
+  {
+    "name": "list of middleware with a guard",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const chain = [parseBody, requireAuth];",
+        "app.post('/orders', chain, save);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "list of middleware without a guard",
+    "want": "not protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const chain = [parseBody, cors];",
+        "app.post('/orders', chain, save);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  }
+]

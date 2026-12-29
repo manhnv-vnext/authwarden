@@ -1,5 +1,6 @@
 import path from 'path';
-import { getCode, getSkeleton, maskSource, balancedRange, isTestPath, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { getCode, getSkeleton, maskSource, balancedRange, isTestPath, isTestSource, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { createPyDependencies, pyDependencyList, resolvePyModule } from './fastapiDependencies.js';
 
 /**
  * Project-wide authentication context.
@@ -29,6 +30,8 @@ export const AUTH_IDENT = new RegExp([
   '\\b(?:require|ensure|verify|check|is|has|must|needs?|with|only)_?(?:auth\\w*|login|logged\\w*|user|admin\\w*|token|jwt|session|role\\w*|signed\\w*|perm\\w*|scope\\w*|access\\w*|api_?key|member\\w*|owner\\w*|org\\w*|platform\\w*)\\b',
   // validateUser is usually an input validator; validateToken / validateSession are auth
   '\\bvalidate_?(?:auth\\w*|token|jwt|session|api_?key|access_?token|id_?token)\\b',
+  // requireJwtAuth, ensureSessionAuth
+  '\\b(?:require|ensure|verify|must|needs?)_?(?:jwt|token|bearer|session|cookie|user|api_?key|basic|admin)_?auth(?:entication|orization|enticated|orized)?\\b',
   '\\bauthenticat\\w*',
   '\\bauthoriz\\w*',
   '\\bauth(?:n|z)?(?:Middleware|Guard|Required|Check|Handler|Filter)?\\b',
@@ -68,6 +71,7 @@ export const NON_ENFORCING = /optional|\bensure_?(?:logged_?out|not_?logged_?in|
 // A call that rejects the request by itself: requireUser(), requireRole(req, 'admin'), auth.protect()
 // Deliberately narrow: validateUserInput(), authorizePayment(), checkUserExists() and ensureUser(email) are not auth.
 const ENFORCING_CALL = new RegExp([
+  '\\b(?:require|ensure|verify|must)_?(?:jwt|token|bearer|session|cookie|user|api_?key|basic|admin)_?auth(?:entication|orization)?\\s*\\(',
   '\\b(?:require|ensure|assert|must|protect|deny)_?(?:auth\\w*|login|logged_?in|user|users|admin|admins|token|jwt|session|roles?|signed_?in|perms?|permissions?|scopes?|access|api_?key|member(?:ship)?|owner(?:ship)?|caller|identity|id_?token)\\s*\\(',
   '\\bcheck_?(?:auth\\w*|login|logged_?in|admin|token|jwt|session|roles?|perms?|permissions?|scopes?|access|api_?key)\\s*\\(',
   '\\b(?:authenticate|authorize)(?:_?(?:request|user|caller|token|jwt|admin|roles?|access))?\\s*\\(',
@@ -260,6 +264,17 @@ export function surely(skel, codeText = skel) {
   return out;
 }
 
+/** True when a body fills req.user with a value taken straight from the params, the query or the body of the request. */
+function loadsChosenUser(skel) {
+  const chosen = /\b(?:req|request)\.(?:params|query|body)\b/;
+  const sets = [...skel.matchAll(/\b(?:req|request)\.user\s*=(?!=)\s*([^;\n]*)/g)].map(m => m[1]);
+  return sets.length > 0 && sets.every(value => chosen.test(value) || [...value.matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)].some(([name]) => {
+    const word = name.replace(/\$/g, '\\$');
+    const from = skel.match(new RegExp(`\\b(?:const|let|var)\\s+(?:${word}|\\{[^{}]*(?<![\\w$])${word}(?![\\w$])[^{}]*\\})\\s*=(?!=)\\s*([^;\\n]*)`));
+    return Boolean(from) && chosen.test(from[1]);
+  }));
+}
+
 /**
  * True when a function body enforces auth:
  *  - it calls something that rejects on its own (not inside a try/catch that swallows the error), or
@@ -272,8 +287,10 @@ export function surely(skel, codeText = skel) {
  *   goes back to the caller); options.identities: more variables that hold the caller's identity;
  *   options.swallowed: try ranges whose errors are dropped, when the body given is only a part
  */
-export function bodyEnforces(skel, codeText = skel, extraAuth = null, options = {}) {
-  if (hasEnforcingCall(skel, options) || Boolean(extraAuth && extraAuth.test(skel))) return true;
+export function bodyEnforces(source, codeText = source, extraAuth = null, options = {}) {
+  if (hasEnforcingCall(source, options) || Boolean(extraAuth && extraAuth.test(source))) return true;
+  // req.user = users[req.params.id] is the record that the caller asked for, not the caller
+  const skel = loadsChosenUser(source) ? source.replace(/\b(req|request)\.user\b/g, '$1.____') : source;
   const vars = new Set([...identityVariables(skel), ...(options.identities || [])]);
   const names = [...vars].map(v => v.replace(/\$/g, '\\$'));
   const subject = '(?:' + [
@@ -365,6 +382,25 @@ export function prefixCovers(prefix, routePath, { caseInsensitive = false } = {}
   return r === p || r.startsWith(p + '/');
 }
 
+/** app.all(path, guard) matches whole paths, unlike use: '/admin' is only /admin, '/admin/*' what is below it. */
+function allCovers(pattern, routePath) {
+  const clean = (p) => ('/' + String(p).toLowerCase()).replace(/\/{2,}/g, '/').replace(/(?!^)\/$/, '');
+  const p = clean(pattern);
+  const r = clean(routePath);
+  if (/^\/?(?:\{\/?)?\*\w*\}?$/.test(p)) return true;
+  const optional = p.match(/^(.*?)\/?\{\/?\*\w*\}$/); // /admin{/*rest}: also /admin itself
+  if (optional) return r === optional[1] || r.startsWith(optional[1] + '/');
+  const star = p.search(/\(?\.?\*/);
+  if (star !== -1) return r.startsWith(p.slice(0, star)) && (p[star - 1] !== '/' || r.length > star);
+  const [a, b] = [p.split('/'), r.split('/')];
+  return a.length === b.length && a.every((part, i) => part === b[i] || part.startsWith(':'));
+}
+
+/** True when a guard found by collectExpressGuards covers a path. */
+export function guardCovers(guard, routePath) {
+  return !guard.prefixes || guard.prefixes.some(p => (guard.all ? allCovers(p, routePath) : prefixCovers(p, routePath, { caseInsensitive: true })));
+}
+
 /**
  * True when one middleware argument (skeleton text + code text) rejects unauthenticated requests.
  *  - inline functions are judged by what they do, not by the words they contain
@@ -440,7 +476,7 @@ function collectExpressMounts(files, isAuthName) {
       const target = resolve(fromRel, spec);
       imports.set(v, { spec, target, router: isRouterModule(target, spec) });
     };
-    for (const m of code.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*require\(\s*['"](\.[^'"]+)['"]\s*\)/g)) addImport(m[1], m[2]);
+    for (const m of code.matchAll(/(?<![\w$.])(\w+)\s*=\s*require\(\s*['"](\.[^'"]+)['"]\s*\)/g)) addImport(m[1], m[2]);
     for (const m of code.matchAll(/\bimport\s+(\w+)\s+from\s+['"](\.[^'"]+)['"]/g)) addImport(m[1], m[2]);
     const routers = new Set([...imports].filter(([, i]) => i.router).map(([v]) => v));
     routerVars.set(fromRel, routers);
@@ -531,6 +567,13 @@ function collectExpressMounts(files, isAuthName) {
         mounts.get(target).push({ guarded: false, prefix: e[1], from: fromRel, evidence: '' });
       }
     }
+  }
+
+  // A test may mount a router with a guard of its own, or without the real one. What the application
+  // does decides; when no such mount was found, a test still tells the path, but never a guard.
+  for (const [target, list] of mounts) {
+    const app = list.filter(x => !isTestSource(x.from));
+    mounts.set(target, app.length ? app : list.map(x => ({ ...x, guarded: false })));
   }
 
   // A router file mounted by another router file inherits that file's own prefix and guard:
@@ -944,90 +987,7 @@ function parseSpringChain(code, skeleton, consts) {
   return chain;
 }
 
-/* ───────────────────────────── FastAPI ───────────────────────────── */
-
-const PY_AUTH_TOKENS = new Set(['auth', 'authn', 'authz', 'authenticated', 'authenticate', 'authorize', 'authorized', 'authorization',
-  'jwt', 'oauth2', 'oauth', 'bearer', 'login', 'apikey', 'superuser', 'permission', 'permissions']);
-const PY_VERBS = new Set(['require', 'requires', 'verify', 'check', 'ensure', 'validate', 'must', 'authenticate', 'authorize']);
-const PY_SUBJECTS = new Set(['user', 'admin', 'token', 'role', 'roles', 'scope', 'scopes', 'key', 'session', 'staff', 'member',
-  'owner', 'access', 'superuser', 'permission', 'permissions', 'login', 'auth', 'api']);
-
-const PY_OPTIONAL_TOKENS = new Set(['optional', 'maybe', 'none', 'anonymous', 'anon', 'public', 'opt', 'nullable', 'soft']);
-const PY_IDENTITY_SUBJECTS = new Set(['user', 'superuser', 'admin', 'account', 'principal', 'identity', 'member', 'staff', 'token', 'session', 'caller', 'claims']);
-
-/** True when a FastAPI dependency name reads as an authentication dependency. */
-export function pyDependencyIsAuth(name) {
-  const last = String(name || '').split('.').pop();
-  const tokens = last.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/_+/).filter(Boolean);
-  if (tokens.length === 0) return false;
-  if (tokens.some(t => PY_OPTIONAL_TOKENS.has(t))) return false;
-  const joined = tokens.join('_');
-  if (joined === 'security') return true; // security = HTTPBearer()
-  // get_current_user / get_current_active_superuser — but not get_current_settings
-  if (/^get_current_/.test(joined)) return tokens.slice(2).some(t => PY_IDENTITY_SUBJECTS.has(t)) && !['settings', 'config', 'tenant', 'locale', 'time', 'request'].includes(tokens[tokens.length - 1]);
-  if (/(?:^|_)current_(?:active_)?(?:user|superuser|admin)$/.test(joined)) return true;
-  if (tokens.some(t => PY_AUTH_TOKENS.has(t)) || joined.includes('api_key')) return true;
-  // require_admin, verify_api_key, check_user_permissions — the name must end in what is checked
-  if (PY_VERBS.has(tokens[0]) && PY_SUBJECTS.has(tokens[tokens.length - 1])) return true;
-  if (tokens.includes('token') && tokens.some(t => ['header', 'verify', 'check', 'validate', 'required'].includes(t))) return true;
-  return false;
-}
-
-/**
- * True when a decorator / signature / dependencies list declares an auth dependency.
- * optionalSchemes: names bound to HTTPBearer(auto_error=False) and similar, which let anonymous callers through.
- */
-export function pyHasAuth(text, optionalSchemes = null, presenceOnly = null) {
-  for (const m of text.matchAll(/\b(Depends|Security)\(\s*([\w.]*)/g)) {
-    if (optionalSchemes && optionalSchemes.has(m[2])) continue;
-    // Depends(oauth2_scheme) only requires an Authorization header to be present; the token is not validated
-    if (presenceOnly && presenceOnly.has(m[2])) continue;
-    if (m[1] === 'Security' && !/optional|or_none|anonymous/i.test(m[2])) return true;
-    if (pyDependencyIsAuth(m[2])) return true;
-  }
-  const typed = text.match(/:\s*(?:Annotated\[[^\]]*)?(CurrentUser\w*|\w*(?:Auth|Token|Principal|SuperUser|AdminUser)\w*Dep\w*)\b/);
-  if (typed && !/optional|OrNone|Anonymous/i.test(typed[1])) return true;
-  // Depends(HTTPBearer()) inline: a header-presence check only, like Depends(oauth2_scheme)
-  return false;
-}
-
-/** Names bound to a FastAPI security scheme in a file (they only check that a credential is present). */
-export function pySchemeNames(code) {
-  const names = new Set();
-  for (const m of code.matchAll(/^\s*(\w+)\s*=\s*(?:HTTPBearer|OAuth2PasswordBearer|OAuth2AuthorizationCodeBearer|HTTPBasic|HTTPDigest|APIKey(?:Header|Cookie|Query))\s*\(/gm)) names.add(m[1]);
-  return names;
-}
-
-/** Names bound to a security scheme created with auto_error=False in a Python file. */
-export function pyOptionalSchemes(code) {
-  const names = new Set();
-  for (const m of code.matchAll(/^\s*(\w+)\s*=\s*(?:HTTPBearer|OAuth2PasswordBearer|OAuth2AuthorizationCodeBearer|HTTPBasic|HTTPDigest|APIKey(?:Header|Cookie|Query))\s*\([^)]*\bauto_error\s*=\s*False/gm)) names.add(m[1]);
-  return names;
-}
-
-/** Relative path of the project file a dotted Python module name refers to, or null. */
-function findPyModule(pyRels, dotted) {
-  const p = String(dotted || '').replace(/^\.+/, '').replace(/\./g, '/');
-  if (!p) return null;
-  // An exact path from the project root wins over a file that merely ends the same way
-  return pyRels.find(r => r === p + '.py' || r === p + '/__init__.py') ||
-    pyRels.find(r => r.endsWith('/' + p + '.py') || r.endsWith('/' + p + '/__init__.py')) || null;
-}
-
-/**
- * Project file for a module named in `fromRel`'s imports. Leading dots are relative to
- * fromRel's package (`from . import users` in app/main.py is app/users.py), never a search.
- */
-function resolvePyModule(pyRels, dotted, fromRel) {
-  const name = String(dotted || '');
-  const dots = name.match(/^\.*/)[0].length;
-  if (dots === 0) return findPyModule(pyRels, name);
-  let dir = path.posix.dirname(fromRel);
-  for (let i = 1; i < dots; i++) dir = path.posix.dirname(dir);
-  const base = (dir === '.' ? '' : dir + '/') + name.slice(dots).replace(/\./g, '/');
-  return [base + '.py', base.replace(/\/$/, '') + '/__init__.py', (base ? base + '/' : '') + '__init__.py']
-    .find(c => pyRels.includes(c.replace(/^\//, ''))) || null;
-}
+/* ───────────────────────────── Python ───────────────────────────── */
 
 /**
  * Index of the colon that ends a `def` / `class` header starting at `from`, or -1.
@@ -1123,19 +1083,18 @@ export function pyHookGuards(code, extraAuth = null) {
   return out;
 }
 
-/** Routers / blueprints declared per Python file: rel -> Map(name -> { prefix, flask }). */
-function collectPyRouterDecls(files) {
+/** Routers / blueprints declared per Python file: rel -> Map(name -> { prefix, flask, guarded }). */
+function collectPyRouterDecls(files, pyDependencies) {
   const decls = new Map();
   for (const file of files) {
     if (file.ext !== '.py') continue;
-    const skeleton = getSkeleton(file);
-    if (!skeleton || !/\b(?:APIRouter|Blueprint)\s*\(/.test(skeleton)) continue;
+    const routers = pyDependencies.routersIn(file).filter(r => r.kind !== 'FastAPI' && r.kind !== 'Flask');
+    if (!routers.length) continue;
     const code = getCode(file);
     const map = new Map();
-    for (const m of skeleton.matchAll(/\b(\w+)\s*=\s*(APIRouter|Blueprint)\s*\(/g)) {
-      const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
-      const prefix = (code.slice(o, c).match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] || '';
-      map.set(m[1], { prefix: prefix.replace(/\/$/, ''), flask: m[2] === 'Blueprint' });
+    for (const r of routers) {
+      const prefix = (code.slice(...r.args).match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] || '';
+      map.set(r.name, { prefix: prefix.replace(/\/$/, ''), flask: r.kind === 'Blueprint', guarded: r.guarded });
     }
     // A guarding before_request hook declared next to the blueprint travels with it
     for (const [name, g] of pyHookGuards(code)) if (map.has(name)) Object.assign(map.get(name), { guarded: true, exempts: g.exempts, hookFile: rel(file) });
@@ -1163,8 +1122,11 @@ export function importedPyRouter(project, code, name, relPath = '') {
   return null;
 }
 
-/** include_router(module.router, prefix=..., dependencies=[...]) across the project. */
-function collectPyIncludes(files, extraAuth) {
+/**
+ * include_router(module.router, prefix=..., dependencies=[...]) across the project. The dependencies of
+ * the router it is included into apply too.
+ */
+function collectPyIncludes(files, pyDependencies) {
   const pyFiles = files.filter(f => f.ext === '.py');
   const pyRels = pyFiles.map(rel);
   const sites = new Map(); // target -> [{ guarded, prefix, evidence }]
@@ -1207,14 +1169,23 @@ function collectPyIncludes(files, extraAuth) {
       if (dot !== -1 && modules.has(first.slice(0, dot))) { local = first.slice(0, dot); routerVar = first.slice(dot + 1); }
       else if (importedNames.has(first)) routerVar = importedNames.get(first);
       const dotted = modules.get(local);
-      const target = dotted ? resolvePyModule(pyRels, dotted, rel(file)) : null;
+      let target = dotted ? resolvePyModule(pyRels, dotted, rel(file)) : null;
+      const made = /^\s*[\w.]+\s*\(/.test(argsSkel) && !isTestSource(rel(file)) ? pyDependencies.madeRouter(file, first, o) : null;
+      if (made) {
+        // include_router(build_router(db)): the routes are in build_router()
+        target = rel(made.file);
+        routerVar = `${made.name}@${made.scope}`;
+      } else if (!target && dotted) {
+        // from .auth import auth as auth_blueprint -> no auth/auth.py, so auth is a variable of the auth module
+        const cut = dotted.lastIndexOf('.');
+        target = resolvePyModule(pyRels, dotted.slice(0, cut) || '.', rel(file));
+        routerVar = dotted.slice(cut + 1);
+      } else if (!dotted && new RegExp(`\\b${first.replace(/\W/g, '\\$&')}\\s*=\\s*(?:Blueprint|(?:[A-Z]\\w*)?Router)\\s*\\(`).test(skeleton)) {
+        // declared and registered in the same file
+        target = rel(file);
+        routerVar = first;
+      }
       if (!target) continue;
-      const deps = (() => {
-        const d = /\bdependencies\s*=\s*\[/.exec(argsSkel);
-        if (!d) return '';
-        const [dO, dC] = balancedRange(argsSkel, d.index + d[0].length - 1);
-        return argsSkel.slice(dO, dC + 1);
-      })();
       let prefix = (argsCode.match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] ?? null;
       if (prefix === null) {
         const named = (argsCode.match(/\b(?:url_)?prefix\s*=\s*([\w.]+)/) || [])[1];
@@ -1223,13 +1194,26 @@ function collectPyIncludes(files, extraAuth) {
       }
       const key = `${target}#${routerVar}`;
       if (!sites.has(key)) sites.set(key, []);
+      const list = pyDependencyList(argsSkel);
+      const listed = Boolean(pyDependencies.needsUser(file, list, 'list', o));
+      const receiver = pyDependencies.routerAt(file, m[1], m.index);
+      const inherited = Boolean(receiver?.guarded);
       sites.get(key).push({
-        guarded: pyHasAuth(deps, pyOptionalSchemes(code), pySchemeNames(code)) || Boolean(extraAuth && extraAuth.test(deps)),
+        made,
+        guarded: listed || inherited,
+        doubt: listed || inherited ? null : pyDependencies.mayNeedUser(file, list, 'list', o) || receiver?.doubt || null,
         prefix,
         parent: m[1] ? `${rel(file)}#${m[1]}` : null,
-        evidence: `include_router dependencies (${rel(file)})`
+        evidence: listed || !inherited ? `include_router dependencies (${rel(file)})` : `router dependencies on ${m[1]} (${rel(file)})`
       });
     }
+  }
+  // Routers of build_router() that go somewhere else as well: what guards them there is not known
+  for (const list of sites.values()) {
+    const { made } = list[0];
+    if (!made || (!made.open && made.calls.length === list.length)) continue;
+    const guarded = list.some(x => x.guarded);
+    for (const x of list) Object.assign(x, { guarded: false, doubt: guarded ? 'where the router is included' : x.doubt, parent: null });
   }
   // A router included into another router inherits that router's own prefix and dependencies
   const out = new Map();
@@ -1244,7 +1228,7 @@ function collectPyIncludes(files, extraAuth) {
     const own = same ? list[0].prefix : null;
     const prefix = same ? ((parent?.prefix || '') + (own || '')) || null : null;
     const ownGuard = list.every(x => x.guarded);
-    const value = { guarded: ownGuard || Boolean(parent?.guarded), prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
+    const value = { ownPrefix: own, guarded: ownGuard || Boolean(parent?.guarded), doubt: list.every(x => x.guarded || x.doubt) ? list.find(x => x.doubt)?.doubt || null : parent?.doubt || null, prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
     out.set(key, value);
     return value;
   };
@@ -1308,6 +1292,7 @@ export function buildProjectAuthContext(files = [], options = {}) {
   const extraAuth = compileExtraAuth(options.authIdentifiers);
   const isAuthName = (text) => AUTH_IDENT.test(text) || Boolean(extraAuth && extraAuth.test(text));
   const express = collectExpressMounts(files, isAuthName);
+  const pyDependencies = createPyDependencies(files, extraAuth);
   const ctx = {
     extraAuth,
     nextMiddlewares: [],
@@ -1325,9 +1310,10 @@ export function buildProjectAuthContext(files = [], options = {}) {
     expressRouterVars: express.routerVars,
     expressRateLimits: express.rateLimits,
     filesByRel: new Map(files.map(f => [rel(f), f])),
-    pyIncludes: collectPyIncludes(files, extraAuth),
+    pyDependencies,
+    pyIncludes: collectPyIncludes(files, pyDependencies),
     pyRels: files.filter(f => f.ext === '.py').map(rel),
-    pyRouterDecls: collectPyRouterDecls(files)
+    pyRouterDecls: collectPyRouterDecls(files, pyDependencies)
   };
 
   ctx.aspnetProjectDirs = [...new Set(files.filter(f => f.ext === '.csproj').map(f => dirOf(rel(f))))];
