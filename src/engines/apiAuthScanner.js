@@ -1,6 +1,7 @@
 import { hollowGuards } from './hollowGuards.js';
 import path from 'path';
 import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLines, isTestSource, lineAt, balancedRange, bodyBraceAfter, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { scanSpring } from './frameworks/spring.js';
 import { expressTree } from './expressTree.js';
 import { propertiesOf } from './frameworks/jsSource.js';
 import { helperAuth, firstWrite } from './helperAuth.js';
@@ -1652,127 +1653,9 @@ export function scanApiAuth(file, ctx = {}) {
     }
   }
 
-  // 6. Java Spring Boot Controllers
-  if (file.ext === '.java' && /@RestController\b|@Controller\b/.test(skeleton)) {
-    /**
-     * Method-security annotations in [from, to): 'restrict', 'permit' or null.
-     * @PreAuthorize("permitAll()"), @Secured("ROLE_ANONYMOUS") and similar admit anonymous callers.
-     */
-    const securityAnnotation = (from, to) => {
-      let result = null;
-      const ms = project?.methodSecurity;
-      // Without the matching @Enable...MethodSecurity switch, Spring ignores the annotation at runtime
-      const enabled = (kind) => !ms ? true : kind === 'PreAuthorize' || kind === 'PostAuthorize' ? ms.prePost : kind === 'Secured' ? ms.secured : ms.jsr250;
-      for (const a of skeleton.slice(from, to).matchAll(/@(PreAuthorize|Secured|RolesAllowed|PermitAll|DenyAll)\b/g)) {
-        if (!enabled(a[1])) { result = result || 'inactive'; continue; }
-        if (a[1] === 'PermitAll') { result = 'permit'; continue; }
-        if (a[1] === 'DenyAll') return 'restrict';
-        const at = from + a.index + a[0].length;
-        const open = skeleton.slice(at, at + 20).match(/^\s*\(/);
-        const args = open ? code.slice(at + open[0].length, balancedRange(skeleton, at + open[0].length - 1)[1]) : '';
-        const values = [...args.matchAll(/"([^"]*)"/g)].map(v => v[1]);
-        const permits = values.some(v => /^\s*(?:permitAll|isAnonymous)\b|^\s*true\s*$|IS_AUTHENTICATED_ANONYMOUSLY|^ROLE_ANONYMOUS$/i.test(v));
-        if (permits) { result = 'permit'; continue; }
-        return 'restrict';
-      }
-      return result;
-    };
-    /** Path strings of a mapping annotation's arguments; a constant is resolved project-wide. */
-    const mappingPaths = (args) => {
-      const named = args.match(/\b(?:value|path)\s*=\s*(\{[^}]*\}|"[^"]*"|[\w.]+)/);
-      const source = named ? named[1] : (args.trim().startsWith('{') ? args.slice(0, args.indexOf('}') + 1) : args.split(',')[0]);
-      const literals = [...source.matchAll(/"([^"]*)"/g)].map(m => m[1]);
-      if (literals.length) return { paths: literals, unresolved: false };
-      const id = source.trim().match(/^([A-Za-z_][\w.]*)$/);
-      if (id) {
-        const value = project?.javaConstants?.get(id[1]) ?? project?.javaConstants?.get(id[1].split('.').pop());
-        return value !== undefined ? { paths: [value], unresolved: false } : { paths: [''], unresolved: true };
-      }
-      return { paths: [''], unresolved: false };
-    };
-    const mappingRegex = /@(Get|Post|Put|Delete|Patch|Request)Mapping\b/g;
-    let jMatch;
-    while ((jMatch = mappingRegex.exec(skeleton)) !== null) {
-      // Annotation arguments, then any further annotations, then the declaration
-      let pos = jMatch.index + jMatch[0].length;
-      let argsCode = '';
-      const argOpen = skeleton.slice(pos).match(/^\s*\(/);
-      if (argOpen) {
-        const [o, c] = balancedRange(skeleton, pos + argOpen[0].length - 1);
-        argsCode = code.slice(o + 1, c);
-        pos = c + 1;
-      }
-      const annotationsStart = pos;
-      for (;;) {
-        const more = skeleton.slice(pos).match(/^\s*@\w+(?:\.\w+)*/);
-        if (!more) break;
-        pos += more[0].length;
-        const paren = skeleton.slice(pos).match(/^\s*\(/);
-        if (paren) pos = balancedRange(skeleton, pos + paren[0].length - 1)[1] + 1;
-      }
-      const decl = skeleton.slice(pos, pos + 400);
-      if (/^\s*(?:(?:public|protected|private|abstract|final|static|sealed)\s+)*(?:class|interface|enum|record)\b/.test(decl)) continue; // class-level mapping
-      const nameMatch = decl.match(/^[^({;=]*?\b(\w+)\s*\(/);
-      if (!nameMatch) continue;
-      const methodName = nameMatch[1];
-      const methodLineNo = lineOf(code, jMatch.index);
-      // @RequestMapping(value = "/x", method = RequestMethod.DELETE) declares its method in the arguments
-      const declared = jMatch[1] === 'Request' ? [...argsCode.matchAll(/RequestMethod\.(GET|POST|PUT|DELETE|PATCH)\b/g)].map(x => x[1]) : [];
-      const method = jMatch[1] !== 'Request' ? jMatch[1].toUpperCase() : declared.length === 1 ? declared[0] : 'ANY';
-      const sub = mappingPaths(argsCode);
-
-      const owner = classAt(jMatch.index);
-      const classHeaderCode = owner ? code.slice(owner.headerStart, owner.index) : '';
-      const classMapping = (() => {
-        const at = classHeaderCode.search(/@RequestMapping\s*\(/);
-        if (at === -1) return { paths: [''], unresolved: false };
-        const open = owner.headerStart + at + classHeaderCode.slice(at).indexOf('(');
-        return mappingPaths(code.slice(open + 1, balancedRange(skeleton, open)[1]));
-      })();
-      const classRoute = classMapping.paths[0];
-      const pathUnresolved = classMapping.unresolved || sub.unresolved;
-      const classAnnotation = owner ? securityAnnotation(owner.headerStart, owner.index) : null;
-      // A method-level annotation replaces the class-level one
-      const methodAnnotation = securityAnnotation(declStart(skeleton, jMatch.index), jMatch.index) || securityAnnotation(annotationsStart, pos);
-      const effective = methodAnnotation || classAnnotation;
-      const methodHasAuth = methodAnnotation === 'restrict';
-      const classHasAuth = !methodAnnotation && classAnnotation === 'restrict';
-
-      for (const subRoute of sub.paths) {
-        const fullRoute = ('/' + classRoute + '/' + subRoute).replace(/\/+/g, '/').replace(/\/$/, '');
-        const spring = effective === 'restrict' ? null
-          : pathUnresolved ? { state: project?.springChains?.size ? 'unknown' : null, evidence: 'mapping path uses a constant that could not be resolved' }
-          : springGuardFor(project, fullRoute, relPath, method)
-            || (effective === 'inactive' ? { state: 'unknown', evidence: 'security annotation present, but method security is not enabled (@EnableMethodSecurity) for it' } : null);
-        const springGlobal = spring?.state === 'protected' ? spring.evidence : null;
-        const springUnknown = spring?.state === 'unknown' ? spring.evidence : null;
-        const isAuthorized = effective === 'restrict' || Boolean(springGlobal);
-        const isAdmin = ADMIN_ROUTE_PATTERNS.some(p => p.test(fullRoute)) || /admin/i.test(methodName);
-        recordRoute({
-          method, path: fullRoute || methodName, line: methodLineNo, framework: 'Spring',
-          auth: isAuthorized ? 'protected' : springUnknown ? 'unknown' : 'unprotected',
-          evidence: methodHasAuth ? 'security annotation on method'
-            : classHasAuth ? 'security annotation on class'
-            : springGlobal ? springGlobal
-            : springUnknown ? springUnknown
-            : 'no security annotation'
-        });
-
-        if (isAdmin && !isAuthorized) {
-          findings.push({
-            ruleId: 'AUTH-001',
-            severity: 'CRITICAL',
-            title: `Spring Boot Admin Endpoint Missing Security Annotation: ${method} ${fullRoute || methodName}`,
-            file: relPath,
-            line: methodLineNo,
-            snippet: lines[methodLineNo - 1]?.trim(),
-            ...(springUnknown ? { confidence: 'LOW' } : {}),
-            description: `Spring Boot endpoint "${methodName}" at route "${fullRoute}" contains administrative keywords but lacks @PreAuthorize or @Secured annotation.`,
-            remediation: `Add @PreAuthorize("hasRole('ADMIN')") to the method or class.`
-          });
-        }
-      }
-    }
+  // 6. Spring, when this file is scanned on its own (frameworks/spring.js reads whole projects)
+  if ((file.ext === '.java' || file.ext === '.kt') && !ctx?.routedFiles?.has(file) && !ctx?.routedFiles) {
+    findings.push(...scanSpring([file], { project, routes: ctx?.routes }));
   }
 
   // 7. Insecure CORS Configuration: Wildcard / Dynamic Origin with Credentials (AUTH-009)

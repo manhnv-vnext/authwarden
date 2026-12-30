@@ -1,6 +1,7 @@
 import { hollowGuards } from './hollowGuards.js';
 import path from 'path';
-import { getCode, getSkeleton, maskSource, balancedRange, isTestPath, isTestSource, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { readText, getCode, getSkeleton, maskSource, balancedRange, isTestPath, isTestSource, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { springSettings, relaxed } from './frameworks/jvmSource.js';
 import { createPyDependencies, pyDependencyList, resolvePyModule } from './fastapiDependencies.js';
 
 /**
@@ -815,11 +816,18 @@ const SPRING_PERMIT_ACTION = /^(?:permitAll|anonymous)$/;
  *   { scope, scopeUnknown, rules: [{ patterns, unresolved, action }], anyAction }
  * action / anyAction: 'auth' | 'permit' | null (anyAction null: no anyRequest() rule)
  */
-function parseSpringChain(code, skeleton, consts) {
+function parseSpringChain(code, skeleton, consts, whole = code) {
+  /** requestMatchers(url) in `for (String url : ignoreUrls.getUrls())`, with urls from application.yml: its key. */
+  const settingOf = (args) => {
+    const id = args.trim().match(/^\w+$/);
+    const source = id ? (code.match(new RegExp(`\\bfor\\s*\\(\\s*(?:(?:final\\s+)?(?:String|var)\\s+)?${id[0]}\\s*(?::|in)\\s*(\\w+)\\s*\\.\\s*(?:get)?(\\w+)`)) || []) : args.match(/^\s*(\w+)\s*\.\s*(?:get)?(\w+)\s*(?:\(\s*\))?\s*(?:\.\s*(?:toArray|toTypedArray)\s*\([^)]*(?:\([^)]*\))?[^)]*\))?\s*$/) || [];
+    const type = source[1] && (whole.match(new RegExp(`\\b([A-Z]\\w*)\\s+${source[1]}\\b`)) || whole.match(new RegExp(`\\b${source[1]}\\s*:\\s*([A-Z]\\w*)`)) || [])[1];
+    return type ? { type, field: source[2] } : null;
+  };
   const chain = { scope: null, scopeUnknown: false, rules: [], anyAction: null, hasRules: false };
   // http.securityMatcher("/api/**") / http.antMatcher(...) — a method call; a static-imported antMatcher("...")
   // inside requestMatchers(...) builds a request matcher and is not a chain scope
-  for (const m of skeleton.matchAll(/\.\s*(?:securityMatcher|antMatcher|regexMatcher)\s*\(/g)) {
+  for (const m of skeleton.matchAll(/(?:\.\s*(?:securityMatcher|antMatcher|regexMatcher)|(?<![\w.])securityMatcher)\s*\(/g)) {
     const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
     const { patterns, unresolved } = matcherArgs(code.slice(o + 1, c), consts);
     chain.scope = (chain.scope || []).concat(patterns);
@@ -841,29 +849,38 @@ function parseSpringChain(code, skeleton, consts) {
     if (!found) { chain.scope = chain.scope || []; chain.scopeUnknown = true; }
   }
   const events = [];
-  for (const m of skeleton.matchAll(/\b(requestMatchers|antMatchers|mvcMatchers|regexMatchers|anyRequest)\s*\(/g)) {
+  for (const m of skeleton.matchAll(/\b(requestMatchers|antMatchers|mvcMatchers|regexMatchers|pathMatchers|anyRequest|anyExchange)\s*\(/g)) {
     const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
     const next = skeleton.slice(c + 1, c + 60).match(/^\s*\.\s*(\w+)\s*\(/);
     if (!next) continue;
-    const action = SPRING_AUTH_ACTION.test(next[1]) ? 'auth' : SPRING_PERMIT_ACTION.test(next[1]) ? 'permit' : null;
+    const open = next[1] === 'access' && /\bpermitAll\b|\bAuthorizationDecision\s*\(\s*true\b|\banonymous\b/i.test(code.slice(c + 1, balancedRange(skeleton, c + next[0].length)[1]));
+    const action = open ? 'permit' : SPRING_AUTH_ACTION.test(next[1]) ? 'auth' : SPRING_PERMIT_ACTION.test(next[1]) ? 'permit' : null;
     if (!action) continue;
-    if (m[1] === 'anyRequest') { events.push({ at: m.index, any: true, action }); continue; }
+    if (m[1] === 'anyRequest' || m[1] === 'anyExchange') { events.push({ at: m.index, any: true, action }); continue; }
     const { patterns, unresolved, methods } = matcherArgs(code.slice(o + 1, c), consts);
     // requestMatchers(HttpMethod.GET) with no path applies to every path for that method
     const all = patterns.length === 0 && methods && !unresolved;
-    events.push({ at: m.index, patterns: all ? ['/**'] : patterns, methods, unresolved: unresolved || m[1] === 'regexMatchers' || (patterns.length === 0 && !all), action });
+    const setting = unresolved && !patterns.length ? settingOf(code.slice(o + 1, c)) : null;
+    events.push({ at: m.index, patterns: all ? ['/**'] : patterns, methods, unresolved: unresolved || m[1] === 'regexMatchers' || (patterns.length === 0 && !all), setting, action });
   }
   // Kotlin DSL: authorize("/public/**", permitAll) / authorize(anyRequest, authenticated)
-  for (const m of code.matchAll(/\bauthorize\s*\(\s*(?:"([^"]+)"|(anyRequest))\s*,\s*(\w+)/g)) {
-    const action = SPRING_AUTH_ACTION.test(m[3]) ? 'auth' : SPRING_PERMIT_ACTION.test(m[3]) ? 'permit' : null;
-    if (!action) continue;
-    events.push(m[2] ? { at: m.index, any: true, action } : { at: m.index, patterns: [m[1]], unresolved: false, action });
+  //             authorize(HttpMethod.GET, "/items/**", permitAll)
+  for (const m of skeleton.matchAll(/(?<![\w.])authorize\s*\(/g)) {
+    const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
+    const args = splitTopLevel(code.slice(o + 1, c));
+    const word = (args.pop() || '').trim().match(/^\w+/)?.[0] || '';
+    const action = SPRING_AUTH_ACTION.test(word) ? 'auth' : SPRING_PERMIT_ACTION.test(word) ? 'permit' : null;
+    if (args.length && /^\s*any(?:Request|Exchange)\s*$/.test(args[0])) { if (action) events.push({ at: m.index, any: true, action }); continue; }
+    const { patterns, unresolved, methods } = matcherArgs(args.join(','), consts);
+    // authorize(access = ...) without a path is about every request
+    if (!args.length) { if (action) events.push({ at: m.index, any: true, action }); continue; }
+    events.push({ at: m.index, patterns, methods, unresolved: unresolved || !action || patterns.length === 0, action: action || 'auth' });
   }
   events.sort((x, y) => x.at - y.at);
   for (const ev of events) {
     chain.hasRules = true;
     if (ev.any) { if (chain.anyAction === null) chain.anyAction = ev.action; continue; }
-    if (chain.anyAction === null) chain.rules.push({ patterns: ev.patterns, methods: ev.methods || null, unresolved: ev.unresolved, action: ev.action });
+    if (chain.anyAction === null) chain.rules.push({ patterns: ev.patterns, methods: ev.methods || null, unresolved: ev.unresolved, setting: ev.setting || null, action: ev.action });
   }
   return chain;
 }
@@ -1301,13 +1318,13 @@ export function buildProjectAuthContext(files = [], options = {}) {
 
     if ((file.ext === '.java' || file.ext === '.kt') && !isTestPath(relPath)) {
       const skeleton = getSkeleton(file);
-      if (!skeleton || !/SecurityFilterChain|anyRequest|WebSecurityCustomizer|ignoring\s*\(/.test(skeleton)) continue;
+      if (!skeleton || !/SecurityFilterChain|SecurityWebFilterChain|anyRequest|WebSecurityCustomizer|ignoring\s*\(/.test(skeleton)) continue;
       const code = getCode(file);
       const consts = stringConstants(code, ctx.javaConstants);
       const module = projectDirOf(relPath, ctx.springModuleDirs.length ? ctx.springModuleDirs : [relPath.includes('/src/') ? relPath.slice(0, relPath.indexOf('/src/')) : '']);
       const chains = [];
       const bodies = [];
-      for (const m of skeleton.matchAll(/\bSecurityFilterChain\s+\w+\s*\([^)]*\)\s*(?:throws\s+[\w.,\s]+)?\{|\bfun\s+\w+\s*\([^)]*\)\s*:\s*SecurityFilterChain\s*\{/g)) {
+      for (const m of skeleton.matchAll(/\bSecurity(?:Web)?FilterChain\s+\w+\s*\([^)]*\)\s*(?:throws\s+[\w.,\s]+)?\{|\bfun\s+\w+\s*\([^)]*\)\s*:\s*Security(?:Web)?FilterChain\s*\{/g)) {
         const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
         // @Order(1) on the @Bean method; beans without it come last (Ordered.LOWEST_PRECEDENCE)
         const header = code.slice(Math.max(0, m.index - 300), m.index);
@@ -1315,9 +1332,9 @@ export function buildProjectAuthContext(files = [], options = {}) {
         const order = !ord ? Number.MAX_SAFE_INTEGER : /HIGHEST/.test(ord[1]) ? Number.MIN_SAFE_INTEGER : /LOWEST/.test(ord[1]) ? Number.MAX_SAFE_INTEGER : Number(ord[1]);
         bodies.push([o, c + 1, order]);
       }
-      if (bodies.length === 0 && /anyRequest\s*\(/.test(skeleton)) bodies.push([0, skeleton.length, Number.MAX_SAFE_INTEGER]);
+      if (bodies.length === 0 && /any(?:Request|Exchange)\b/.test(skeleton)) bodies.push([0, skeleton.length, Number.MAX_SAFE_INTEGER]);
       bodies.forEach(([s0, e0, order], idx) => {
-        const chain = parseSpringChain(code.slice(s0, e0), skeleton.slice(s0, e0), consts);
+        const chain = parseSpringChain(code.slice(s0, e0), skeleton.slice(s0, e0), consts, code);
         chains.push({ file: relPath, order, seq: idx, ...chain });
       });
       if (chains.length) {
@@ -1394,9 +1411,15 @@ export function springGuardFor(project, route, relPath = '', method = null) {
   const module = modules ? projectDirOf(relPath, modules) : (relPath.includes('/src/') ? relPath.slice(0, relPath.indexOf('/src/')) : '');
   let chains = project.springChains?.get(module);
   if (!chains && !relPath && project.springChains?.size) chains = [...project.springChains.values()][0];
+  // An application without a chain of its own runs with the one of a module it depends on
+  let ignoredIn = module;
+  if (!chains?.length && modules) {
+    const from = springDependencies(project, module).find(m => project.springChains?.get(m)?.length);
+    if (from !== undefined) { chains = project.springChains.get(from); ignoredIn = from; }
+  }
   if (!chains || chains.length === 0) return null;
 
-  const ignoring = project.springIgnoring?.get(module);
+  const ignoring = project.springIgnoring?.get(ignoredIn);
   if (ignoring?.patterns.some(p => antMatches(p, route))) return null;
   const unknown = (chain, why) => ({ state: 'unknown', evidence: `SecurityFilterChain ${why} (${chain.file})` });
   for (const chain of chains) {
@@ -1410,16 +1433,63 @@ export function springGuardFor(project, route, relPath = '', method = null) {
         if (method === 'ANY') return unknown(chain, 'has rules for specific HTTP methods and this mapping accepts any method');
         if (!rule.methods.includes(method)) continue;
       }
-      if (rule.patterns.some(p => antMatches(p, route))) {
+      const listed = rule.setting ? listFromSettings(project, module, rule.setting) : null;
+      if ((listed || rule.patterns).some(p => antMatches(p, route))) {
         return rule.action === 'auth' ? { state: 'protected', evidence: `SecurityFilterChain requires auth for this path (${chain.file})` } : null;
       }
-      if (rule.unresolved) return unknown(chain, 'rule uses values that could not be resolved');
+      if (rule.unresolved && !listed) return unknown(chain, 'rule uses values that could not be resolved');
     }
     if (chain.anyAction === 'auth') return { state: 'protected', evidence: `SecurityFilterChain anyRequest().authenticated() (${chain.file})` };
     if (chain.anyAction === 'permit' || !chain.hasRules) return null;
     return unknown(chain, 'has no rule for this path');
   }
   return null;
+}
+
+const springMemo = new WeakMap();
+const springFacts = (project) => {
+  if (!springMemo.has(project)) springMemo.set(project, { deps: new Map(), settings: new Map(), prefixes: null });
+  return springMemo.get(project);
+};
+
+/** The modules of the project a module depends on, by its pom.xml or build.gradle, nearest first. */
+function springDependencies(project, module) {
+  const { deps } = springFacts(project);
+  if (deps.has(module)) return deps.get(module);
+  const direct = (m) => {
+    const build = ['pom.xml', 'build.gradle', 'build.gradle.kts'].map(n => project.filesByRel.get(m ? `${m}/${n}` : n)).find(Boolean);
+    const text = build ? String(readText(build) || '').replace(/<!--[\s\S]*?-->/g, '') : '';
+    const names = new Set([...text.replace(/<parent>[\s\S]*?<\/parent>/, '').matchAll(/<dependency>[\s\S]*?<artifactId>\s*([\w.-]+)\s*<\/artifactId>/g)].map(x => x[1]));
+    for (const x of text.matchAll(/\bproject\s*\(\s*(?:path\s*[:=]\s*)?['"]:?([\w:.-]+)['"]/g)) names.add(x[1].split(':').pop());
+    return project.springModuleDirs.filter(d => d !== m && d && names.has(d.split('/').pop()));
+  };
+  const out = [];
+  for (let next = [module]; next.length && out.length < 50;) {
+    next = next.flatMap(direct).filter(d => d !== module && !out.includes(d));
+    out.push(...new Set(next));
+  }
+  deps.set(module, out);
+  return out;
+}
+
+/** The list a @ConfigurationProperties class takes from application.yml of a module, or null. */
+function listFromSettings(project, module, { type, field }) {
+  const facts = springFacts(project);
+  if (!facts.prefixes) {
+    facts.prefixes = new Map();
+    for (const f of project.filesByRel.values()) {
+      if (f.ext !== '.java' && f.ext !== '.kt') continue;
+      const code = getCode(f) || '';
+      for (const m of code.matchAll(/@ConfigurationProperties\s*\(\s*(?:(?:prefix|value)\s*=\s*)?"([^"]+)"\s*\)[^{;]*?\bclass\s+(\w+)/g)) facts.prefixes.set(m[2], m[1]);
+    }
+  }
+  const prefix = facts.prefixes.get(type);
+  if (!prefix) return null;
+  if (!facts.settings.has(module)) {
+    facts.settings.set(module, springSettings([...project.filesByRel.values()].filter(f => /^(?:application|bootstrap)\.(?:ya?ml|properties)$/.test(rel(f).split('/').pop()) && projectDirOf(rel(f), project.springModuleDirs || []) === module && !isTestPath(rel(f)))));
+  }
+  const value = facts.settings.get(module).get(relaxed(`${prefix}.${field}`));
+  return value === undefined ? null : Array.isArray(value) ? value : String(value).split(/\s*,\s*/);
 }
 
 /** URL a Next.js route answers on: route groups such as (shop) are not part of it. */
