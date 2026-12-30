@@ -164,9 +164,9 @@
       ]
     },
     "result": [
-      "POST /things/ protected"
-    ],
-    "known": true
+      "POST /things/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   },
   {
     "name": "LoginRequiredMiddleware, DRF AllowAny",

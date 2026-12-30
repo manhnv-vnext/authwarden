@@ -1506,3 +1506,89 @@ test('Django: a plain local does not hide a write on a manager with the same nam
   const dispatch = await scan(dispatchView('tags = []', 'self.order.tags.add(*tags)', 'return super().dispatch(request, *args, **kwargs)'));
   assert.notEqual(route(dispatch, '/orders/', 'POST').auth, 'protected');
 });
+
+test('DRF: @permission_classes above @api_view is not applied, the settings default decides', async () => {
+  const views = L(
+    'from rest_framework.decorators import api_view, permission_classes, authentication_classes',
+    'from rest_framework.permissions import AllowAny, IsAuthenticated',
+    'from rest_framework.authentication import TokenAuthentication',
+    'from django.contrib.auth.decorators import login_required',
+    '',
+    // Right order: @api_view on top, @permission_classes next to the function.
+    "@api_view(['POST'])",
+    '@permission_classes([IsAuthenticated])',
+    'def right_order(request):',
+    '    pass',
+    '',
+    // Wrong order: DRF never reads a permission_classes set on the wrapper
+    // @api_view returns, so this view runs on the settings default.
+    '@permission_classes([IsAuthenticated])',
+    "@api_view(['POST'])",
+    'def wrong_order(request):',
+    '    pass',
+    '',
+    // Wrong order the other way: an AllowAny above @api_view is not applied
+    // either, so a guarded settings default still protects the view.
+    '@permission_classes([AllowAny])',
+    "@api_view(['POST'])",
+    'def wrong_order_open(request):',
+    '    pass',
+    '',
+    // Both: the one below @api_view is the one DRF reads.
+    '@permission_classes([AllowAny])',
+    "@api_view(['POST'])",
+    '@permission_classes([IsAuthenticated])',
+    'def both_orders(request):',
+    '    pass',
+    '',
+    // authentication_classes is configuration, not a guard, in either order.
+    '@authentication_classes([TokenAuthentication])',
+    "@api_view(['POST'])",
+    'def auth_only(request):',
+    '    pass',
+    '',
+    // A real guard decorator wraps the DRF view in either position.
+    '@login_required',
+    "@api_view(['POST'])",
+    'def guard_above(request):',
+    '    pass'
+  );
+  const urls = L(
+    'from django.urls import path',
+    'from . import views',
+    'urlpatterns = [',
+    "    path('right/', views.right_order),",
+    "    path('wrong/', views.wrong_order),",
+    "    path('wrong-open/', views.wrong_order_open),",
+    "    path('both/', views.both_orders),",
+    "    path('auth-only/', views.auth_only),",
+    "    path('guard-above/', views.guard_above),",
+    ']'
+  );
+  const settings = (perm) => L(
+    'REST_FRAMEWORK = {',
+    `    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.${perm}'],`,
+    '}'
+  );
+
+  // No settings: the wrong-order view cannot be shown protected.
+  const bare = await scan({ 'api/views.py': views, 'api/urls.py': urls });
+  assert.equal(route(bare, '/right/', 'POST')?.auth, 'protected');
+  assert.notEqual(route(bare, '/wrong/', 'POST')?.auth, 'protected');
+  assert.equal(route(bare, '/both/', 'POST')?.auth, 'protected');
+  assert.notEqual(route(bare, '/auth-only/', 'POST')?.auth, 'protected');
+  assert.equal(route(bare, '/guard-above/', 'POST')?.auth, 'protected');
+
+  // An open settings default leaves the wrong-order view unprotected,
+  // even though IsAuthenticated is written above @api_view.
+  const open = await scan({ 'api/views.py': views, 'api/urls.py': urls, 'project/settings.py': settings('AllowAny') });
+  assert.equal(route(open, '/wrong/', 'POST')?.auth, 'unprotected');
+  assert.equal(route(open, '/right/', 'POST')?.auth, 'protected');
+
+  // A guarded settings default protects both wrong-order views: the
+  // AllowAny above @api_view is not applied any more than IsAuthenticated is.
+  const guarded = await scan({ 'api/views.py': views, 'api/urls.py': urls, 'project/settings.py': settings('IsAuthenticated') });
+  assert.equal(route(guarded, '/wrong/', 'POST')?.auth, 'protected');
+  assert.match(route(guarded, '/wrong/', 'POST')?.evidence, /DEFAULT_PERMISSION_CLASSES/);
+  assert.equal(route(guarded, '/wrong-open/', 'POST')?.auth, 'protected');
+});
