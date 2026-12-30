@@ -14,6 +14,7 @@ import { watchTree, isRelevantChange, coalesceRuns } from './utils/watcher.js';
 import { loadConfig } from './utils/config.js';
 import { saveBaseline, applyBaseline } from './utils/baseline.js';
 import { VERSION } from './utils/version.js';
+import { serveMcp } from './mcpServer.js';
 import { getCategories } from './rules/catalog.js';
 
 export async function cli(args = []) {
@@ -35,6 +36,17 @@ export async function cli(args = []) {
 
   if (command === 'rules') {
     return listRules();
+  }
+
+  if (command === 'mcp') {
+    const wrong = args.slice(1).find(a => a.startsWith('-') && a !== '--untrusted');
+    const root = args.slice(1).find(a => !a.startsWith('-')) || '.';
+    if (wrong || !fs.existsSync(root)) {
+      console.error(colors.red(wrong ? `Unknown option "${wrong}". Usage: authwarden mcp [path] [--untrusted]` : `There is no directory "${root}".`));
+      return 2;
+    }
+    await serveMcp(root, { untrusted: args.includes('--untrusted') });
+    return 0;
   }
 
   // The GitHub Action has no commands: its `diff` input asks for the comparison of routes
@@ -461,6 +473,7 @@ ${colors.bold('USAGE:')}
   authwarden scan [path] [options]
   authwarden routes [path] [--format json|markdown|openapi]
   authwarden routes [path] --diff <ref> [--fail-on <changes>]
+  authwarden mcp [path] [--untrusted]     MCP server for coding agents (stdio)
   authwarden init-hook
   authwarden rules
 
