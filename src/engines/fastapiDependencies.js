@@ -327,7 +327,8 @@ export function createPyDependencies(files, extraAuth = null) {
     const indent = d.index - line;
     const end = skeleton.slice(from).search(new RegExp(`\\n[ \\t]{0,${indent}}[^\\s)\\]}]`));
     const body = skeleton.slice(from, end === -1 ? skeleton.length : from + end);
-    if (!/\breturn\s+None\b|\breturn[ \t]*(?:\n|$)/.test(body) || /\b(?:raise|abort|assert)\b/.test(body)) return false;
+    // return HTTPException(401) instead of raise: FastAPI hands it on like any other value
+    if (!/\breturn\s+(?:\w+\.)*(?:HTTPException|\w*Response)\s*\(|\breturn\s+None\b|\breturn[ \t]*(?:\n|$)/.test(body) || /\b(?:raise|abort|assert)\b/.test(body)) return false;
     const asked = [...d.params.matchAll(/\b(?:Depends|Security)\s*\(\s*([\w.]*)/g)].map(m => m[1]);
     if (asked.some(n => !schemesOf(d.file).has(n) && !definitionsOf(d.file, n).some(x => x?.scheme))) return false;
     // what it calls may raise

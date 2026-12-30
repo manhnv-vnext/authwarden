@@ -110,7 +110,9 @@ function withLib(lib, body) { return scan({ 'lib/auth.ts': AUTH, 'lib/look.ts': 
 
 test('a helper that compares the request with a secret is an auth check when its answer is used', async () => {
   const lib = 'function same(a, b) { return a === b; }\nexport async function look(req) {\n  if (!process.env.CRON_SECRET) return false;\n  const ok = secureCompare(req.headers.get("authorization"), `Bearer ${process.env.CRON_SECRET}`);\n  return ok;\n}';
-  for (const use of [`if (!(await look(req))) ${NO}`, `if (!look(req)) {\n    log();\n    ${NO}\n  }`, `const ok = await look(req);\n  if (!ok) ${NO}`]) assert.equal((await withLib(lib, use)).route.auth, 'protected', use);
+  for (const use of [`if (!(await look(req))) ${NO}`, `if (!(await look(req))) {\n    log();\n    ${NO}\n  }`, `const ok = await look(req);\n  if (!ok) ${NO}`]) assert.equal((await withLib(lib, use)).route.auth, 'protected', use);
+  // look() is async: without await it is a promise, which is always there
+  assert.equal((await withLib(lib, `if (!look(req)) ${NO}`)).route.auth, 'unknown');
   for (const use of ['await look(req);', 'if (!(await look(req))) console.log(1);', `if (await look(req)) ${NO}`]) assert.equal((await withLib(lib, use)).route.auth, 'unprotected', use);
   assert.equal((await withLib('export function look(req) {\n  return req.query.tab === process.env.DEFAULT_TAB;\n}', `if (!look(req)) ${NO}`)).route.auth, 'unprotected');
 });

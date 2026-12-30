@@ -284,7 +284,7 @@ AuthWarden matches patterns. It does not parse or type-check your code, so a fin
 
 - **On vulnerable demo applications:** the [case studies](https://github.com/manhnv-vnext/authwarden/blob/main/docs/case-studies.md) compare its findings on OWASP Juice Shop, OWASP crAPI and VAmPI with the documented vulnerabilities, including what it misses and where it is noisy.
 - **On real projects:** about half of the findings needed no action when we went through eight public projects. The engines for the frameworks added last were run on 80 open-source projects; the wrong labels we found by hand are mostly fixed, and a project with an unusual setup will show others.
-- **`protected` is a hint, not a guarantee.** In our last measured review, of v1.12.0, 8 of 21 routes that should not have been `protected` were. The rules have been tightened since and not been measured again. When a route matters, read it.
+- **`protected` is a hint, not a guarantee.** In our last measured review, 3 of 40 open routes that were written to look guarded came out as `protected`, and 35 of 40 guarded ones did. Those three are fixed; a new set of cases would show others. When a route matters, read it.
 - **`unknown` is common** in projects with a permission system of their own.
 
 [How routes are judged](https://github.com/manhnv-vnext/authwarden/blob/main/docs/how-routes-are-judged.md) has the rules, the reviews and the known gaps. If a label is wrong, please [open an issue](https://github.com/manhnv-vnext/authwarden/issues/new/choose).

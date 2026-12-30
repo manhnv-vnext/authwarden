@@ -1,3 +1,4 @@
+import { hollowGuards } from './hollowGuards.js';
 import { lineAt } from '../utils/fileContext.js';
 import { bodyEnforces, swallowingTries } from './authContext.js';
 import { helperAuth, firstWrite } from './helperAuth.js';
@@ -38,6 +39,8 @@ export function createBodyJudge(file, code, project, extraAuth, { follow = true 
       return verdict;
     }
     const weak = helpers ? helpers.weakness(file, skel, text, { ...options, ...(write ? { swallowed: swallowingTries(skel) } : {}) }, write ? write.end : skel.length) : null;
+    const promised = !weak && helpers ? hollowGuards(project).promise(file, skel, start) : null;
+    if (promised) return { ...verdict, doubt: `it tests the promise of ${promised}, which is not awaited` };
     if (!weak) return { ...verdict, checked: true, helper };
     const line = () => lineAt(code, start + weak.at);
     if (weak.kind === 'floating') verdict.floating = weak.name;

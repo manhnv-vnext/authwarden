@@ -80,11 +80,20 @@ This labelling has been through four adversarial reviews. Each was done by a sep
 
 Every failing case is a regression test (`test/labelReview*.test.js`).
 
+Two more reviews were run as measurements in December 2026, before the release after v1.22.0, across all framework groups. Again an AI agent without access to the source wrote every case and its expected label before the first run. Half of the cases turn strangers away, half only look as if they did:
+
+| Review | Open routes called `protected` | Guarded routes called `protected` | Guarded, `unknown` | Guarded, `unprotected` |
+|---|---:|---:|---:|---:|
+| First, 60 cases | **5 of 30** | 21 of 30 | 5 | 4 |
+| Second, 80 new cases, after fixing the first | **3 of 40** | 35 of 40 | 2 | 3 |
+
+These are the numbers of the first run. What they showed has been fixed since, and all 140 cases are in `test/shapes/review*.json`, so they no longer measure anything. The samples are small, and written to deceive: they say what kind of mistake to expect, not how often it happens in your project.
+
 **How to read this.** The first three rounds kept only failing cases, and the false-`protected` count did not fall (35, 37, 29). So v1.12.0 changed the rules instead of adding exceptions:
 - Checks are tied to control flow: they need the right polarity and must stop the handler.
 - Checks are tied to the branch and HTTP method they sit in.
 
-The last round, on v1.12.0, was run as a measurement. It used the same method (idioms from library documentation, written in one pass), and recorded every case. Routes wrongly reported `protected` fell to 8 of the 21 cases that should not be. Two costs showed up:
+The round on v1.12.0 was run as a measurement. It used the same method (idioms from library documentation, written in one pass), and recorded every case. Routes wrongly reported `protected` fell to 8 of the 21 cases that should not be. Two costs showed up:
 - The stricter polarity rule rejected some official "if signed in, return; otherwise 401" examples. v1.13.0 recognises that shape again.
 - What still defeats the rules:
   - errors swallowed by promise chains;

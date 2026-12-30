@@ -16,6 +16,11 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - Go: middleware that leaves an error in the context, or asks another service about the token, is followed.
 - Next.js: `export const POST = wrapper(handler)` reads the named handler.
 - NestJS and FastAPI: global prefixes, and routers re-exported by `__init__.py`, are resolved in more places.
+- An auth check that tests the promise of an async function (`if (!verify(token))` without `await`) no longer makes a route `protected` in JavaScript and TypeScript.
+- Express: a middleware that skips its check when the URL *contains* a public path makes the route `unknown`, because the query string can contain it too.
+- FastAPI: a dependency that returns `None` or an `HTTPException` instead of raising no longer counts, whatever its name is.
+- Flask: `before_request` hooks that verify a token themselves are recognised. Hono: `(c, next) => jwt({ ... })(c, next)` is.
+- Django REST Framework: `CreateAPIView` and the other generic views are listed with the methods they answer.
 - `routes` refuses `--format html` and `--format sarif`, which it used to ignore.
 
 ## 1.22.0

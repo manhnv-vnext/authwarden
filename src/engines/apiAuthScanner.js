@@ -1,3 +1,4 @@
+import { hollowGuards } from './hollowGuards.js';
 import path from 'path';
 import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLines, isTestSource, lineAt, balancedRange, bodyBraceAfter, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
 import { nestedRouterGuards } from './expressNesting.js';
@@ -327,13 +328,13 @@ const escapeRe = (s) => s.replace(/[$]/g, '\\$');
  * same block (so a hook inside a Fastify plugin or another function's router
  * does not leak out), and under its path prefix when it has one.
  */
-function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth, localFunction = null, receivers = routeReceivers(code, skeleton), importedGuard = null) {
+function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth, localFunction = null, receivers = routeReceivers(code, skeleton), importedGuard = null, hollow = () => null) {
   const guards = [];
   const namesOf = (kind) => [...receivers].filter(([, k]) => k === kind).map(([n]) => escapeRe(n)).join('|');
   let blocks = null;
   const scopeOf = (index) => enclosingBlock(blocks || (blocks = braceBlocks(skeleton)), index, skeleton.length);
-  const enforcing = (s, e) => guardArgEnforces(skeleton.slice(s, e), code.slice(s, e), isAuthName, extraAuth, localFunction) ||
-    Boolean(importedGuard && !NON_ENFORCING.test(code.slice(s, e)) && importedGuard(skeleton.slice(s, e)));
+  const enforcing = (s, e) => !hollow(skeleton.slice(s, e).trim(), s) && guardArgEnforces(skeleton.slice(s, e), code.slice(s, e), isAuthName, extraAuth, localFunction) ||
+    Boolean(!hollow(skeleton.slice(s, e).trim(), s) && importedGuard && !NON_ENFORCING.test(code.slice(s, e)) && importedGuard(skeleton.slice(s, e)));
 
   const hookRe = new RegExp(`(?<![\\w$])(${namesOf('fastify')})\\.addHook\\s*\\(\\s*['"](?:onRequest|preHandler|preValidation)['"]\\s*,`, 'g');
   for (const h of code.matchAll(hookRe)) {
@@ -392,7 +393,7 @@ function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth,
  */
 function collectFastApiRouters(file, pyDependencies, extraAuth) {
   const code = getCode(file);
-  const hooks = pyHookGuards(code, extraAuth);
+  const hooks = pyHookGuards(code, extraAuth, (at) => pyDependencies.viewGuard(file, at, true));
   return (name, at) => {
     const r = pyDependencies.routerAt(file, name, at);
     if (!r) return undefined;
@@ -628,9 +629,13 @@ export function scanApiAuth(file, ctx = {}) {
   };
 
   /** A middleware declared in this file, judged by its body: { skel, code } or null. */
+  const localFunctions = new Map(); // the same guard stands on many routes
   const localFunction = (name) => {
-    const body = namedFunctionBody(name);
-    return body ? { skel: skeleton.slice(body[0], body[1] + 1), code: code.slice(body[0], body[1] + 1) } : null;
+    if (!localFunctions.has(name)) {
+      const body = namedFunctionBody(name);
+      localFunctions.set(name, body ? { skel: skeleton.slice(body[0], body[1] + 1), code: code.slice(body[0], body[1] + 1) } : null);
+    }
+    return localFunctions.get(name);
   };
 
   // 1. Next.js App Router route handlers: app/**/route.(ts|js), not only under app/api
@@ -985,8 +990,10 @@ export function scanApiAuth(file, ctx = {}) {
   const receivers = JS_ROUTE_EXTS.has(file.ext) && !ctx?.routedFiles?.has(file) ? routeReceivers(code, skeleton) : null;
   const receiverNames = receivers ? [...receivers.keys()].map(escapeRe).join('|') : '';
   if (receivers && new RegExp(`(?<![\\w$])(?:${receiverNames})\\s*\\.\\s*(?:get|post|put|delete|patch|route)\\s*\\(`, 'i').test(code)) {
-    const expressGuards = collectExpressGuards(code, skeleton, isAuthName, project?.expressRouterVars?.get(relPath), extraAuth, localFunction, receivers, importedGuard);
+    const hollow = (name, at) => hollowGuards(project).guard(file, name, at);
+    const expressGuards = collectExpressGuards(code, skeleton, isAuthName, project?.expressRouterVars?.get(relPath), extraAuth, localFunction, receivers, importedGuard, hollow);
     const mountPrefix = project?.expressMountPrefixes?.get(relPath) || '';
+    const mountDoubt = project?.expressMountDoubts?.get(relPath) || null;
     const mountGuard = project?.expressMountGuards?.get(relPath) || null;
     let nestedGuard = null;
     const fileRateLimit = RATE_LIMIT_SIGNALS.some(s => s.test(skeleton));
@@ -998,7 +1005,12 @@ export function scanApiAuth(file, ctx = {}) {
     const reportedMutation = new Set();
     // Route sites: app.get('/p', ...mw, handler)  and  router.route('/p').get(...mw, handler).delete(handler)
     const sites = [];
-    const isGuardArg = (arg) => (guardArgEnforces(arg.text, code.slice(arg.start, arg.end), isAuthName, extraAuth, localFunction) ||
+    // app.use(auth) in this file, with an auth that holds nobody back
+    const hollowUses = [...skeleton.matchAll(new RegExp(`(?<![\\w$])(${receiverNames})\\s*\\.\\s*use\\s*\\(`, 'g'))].flatMap(m => {
+      const open = m.index + m[0].length - 1;
+      return splitRanges(skeleton, open + 1, balancedRange(skeleton, open)[1]).map(([s, e]) => ({ receiver: m[1], index: m.index, why: hollow(skeleton.slice(s, e).trim(), s) })).filter(x => x.why);
+    });
+    const isGuardArg = (arg) => !hollow(arg.text.trim(), arg.start) && (guardArgEnforces(arg.text, code.slice(arg.start, arg.end), isAuthName, extraAuth, localFunction) ||
       (!NON_ENFORCING.test(code.slice(arg.start, arg.end)) && importedGuard(arg.text))) && !unlessPaths(code.slice(arg.start, arg.end));
     for (const m of code.matchAll(new RegExp(`(?<![\\w$])(${receiverNames})\\.(get|post|put|delete|patch)\\s*\\(\\s*['"\`]([^'"\`\\n]+)['"\`]\\s*,`, 'g'))) {
       // The same text inside a string literal (docs, examples) is blank in the skeleton
@@ -1104,12 +1116,14 @@ export function scanApiAuth(file, ctx = {}) {
       // Middleware is present but none of it is recognised as auth: say so instead of guessing
       const unknownMiddleware = hasAuth || site.options ? [] : middlewares.filter(arg => !NOT_AUTH_MIDDLEWARE.test(arg.text.trim()) && !NON_ENFORCING.test(code.slice(arg.start, arg.end)))
         .map(arg => arg.text.trim().replace(/\s+/g, ' ').slice(0, 40)).filter(Boolean);
-      const isUnknown = unknownMiddleware.length > 0 || (!hasAuth && Boolean(doubt));
+      const hollowWhy = hasAuth ? null : middlewares.map(a => hollow(a.text.trim(), a.start)).find(Boolean) || hollowUses.find(u => u.receiver === receiver && u.index < expMatch.index)?.why || mountDoubt;
+      const isUnknown = unknownMiddleware.length > 0 || Boolean(hollowWhy) || (!hasAuth && Boolean(doubt));
       const unknownNote = unknownMiddleware.length ? ` Its middleware (${unknownMiddleware.join(', ')}) is not recognised as authentication; if it is, list its name under "authIdentifiers" in .authwardenrc.json.` : isUnknown ? lateNote() : '';
       recordRoute({
         method, path: routePath, line: lineNo, framework: receivers.get(receiver) === 'fastify' ? 'Fastify' : 'Express',
         auth: hasAuth ? 'protected' : isUnknown ? 'unknown' : 'unprotected',
-        evidence: inChain ? 'auth middleware in route chain'
+        evidence: hollowWhy ? hollowWhy
+          : inChain ? 'auth middleware in route chain'
           : guard ? `${guard.label || `${guard.receiver}.${guard.all ? 'all' : 'use'}(${guard.prefixes ? `'${guard.prefixes.join("', '")}', ` : ''}auth)`} at line ${guard.line}`
           : handlerFile ? `auth check in handler body (${handlerFile})`
           : inBody ? 'auth check in handler body'

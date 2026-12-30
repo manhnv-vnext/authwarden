@@ -505,7 +505,21 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     if (text[0] === '[') return all(argsOf(skel, skel.indexOf('[', from)).map(([a, b]) => expression(file, a, b, depth + 1, more)));
     if (extraAuth && extraAuth.test(text)) return { state: 'checked' };
     const fn = functionAt(skel, from);
-    if (fn) return middlewareFunction(file, fn, depth, more);
+    if (fn) {
+      // (c, next) => jwt({ secret: c.env.JWT_SECRET })(c, next), { const auth = jwt({ ... }); return auth(c, next); }
+      const inner = skel.slice(fn.from, fn.to + 1);
+      const [ctx, next] = paramsOf(skel, fn);
+      if (/^[\w$]+$/.test(ctx || '') && /^[\w$]+$/.test(next || '')) {
+        const handed = `\\(\\s*${escapeRe(ctx)}\\s*,\\s*${escapeRe(next)}\\s*\\)\\s*;?\\s*\\}?\\s*$`;
+        const made = new RegExp(`^\\s*(?:\\{\\s*)?(?:(?:const|let)\\s+([\\w$]+)\\s*=|return\\b)?\\s*(?:await\\s+)?(?=[A-Za-z_$][\\w$.]*\\s*\\()`).exec(inner);
+        const open = made ? inner.indexOf('(', made[0].length) : -1;
+        const end = open === -1 ? -1 : closeOf(inner, open) + 1;
+        const after = end === -1 ? '' : inner.slice(end);
+        const tail = made?.[1] ? new RegExp(`^\\s*;?\\s*return\\s+(?:await\\s+)?${escapeRe(made[1])}\\s*${handed}`) : new RegExp(`^\\s*${handed}`);
+        if (end !== -1 && tail.test(after)) return expression(file, fn.from + made[0].length, fn.from + end, depth + 1, more);
+      }
+      return middlewareFunction(file, fn, depth, more);
+    }
     const head = text.match(/^(?:await\s+|new\s+)?([A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*)\s*(<[^()]*>\s*)?(\()?/);
     if (!head) return { state: 'other' };
     const callee = head[1].replace(/[\s?]+/g, '');

@@ -126,6 +126,7 @@
       ]
     },
     "result": [
+      "GET /things/ protected",
       "POST /things/ unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]

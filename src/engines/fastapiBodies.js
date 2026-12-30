@@ -221,7 +221,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
   const worksIn = (text) => callsIn(text.replace(/^[ \t]*(?:if|elif|from|import)\b.*$/gm, ''))
     .some(c => {
       const name = c.callee.split('.').pop();
-      return !READS.test(name) && !/^_*[A-Z]/.test(name);
+      return !/^(?:abort|r?partition|removeprefix|removesuffix|casefold)$/.test(name) && !READS.test(name) && !/^_*[A-Z]/.test(name);
     });
   /** return redirect("/orders/done"): how a view ends when all went well. Only the way to the login page turns somebody away. */
   const leadsOn = (s, st) => /\bredirect\s*\(/.test(s.text) &&

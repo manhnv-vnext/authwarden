@@ -81,6 +81,13 @@ export function scanKtor(files, ctx) {
         i = body[1] + 1;
         continue;
       }
+      // intercept(ApplicationCallPipeline.Plugins) { if (...) { call.respond(Unauthorized); finish() } }
+      if (name === 'intercept' && body && state.inside) {
+        const text = getCode(file).slice(...body);
+        if (REFUSES.test(text) && /\bfinish\s*\(/.test(text)) state = { ...state, guard: strongest(state.guard, { auth: 'unknown', evidence: 'an interceptor refuses some requests, which was not judged' }) };
+        i = body[1] + 1;
+        continue;
+      }
       if (name === 'authenticate' && body && state.inside) {
         walk(file, body, { ...state, guard: strongest(state.guard, provider(file, args)) }, depth);
         i = body[1] + 1;

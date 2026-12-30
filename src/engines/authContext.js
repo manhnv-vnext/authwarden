@@ -1,3 +1,4 @@
+import { hollowGuards } from './hollowGuards.js';
 import path from 'path';
 import { getCode, getSkeleton, maskSource, balancedRange, isTestPath, isTestSource, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
 import { createPyDependencies, pyDependencyList, resolvePyModule } from './fastapiDependencies.js';
@@ -494,6 +495,8 @@ export function unlessPaths(codeText) {
  * prefix when every mount uses the same literal one.
  */
 function collectExpressMounts(files, isAuthName) {
+  const mountDoubts = new Map(); // target -> why the guard in front of it holds nobody back
+  const hollowProject = { extraAuth: null, files, filesByRel: new Map(files.map(f => [rel(f), f])) };
   const mounts = new Map(); // target -> [{ guarded, evidence, prefix }]
   const routerVars = new Map(); // file -> Set(local names bound to router modules)
   const byRel = new Map(files.map(f => [rel(f), f]));
@@ -531,6 +534,7 @@ function collectExpressMounts(files, isAuthName) {
     const scopeOf = (index) => enclosingBlock(blocks || (blocks = braceBlocks(skeleton)), index, skeleton.length);
     const inScope = (g, index) => g.scope[0] < index && index < g.scope[1];
     const receiverGuards = [];
+    const receiverDoubts = [];
     const prefixGuards = [];
     const localMounts = new Map(); // local router variable -> mount records made on it in this file
     const joinPrefix = (a, b) => ((a || '').replace(/\/$/, '') + (b || '')) || null;
@@ -546,8 +550,17 @@ function collectExpressMounts(files, isAuthName) {
       const receiver = ownerOf(m);
       const globalGuard = receiverGuards.some(g => g.receiver === receiver && inScope(g, m.index));
       const [open, close] = balancedRange(skeleton, m.index + m[0].length - 1);
-      const args = skeleton.slice(open + 1, close);
-      const argsCode = code.slice(open + 1, close);
+      let args = skeleton.slice(open + 1, close);
+      let argsCode = code.slice(open + 1, close);
+      // an auth middleware of the project that holds nobody back is none
+      let hollowHere = null;
+      for (const a of [...args.matchAll(/(?<=^|,)\s*([A-Za-z_$][\w$]*)\s*(?=,|$)/g)]) {
+        const why = isAuthName(a[1]) && !routers.has(a[1]) ? hollowGuards(hollowProject).guard(file, a[1], m.index) : null;
+        if (!why) continue;
+        hollowHere = why;
+        [args, argsCode] = [args, argsCode].map(t => t.slice(0, a.index) + ' '.repeat(a[0].length) + t.slice(a.index + a[0].length));
+      }
+      if (hollowHere) receiverDoubts.push({ receiver, scope: scopeOf(m.index), why: hollowHere });
       const prefix = (argsCode.match(/^\s*(['"`])([^'"`]*)\1\s*,/) || [])[2] ?? null;
       const mounted = [...routers].filter(v => new RegExp('(?:^|[^\\w$.])' + v + '(?![\\w$])').test(args)).map(v => imports.get(v).target);
       // app.use('/v1', require('./routes/admin')) mounts a router without naming it
@@ -588,6 +601,7 @@ function collectExpressMounts(files, isAuthName) {
         const record = {
           guarded: inline || globalGuard || byPrefix,
           prefix,
+          doubt: receiverDoubts.find(g => g.receiver === receiver && inScope(g, m.index))?.why || hollowHere,
           from: fromRel,
           evidence: inline ? `auth middleware where the router is mounted (${fromRel})`
             : byPrefix ? `app.use('${prefix}', auth) before the router is mounted (${fromRel})`
@@ -636,6 +650,7 @@ function collectExpressMounts(files, isAuthName) {
     const own = list.every(x => x.prefix === p) ? (p && p !== '/' ? p.replace(/\/$/, '') : '') : null;
     out.prefix = own === null ? '' : parent.prefix + own;
     out.guard = list.every(x => x.guarded) ? list[0].evidence : parent.guard;
+    out.doubt = list.find(x => x.doubt)?.doubt || parent.doubt || null;
     resolved.set(target, out);
     return out;
   };
@@ -643,8 +658,9 @@ function collectExpressMounts(files, isAuthName) {
     const r = resolveMount(target);
     if (r.guard) guards.set(target, r.guard);
     if (r.prefix) prefixes.set(target, r.prefix);
+    if (!r.guard && r.doubt) mountDoubts.set(target, r.doubt);
   }
-  return { guards, prefixes, routerVars, rateLimits: collectExpressRateLimits(files) };
+  return { guards, prefixes, mountDoubts, routerVars, rateLimits: collectExpressRateLimits(files) };
 }
 
 /** app.use(limiter) / app.use('/v1/auth', authLimiter) anywhere in the project: { global, prefixes }. */
@@ -1115,12 +1131,13 @@ export function pyHookGuard(body, extraAuth = null) {
 }
 
 /** Hooks declared with @name.before_request / before_app_request in a file: name -> guard. */
-export function pyHookGuards(code, extraAuth = null) {
+export function pyHookGuards(code, extraAuth = null, judge = null) {
   const out = new Map();
   for (const h of code.matchAll(/@(\w+)\.before_(?:app_)?request\b[^\n]*\n(?:\s*@[^\n]*\n)*\s*def\s+\w+\s*\(/g)) {
     const decorators = h[0];
     const body = pyFunctionBody(code, h.index + h[0].search(/def\s/));
-    const g = /@[\w.]*(?:login_required|jwt_required\(\s*\)|auth_required)/.test(decorators) ? { guarded: true, exempts: [] } : pyHookGuard(body, extraAuth);
+    const g = /@[\w.]*(?:login_required|jwt_required\(\s*\)|auth_required)/.test(decorators) ? { guarded: true, exempts: [] } : pyHookGuard(body, extraAuth) ||
+      (!/\brequest\s*\.\s*(?:path|full_path|url|endpoint|blueprint|method)/.test(body || '') && judge?.(h.index + h[0].search(/def\s/))?.checked ? { guarded: true, exempts: [] } : null);
     if (g && !out.has(h[1])) out.set(h[1], { ...g, index: h.index });
   }
   return out;
@@ -1140,7 +1157,7 @@ function collectPyRouterDecls(files, pyDependencies) {
       map.set(r.name, { prefix: prefix.replace(/\/$/, ''), flask: r.kind === 'Blueprint', guarded: r.guarded });
     }
     // A guarding before_request hook declared next to the blueprint travels with it
-    for (const [name, g] of pyHookGuards(code)) if (map.has(name)) Object.assign(map.get(name), { guarded: true, exempts: g.exempts, hookFile: rel(file) });
+    for (const [name, g] of pyHookGuards(code, null, (at) => pyDependencies.viewGuard(file, at, true))) if (map.has(name)) Object.assign(map.get(name), { guarded: true, exempts: g.exempts, hookFile: rel(file) });
     if (map.size) decls.set(rel(file), map);
   }
   return decls;
@@ -1389,6 +1406,7 @@ export function buildProjectAuthContext(files = [], options = {}) {
     spring: null, // first chain found, kept for callers written against earlier versions
     expressMountGuards: express.guards,
     expressMountPrefixes: express.prefixes,
+    expressMountDoubts: express.mountDoubts,
     expressRouterVars: express.routerVars,
     expressRateLimits: express.rateLimits,
     filesByRel: new Map(files.map(f => [rel(f), f])),

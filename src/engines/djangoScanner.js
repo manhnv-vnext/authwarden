@@ -645,6 +645,11 @@ export function scanDjango(files, ctx = {}) {
   const VIEW_BASES = new Set(['View', 'TemplateView', 'ListView', 'DetailView', 'CreateView', 'UpdateView',
     'DeleteView', 'FormView', 'RedirectView', 'ArchiveIndexView', 'YearArchiveView', 'MonthArchiveView',
     'WeekArchiveView', 'DayArchiveView', 'TodayArchiveView', 'DateDetailView', 'GenericView']);
+  const GENERIC_METHODS = {
+    ListAPIView: ['GET'], CreateAPIView: ['POST'], RetrieveAPIView: ['GET'], DestroyAPIView: ['DELETE'], UpdateAPIView: ['PUT', 'PATCH'],
+    ListCreateAPIView: ['GET', 'POST'], RetrieveUpdateAPIView: ['GET', 'PUT', 'PATCH'], RetrieveDestroyAPIView: ['GET', 'DELETE'],
+    RetrieveUpdateDestroyAPIView: ['GET', 'PUT', 'PATCH', 'DELETE']
+  };
   const DRF_BASES = new Set(['APIView', 'GenericAPIView', 'ViewSet', 'GenericViewSet', 'ModelViewSet',
     'ReadOnlyModelViewSet', 'ListAPIView', 'CreateAPIView', 'RetrieveAPIView', 'UpdateAPIView',
     'DestroyAPIView', 'ListCreateAPIView', 'RetrieveUpdateAPIView', 'RetrieveDestroyAPIView',
@@ -1394,6 +1399,8 @@ export function scanDjango(files, ctx = {}) {
           return { ...verdict, ...(auths.length > 1 ? { auth: 'unknown' } : {}), viewName: resolved.def.name };
         }
         const handlerMethods = classHandlerMethods(resolved.def);
+        // class TicketCreateView(generics.CreateAPIView): the base class answers POST
+        for (const c of classHierarchy(resolved.def)) for (const b of classBases(c)) if (GENERIC_METHODS[b.last]) handlerMethods.push(...GENERIC_METHODS[b.last].filter(m => !handlerMethods.includes(m)));
         const methods = dictKeys.length ? dictKeys : handlerMethods;
         const verdict = judgeClass(resolved.def, methods);
         return { ...verdict, methods, viewName: resolved.def.name };
