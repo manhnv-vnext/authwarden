@@ -42,7 +42,7 @@ const wildcard = (pattern, text) => new RegExp(`^${pattern.replace(/[.+?^${}()|[
 const not = (v) => ({ ...v, truth: v.truth === null ? null : !v.truth, nul: false, type: null, refusal: null });
 const weaker = (a, b) => { const order = ['unsure', 'unset', 'setting', 'scoped']; return order.find(x => a === x || b === x) || null; };
 
-export function createPhpCaller(php, { extraAuth = null } = {}) {
+export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) {
   let policies = null;
   /** update(?User $user, ...): a policy or gate that also answers for guests */
   const allowsGuests = (ability) => {
@@ -369,6 +369,7 @@ export function createPhpCaller(php, { extraAuth = null } = {}) {
     if (/^Illuminate\\(?:Contracts\\)?Auth\\(?:Factory|Guard|StatefulGuard|AuthManager|SessionGuard)$/.test(full)) return GUARD;
     if (/^Illuminate\\Contracts\\Auth\\Authenticatable$/.test(full)) return NOBODY;
     if (/(?:^|\\)(?:Illuminate|Symfony|Laravel)\\.*\\Request$/.test(full) || full === 'Request') return REQUEST;
+    if (granted && /^Symfony\\(?:Component|Bundle)\\Security\w*\\(?:[\w\\]*\\)?(?:Security|AuthorizationCheckerInterface)$/.test(full)) return { truth: true, type: 'symfony' };
     if (full === 'Closure') return { truth: true, type: 'closure' };
     const cls = php.classOf(full, file);
     if (cls && php.isA(cls, /^Illuminate\\Foundation\\Http\\FormRequest$|^Laravel\\Lumen\\Http\\Request$|^Illuminate\\Http\\Request$/)) return { ...REQUEST, cls };
@@ -501,6 +502,20 @@ export function createPhpCaller(php, { extraAuth = null } = {}) {
   /** 'update', Ability::Update, [..]; a name that cannot be read counts as one that asks for a user */
   const abilityOf = (x) => x?.k === 'str' && x.v ? x.v.split(/[.:-]/).pop() : x?.k === 'const' ? x.name : '-';
 
+  /** Symfony: $this->getUser(), $this->isGranted('ROLE_ADMIN'), $security->...; null for anything else */
+  const symfonyCall = (low, e, st) => {
+    if (!granted) return null;
+    if (low === 'getuser') return NOBODY;
+    if (low === 'createaccessdeniedexception') { st.asked = true; return THING; }
+    if (low !== 'isgranted' && low !== 'denyaccessunlessgranted') return null;
+    const x = e.args[0]?.e;
+    const says = granted(x?.k === 'str' ? x.v : x?.k === 'const' && /^(?:IS_|ROLE_|PUBLIC_)/.test(x.name) ? x.name : null);
+    if (low === 'isgranted') return says === 'no' ? NO : says === 'yes' ? YES : UNSURE;
+    if (says === 'no') return stop(st, 'throw');
+    if (says !== 'yes') st.doubt = weaker(st.doubt, 'unsure');
+    return CHOICE;
+  };
+
   const requestCall = (name, e, args, st, v) => {
     const low = name.toLowerCase();
     if (low === 'user') return st.signedIn ? THING : NOBODY;
@@ -536,6 +551,8 @@ export function createPhpCaller(php, { extraAuth = null } = {}) {
     if (self) {
       const found = php.methodOf(st.cls, name);
       if (found.method) return ownMethod({ ...found, as: st.cls }, args, st, e);
+      const symfony = symfonyCall(low, e, st);
+      if (symfony) return symfony;
       if (/^(?:authorize|authorizeforuser|authorizeresource)$/.test(low)) return gateCall('authorize', e, st);
       if (low === 'user' && php.isA(st.cls, /FormRequest$|\\Request$/)) return NOBODY;
       if (php.isA(st.cls, /FormRequest$|\\Request$/)) return requestCall(name, e, args, st, REQUEST);
@@ -548,6 +565,7 @@ export function createPhpCaller(php, { extraAuth = null } = {}) {
       case 'route': return /^getname$/i.test(name) ? { truth: null, why: 'route', routeName: st.route?.name } : SENT;
       case 'guard': return guardCall(name, args, st, e);
       case 'gate': return gateCall(name, e, st);
+      case 'symfony': return symfonyCall(low, e, st) || CHOICE;
       case 'session': return /^(?:get|has|exists|pull|missing)$/.test(low) && IDENTITY.test(textOfArg(e.args, 0) || '') ? (low === 'missing' ? YES : NOBODY) : CHOICE;
       case 'response': { const status = e.args.map(x => statusOf(x.e)).find(x => x >= 400); return /^redirect/.test(low) ? LATER : status ? answer(status) : THING; }
       case 'redirect': return LATER;

@@ -90,7 +90,7 @@ export function isTestSource(relPath) {
   return isTestPath(p) || E2E_DIR.test(p) || TEST_FILE.test(p) || (/\.(?:spec|test)\.[cm]?[jt]sx?$/i.test(p) && !/(?:^|\/)pages\/api\//.test(p));
 }
 
-const HASH_COMMENT_EXTS = new Set(['.py', '.rb', '.sh', '.yml', '.yaml', '.tf', '.php']);
+const HASH_COMMENT_EXTS = new Set(['.py', '.rb', '.sh', '.yml', '.yaml', '.tf', '.php', '.ex', '.exs']);
 const SLASH_COMMENT_EXTS = new Set([
   '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.cs', '.java', '.go', '.php', '.dart', '.kt', '.swift', '.rs'
 ]);
@@ -117,6 +117,8 @@ export function maskSource(content, ext = '.js') {
   const csharp = e === '.cs';
   const rawTriple = csharp || e === '.java' || e === '.kt';
   const go = e === '.go';
+  const rust = e === '.rs';
+  const elixir = e === '.ex' || e === '.exs';
 
   const n = content.length;
   const code = content.split('');
@@ -177,7 +179,47 @@ export function maskSource(content, ext = '.js') {
     }
 
     // ---- strings ----
-    if (python && (ch === '"' || ch === "'") && next === ch && content[i + 2] === ch) {
+    // Rust: 'a is a lifetime, 'x' a character; r#"..."# has no escapes; "..." may span lines
+    if (rust && ch === "'" && !/^'(?:[^'\\]|\\(?:u\{[^}]*\}|x[0-9a-fA-F]{2}|.))'/su.test(content.slice(i, i + 14))) { lastSig = ch; i++; continue; }
+    if (rust && ch === 'r' && /[#"]/.test(next || '') && !/\w/.test(content[i - 1] === 'b' ? content[i - 2] || '' : content[i - 1] || '')) {
+      const m = /^r(#*)"/.exec(content.slice(i, i + 20));
+      if (m) {
+        const close = content.indexOf('"' + m[1], i + m[0].length);
+        blank(skel, i + m[0].length, close === -1 ? n : close);
+        i = close === -1 ? n : close + 1 + m[1].length;
+        lastSig = '"';
+        continue;
+      }
+    }
+    // Elixir: ?" is a character, ~r/.../ and ~w(...) are sigils
+    if (elixir && ch === '?' && /["'#]/.test(next || '') && !/\w/.test(content[i - 1] || '')) { blank(skel, i + 1, i + 2); i += 2; continue; }
+    if (elixir && ch === '~' && /^~[a-zA-Z]+[/|([{<]/.test(content.slice(i, i + 12))) {
+      let j = i + 1;
+      while (/[a-zA-Z]/.test(content[j])) j++;
+      const end = { '(': ')', '[': ']', '{': '}', '<': '>' }[content[j]] || content[j];
+      const from = j + 1;
+      for (j = from; j < n && content[j] !== end; j++) if (content[j] === '\\') j++;
+      blank(skel, from, j);
+      i = j + 1;
+      lastSig = '"';
+      continue;
+    }
+    if ((rust && ch === '"') || (elixir && ch === '"' && !(next === '"' && content[i + 2] === '"'))) {
+      let j = i + 1;
+      while (j < n && content[j] !== '"') {
+        if (content[j] === '\\') j++;
+        else if (elixir && content[j] === '#' && content[j + 1] === '{') {
+          // "#{f("x")}" has quotes of its own
+          for (let depth = 0; j < n; j++) if (content[j] === '{') depth++; else if (content[j] === '}' && --depth === 0) break;
+        }
+        j++;
+      }
+      blank(skel, i + 1, j);
+      i = j + 1;
+      lastSig = ch;
+      continue;
+    }
+    if ((python || elixir) && (ch === '"' || ch === "'") && next === ch && content[i + 2] === ch) {
       const close = content.indexOf(ch.repeat(3), i + 3);
       const end = close === -1 ? n : close;
       blank(skel, i + 3, end);

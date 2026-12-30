@@ -369,7 +369,7 @@ export async function runScan(targetPath = '.', options = {}) {
     coverageScorecard.push({
       target: 'PHP',
       status: 'ACTIVE',
-      detail: 'Auth (Laravel, Lumen) & SAST rules'
+      detail: 'Auth (Laravel, Lumen, Symfony) & SAST rules'
     });
   }
   if (detectedExts.has('.dart') || files.some(f => f.name === 'pubspec.yaml')) {
@@ -383,7 +383,21 @@ export async function runScan(targetPath = '.', options = {}) {
     coverageScorecard.push({
       target: 'Rust',
       status: 'LIMITED',
-      detail: 'Secrets & IaC only (SAST in roadmap)'
+      detail: 'Auth (Axum, Actix Web, Rocket), secrets & IaC (SAST in roadmap)'
+    });
+  }
+  if (detectedExts.has('.ex')) {
+    coverageScorecard.push({
+      target: 'Elixir',
+      status: 'LIMITED',
+      detail: 'Auth (Phoenix), secrets & IaC (SAST in roadmap)'
+    });
+  }
+  if (detectedExts.has('.kt')) {
+    coverageScorecard.push({
+      target: 'Kotlin',
+      status: 'LIMITED',
+      detail: 'Auth (Spring, Ktor), secrets & IaC (SAST in roadmap)'
     });
   }
   if (detectedExts.has('.rb') || files.some(f => f.name === 'Gemfile')) {

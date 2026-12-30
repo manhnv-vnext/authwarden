@@ -1,0 +1,822 @@
+[
+  {
+    "name": "symfony: no check",
+    "want": "unprotected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: IsGranted on the action",
+    "want": "protected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    #[IsGranted('ROLE_USER')]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: IsGranted on the class",
+    "want": "protected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "#[IsGranted('ROLE_ADMIN')]",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: IsGranted PUBLIC_ACCESS",
+    "want": "unprotected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    #[IsGranted('PUBLIC_ACCESS')]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: a voter that was not found",
+    "want": "unknown",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    #[IsGranted('ORDER_EDIT')]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "symfony: a voter that refuses nobody first",
+    "want": "protected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    #[IsGranted('ORDER_EDIT')]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "src/Security/V.php": [
+        "<?php",
+        "namespace App\\Security;",
+        "class V extends Voter { protected function supports($a,$s): bool { return $a === 'ORDER_EDIT'; }",
+        "protected function voteOnAttribute(string $a, $s, TokenInterface $token): bool { $user = $token->getUser(); if (!$user instanceof User) { return false; } return $s->owner === $user; } }"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: a voter that lets everybody see",
+    "want": "unknown",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    #[IsGranted('ORDER_EDIT')]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "src/Security/V.php": [
+        "<?php",
+        "namespace App\\Security;",
+        "class V extends Voter { protected function supports($a,$s): bool { return $a === 'ORDER_EDIT'; }",
+        "protected function voteOnAttribute(string $a, $s, TokenInterface $token): bool { if ($s->isPublic()) return true; $user = $token->getUser(); if (!$user instanceof User) { return false; } return true; } }"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "symfony: denyAccessUnlessGranted first",
+    "want": "protected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $this->denyAccessUnlessGranted('ROLE_ADMIN'); $em->flush(); return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: denyAccessUnlessGranted after the change",
+    "want": "unprotected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $order->delete(); $this->denyAccessUnlessGranted('ROLE_ADMIN'); return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: isGranted only changes the answer",
+    "want": "unprotected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $admin = $this->isGranted('ROLE_ADMIN'); $em->flush(); return $this->json($admin);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: getUser() and an exception",
+    "want": "protected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $user = $this->getUser(); if (!$user) { throw $this->createAccessDeniedException(); } $em->flush(); return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: getUser() without a check",
+    "want": "not protected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $user = $this->getUser(); $em->persist(new Order($user)); return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: access_control covers it",
+    "want": "protected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        dev: { pattern: ^/_profiler, security: false }",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/orders, roles: ROLE_USER }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: a public rule stands before",
+    "want": "unprotected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        dev: { pattern: ^/_profiler, security: false }",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/orders, roles: PUBLIC_ACCESS }",
+        "        - { path: ^/, roles: ROLE_USER }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: a rule for another path",
+    "want": "unprotected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        dev: { pattern: ^/_profiler, security: false }",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: a rule for GET only",
+    "want": "unprotected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        dev: { pattern: ^/_profiler, security: false }",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/orders, roles: ROLE_USER, methods: [GET] }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: a rule that asks for the address",
+    "want": "unknown",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        dev: { pattern: ^/_profiler, security: false }",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/orders, roles: ROLE_USER, ips: [10.0.0.1] }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "symfony: a public rule for some ids",
+    "want": "unknown",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        dev: { pattern: ^/_profiler, security: false }",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/orders/export, roles: PUBLIC_ACCESS }",
+        "        - { path: ^/, roles: ROLE_USER }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "symfony: rules only in when@test",
+    "want": "unprotected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: ~",
+        "when@test:",
+        "    security:",
+        "        access_control:",
+        "            - { path: ^/, roles: ROLE_USER }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: a rule in a comment",
+    "want": "unprotected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        dev: { pattern: ^/_profiler, security: false }",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        # - { path: ^/, roles: ROLE_USER }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: rules written in PHP",
+    "want": "unknown",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "config/packages/security.php": [
+        "<?php return static function (SecurityConfig $security) { $security->accessControl()->path('^/orders')->roles(['ROLE_USER']); };"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "symfony: a prefix from config/routes.yaml",
+    "want": "protected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute",
+        "    prefix: /api",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        dev: { pattern: ^/_profiler, security: false }",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/api, roles: ROLE_USER }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: the firewall is off for it",
+    "want": "unprotected",
+    "files": {
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\CurrentUser;",
+        "use App\\Entity\\User;",
+        "",
+        "",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        return $this->json(1);",
+        "    }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        open: { pattern: ^/orders, security: false }",
+        "    access_control:",
+        "        - { path: ^/, roles: ROLE_USER }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

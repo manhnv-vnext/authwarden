@@ -1,22 +1,26 @@
 import { scanDjangoNinja } from './djangoNinja.js';
 import { scanGo } from './go.js';
 import { scanHonoKoa } from './honoKoa.js';
+import { scanKtor } from './ktor.js';
 import { scanLaravel } from './laravel.js';
 import { scanNest } from './nest.js';
 import { scanTanstackStart } from './tanstackStart.js';
 import { scanTrpc } from './trpc.js';
 import { scanGraphql } from './graphql.js';
 import { scanNitro } from './nitro.js';
+import { scanPhoenix } from './phoenix.js';
 import { scanRails } from './rails.js';
 import { scanRemix } from './remix.js';
+import { scanRust } from './rust.js';
 import { scanSvelteKit } from './sveltekit.js';
+import { scanSymfony } from './symfony.js';
 
 /**
  * Engines for one framework each. An engine takes (files, ctx), adds its routes to ctx.routes and returns
  * its findings; see report.js. It adds every file whose routes it has read to ctx.routedFiles, so
  * that the readers in apiAuthScanner.js do not read them a second time.
  */
-const ENGINES = [scanHonoKoa, scanNest, scanTrpc, scanGraphql, scanSvelteKit, scanNitro, scanRemix, scanTanstackStart, scanDjangoNinja, scanGo, scanLaravel, scanRails];
+const ENGINES = [scanHonoKoa, scanNest, scanTrpc, scanGraphql, scanSvelteKit, scanNitro, scanRemix, scanTanstackStart, scanDjangoNinja, scanGo, scanLaravel, scanSymfony, scanRails, scanRust, scanPhoenix, scanKtor];
 
 export function scanFrameworks(files, ctx) {
   ctx.routedFiles = ctx.routedFiles || new Set();

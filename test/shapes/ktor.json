@@ -1,0 +1,305 @@
+[
+  {
+    "name": "ktor: no authenticate",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) { jwt(\"auth-jwt\") { verifier(JWT.require(alg).build()); validate { c -> if (c.payload.subject != null) JWTPrincipal(c.payload) else null } } }",
+        "    routing {",
+        "post(\"/orders\") { call.respond(save(call.receive())) }",
+        "    }",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "ktor: authenticate",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) { jwt(\"auth-jwt\") { verifier(JWT.require(alg).build()); validate { c -> if (c.payload.subject != null) JWTPrincipal(c.payload) else null } } }",
+        "    routing {",
+        "authenticate(\"auth-jwt\") { route(\"/api\") { post(\"/orders\") { call.respond(save(call.receive())) } } }",
+        "    }",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "ktor: authenticate, optional",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) { jwt(\"auth-jwt\") { verifier(JWT.require(alg).build()); validate { c -> if (c.payload.subject != null) JWTPrincipal(c.payload) else null } } }",
+        "    routing {",
+        "authenticate(\"auth-jwt\", optional = true) { post(\"/orders\") { call.respond(save(call.receive())) } }",
+        "    }",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "ktor: next to authenticate",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) { jwt(\"auth-jwt\") { verifier(JWT.require(alg).build()); validate { c -> if (c.payload.subject != null) JWTPrincipal(c.payload) else null } } }",
+        "    routing {",
+        "authenticate(\"auth-jwt\") { get(\"/me\") { } }",
+        "post(\"/orders\") { call.respond(save(call.receive())) }",
+        "    }",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "GET /me protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "ktor: a provider that accepts all",
+    "want": "not protected",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) { bearer(\"b\") { authenticate { UserIdPrincipal(it.token) } } }",
+        "    routing {",
+        "authenticate(\"b\") { post(\"/orders\") { call.respond(save(call.receive())) } }",
+        "    }",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "ktor: a provider that was not found",
+    "want": "unknown",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) { jwt(\"auth-jwt\") { verifier(JWT.require(alg).build()); validate { c -> if (c.payload.subject != null) JWTPrincipal(c.payload) else null } } }",
+        "    routing {",
+        "authenticate(\"other\") { post(\"/orders\") { call.respond(save(call.receive())) } }",
+        "    }",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "ktor: jwt without a verifier",
+    "want": "unknown",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) { jwt(\"j\") { validate { JWTPrincipal(it.payload) } } }",
+        "    routing {",
+        "authenticate(\"j\") { post(\"/orders\") { call.respond(save(call.receive())) } }",
+        "    }",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "ktor: a route function inside authenticate",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) { jwt(\"auth-jwt\") { verifier(JWT.require(alg).build()); validate { c -> if (c.payload.subject != null) JWTPrincipal(c.payload) else null } } }",
+        "    routing {",
+        "authenticate(\"auth-jwt\") { orders() }",
+        "    }",
+        "}",
+        "fun Route.orders() { post(\"/orders\") { call.respond(save(call.receive())) } }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "ktor: a route function outside",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) { jwt(\"auth-jwt\") { verifier(JWT.require(alg).build()); validate { c -> if (c.payload.subject != null) JWTPrincipal(c.payload) else null } } }",
+        "    routing {",
+        "authenticate(\"auth-jwt\") { get(\"/me\") { } }",
+        "orders()",
+        "    }",
+        "}",
+        "fun Route.orders() { post(\"/orders\") { call.respond(save(call.receive())) } }",
+        ""
+      ]
+    },
+    "result": [
+      "GET /me protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "ktor: a wrapper of its own",
+    "want": "unknown",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) { jwt(\"auth-jwt\") { verifier(JWT.require(alg).build()); validate { c -> if (c.payload.subject != null) JWTPrincipal(c.payload) else null } } }",
+        "    routing {",
+        "withRole(\"admin\") { post(\"/orders\") { call.respond(save(call.receive())) } }",
+        "    }",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "ktor: the session in the handler",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    ",
+        "    routing {",
+        "post(\"/orders\") { val s = call.sessions.get<UserSession>() ?: return@post call.respond(HttpStatusCode.Unauthorized)",
+        " save(s) }",
+        "    }",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "ktor: the session is asked for after the change",
+    "want": "not protected",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    ",
+        "    routing {",
+        "post(\"/orders\") { saveOrder(call.receive())",
+        " val s = call.sessions.get<UserSession>() ?: return@post call.respond(HttpStatusCode.Unauthorized)",
+        " call.respond(1) }",
+        "    }",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "ktor: authenticate in a comment",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) { jwt(\"auth-jwt\") { verifier(JWT.require(alg).build()); validate { c -> if (c.payload.subject != null) JWTPrincipal(c.payload) else null } } }",
+        "    routing {",
+        "/* authenticate(\"auth-jwt\") { */ post(\"/orders\") { call.respond(save(call.receive())) } /* } */",
+        "    }",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

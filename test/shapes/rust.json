@@ -1,0 +1,840 @@
+[
+  {
+    "name": "axum: no layer",
+    "want": "unprotected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "axum: from_fn that refuses",
+    "want": "protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save)).layer(middleware::from_fn(auth));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).ok_or(StatusCode::UNAUTHORIZED)?;",
+        "    let claims = verify_token(token).map_err(|_| StatusCode::UNAUTHORIZED)?;",
+        "    Ok(next.run(req).await)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "axum: the layer stands before the route",
+    "want": "unprotected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/me\", get(me)).route_layer(middleware::from_fn(auth)).route(\"/orders\", post(save));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).ok_or(StatusCode::UNAUTHORIZED)?;",
+        "    let claims = verify_token(token).map_err(|_| StatusCode::UNAUTHORIZED)?;",
+        "    Ok(next.run(req).await)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "GET /me protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "axum: a nested router and its layer",
+    "want": "protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().nest(\"/api\", api());",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).ok_or(StatusCode::UNAUTHORIZED)?;",
+        "    let claims = verify_token(token).map_err(|_| StatusCode::UNAUTHORIZED)?;",
+        "    Ok(next.run(req).await)",
+        "}",
+        "fn api() -> Router { Router::new().route(\"/orders\", post(save)).route_layer(middleware::from_fn(auth)) }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "axum: merged after the layer",
+    "want": "unprotected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/me\", get(me)).layer(middleware::from_fn(auth)).merge(api());",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).ok_or(StatusCode::UNAUTHORIZED)?;",
+        "    let claims = verify_token(token).map_err(|_| StatusCode::UNAUTHORIZED)?;",
+        "    Ok(next.run(req).await)",
+        "}",
+        "fn api() -> Router { Router::new().route(\"/orders\", post(save)) }",
+        ""
+      ]
+    },
+    "result": [
+      "GET /me protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "axum: a middleware that goes on without a token",
+    "want": "not protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save)).layer(middleware::from_fn(auth));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    if let Some(token) = headers.get(header::AUTHORIZATION) {",
+        "        if verify_token(token).is_err() { return Err(StatusCode::UNAUTHORIZED); }",
+        "    }",
+        "    Ok(next.run(req).await)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "axum: a middleware that only reads the user",
+    "want": "not protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save)).layer(middleware::from_fn(auth));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    let user = headers.get(header::AUTHORIZATION).and_then(|t| verify_token(t).ok());",
+        "    req.extensions_mut().insert(user);",
+        "    Ok(next.run(req).await)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "axum: a middleware that a setting switches off",
+    "want": "unknown",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save)).layer(middleware::from_fn(auth));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    if config.auth_disabled { return Ok(next.run(req).await); }",
+        "    let token = headers.get(header::AUTHORIZATION).ok_or(StatusCode::UNAUTHORIZED)?;",
+        "    verify_token(token).map_err(|_| StatusCode::UNAUTHORIZED)?;",
+        "    Ok(next.run(req).await)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "axum: the header is there, whatever it says",
+    "want": "not protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save)).layer(middleware::from_fn(auth));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    let _token = headers.get(header::AUTHORIZATION).ok_or(StatusCode::UNAUTHORIZED)?;",
+        "    Ok(next.run(req).await)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "axum: if valid, next, else 401",
+    "want": "protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save)).layer(middleware::from_fn(auth));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    match headers.get(header::AUTHORIZATION) {",
+        "        Some(t) if verify_token(t) => Ok(next.run(req).await),",
+        "        _ => Err(StatusCode::UNAUTHORIZED),",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "axum: a match that only stops bad tokens",
+    "want": "not protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save)).layer(middleware::from_fn(auth));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    match headers.get(header::AUTHORIZATION) {",
+        "        Some(t) if !verify_token(t) => Err(StatusCode::UNAUTHORIZED),",
+        "        _ => Ok(next.run(req).await),",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "axum: next for those without a token",
+    "want": "not protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save)).layer(middleware::from_fn(auth));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    let token = headers.get(header::AUTHORIZATION);",
+        "    if token.is_none() { return Ok(next.run(req).await); }",
+        "    if !verify_token(token) { return Err(StatusCode::UNAUTHORIZED); }",
+        "    Ok(next.run(req).await)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "axum: if let with an else",
+    "want": "protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save)).layer(middleware::from_fn(auth));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    if let Some(t) = headers.get(header::AUTHORIZATION).filter(|t| verify_token(t)) { Ok(next.run(req).await) } else { Err(StatusCode::UNAUTHORIZED) }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "axum: an extractor that refuses",
+    "want": "protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(user: CurrentUser, Json(b): Json<B>) -> StatusCode { insert(b).await; StatusCode::OK }",
+        "impl<'a, S: Send + Sync> FromRequestParts<S> for CurrentUser {",
+        "    type Rejection = StatusCode;",
+        "    async fn from_request_parts(parts: &mut Parts, state: &'a S) -> Result<Self, Self::Rejection> {",
+        "        let token = parts.headers.get(AUTHORIZATION).ok_or(StatusCode::UNAUTHORIZED)?;",
+        "        let claims = decode_jwt(token).map_err(|_| StatusCode::UNAUTHORIZED)?;",
+        "        Ok(Self(claims.sub))",
+        "    }",
+        "}",
+        "struct CurrentUser(i64);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "axum: Option of an extractor",
+    "want": "unprotected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(user: Option<CurrentUser>, Json(b): Json<B>) -> StatusCode { insert(b).await; StatusCode::OK }",
+        "impl<'a, S: Send + Sync> FromRequestParts<S> for CurrentUser {",
+        "    type Rejection = StatusCode;",
+        "    async fn from_request_parts(parts: &mut Parts, state: &'a S) -> Result<Self, Self::Rejection> {",
+        "        let token = parts.headers.get(AUTHORIZATION).ok_or(StatusCode::UNAUTHORIZED)?;",
+        "        let claims = decode_jwt(token).map_err(|_| StatusCode::UNAUTHORIZED)?;",
+        "        Ok(Self(claims.sub))",
+        "    }",
+        "}",
+        "struct CurrentUser(i64);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "axum: an extractor that gives None",
+    "want": "not protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(user: CurrentUser, Json(b): Json<B>) -> StatusCode { insert(b).await; StatusCode::OK }",
+        "impl<'a, S: Send + Sync> FromRequestParts<S> for CurrentUser {",
+        "    type Rejection = StatusCode;",
+        "    async fn from_request_parts(parts: &mut Parts, state: &'a S) -> Result<Self, Self::Rejection> {",
+        "        let Some(token) = parts.headers.get(AUTHORIZATION) else { return Ok(Self(None)); };",
+        "        let claims = decode_jwt(token).map_err(|_| StatusCode::UNAUTHORIZED)?;",
+        "        Ok(Self(Some(claims.sub)))",
+        "    }",
+        "}",
+        "struct CurrentUser(i64);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "axum: an extractor in front of another",
+    "want": "protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(user: Admin, Json(b): Json<B>) -> StatusCode { insert(b).await; StatusCode::OK }",
+        "impl<'a, S: Send + Sync> FromRequestParts<S> for CurrentUser {",
+        "    type Rejection = StatusCode;",
+        "    async fn from_request_parts(parts: &mut Parts, state: &'a S) -> Result<Self, Self::Rejection> {",
+        "        let token = parts.headers.get(AUTHORIZATION).ok_or(StatusCode::UNAUTHORIZED)?;",
+        "        let claims = decode_jwt(token).map_err(|_| StatusCode::UNAUTHORIZED)?;",
+        "        Ok(Self(claims.sub))",
+        "    }",
+        "}",
+        "struct CurrentUser(i64);",
+        "impl<'a, S: Send + Sync> FromRequestParts<S> for Admin {",
+        "    type Rejection = StatusCode;",
+        "    async fn from_request_parts(parts: &mut Parts, state: &'a S) -> Result<Self, Self::Rejection> {",
+        "        let user = CurrentUser::from_request_parts(parts, state).await?;",
+        "        if !user.is_admin() { return Err(StatusCode::FORBIDDEN); }",
+        "        Ok(Self(user.0))",
+        "    }",
+        "}",
+        "struct Admin(i64);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "axum: Extension of a user",
+    "want": "unknown",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save));",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(user: Extension<CurrentUser>, Json(b): Json<B>) -> StatusCode { insert(b).await; StatusCode::OK }",
+        "struct CurrentUser;",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "axum: the check is a comment",
+    "want": "unprotected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save)) // .layer(middleware::from_fn(auth))",
+        ";",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "async fn auth(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    let token = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).ok_or(StatusCode::UNAUTHORIZED)?;",
+        "    let claims = verify_token(token).map_err(|_| StatusCode::UNAUTHORIZED)?;",
+        "    Ok(next.run(req).await)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "axum: a layer for logging",
+    "want": "unprotected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "axum = \"0.8\"",
+        ""
+      ],
+      "src/main.rs": [
+        "use axum::{Router, routing::{get, post}, middleware, extract::Request, middleware::Next};",
+        "#[tokio::main]",
+        "async fn main() {",
+        "    let app = Router::new().route(\"/orders\", post(save)).layer(TraceLayer::new_for_http());",
+        "    axum::serve(listener, app).await.unwrap();",
+        "}",
+        "async fn save(Json(b): Json<B>) -> impl IntoResponse { insert(b).await; StatusCode::OK }",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "actix: no wrap",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{web, App, HttpServer, post};",
+        "#[actix_web::main]",
+        "async fn main() -> std::io::Result<()> { HttpServer::new(|| App::new().service(web::scope(\"/api\").route(\"/orders\", web::post().to(save)))).bind(\"0\")?.run().await }",
+        "async fn save(b: web::Json<B>) -> HttpResponse { insert(b).await; HttpResponse::Ok().finish() }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "actix: bearer with a validator",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{web, App, HttpServer, post};",
+        "#[actix_web::main]",
+        "async fn main() -> std::io::Result<()> { HttpServer::new(|| App::new().service(web::scope(\"/api\").route(\"/orders\", web::post().to(save)).wrap(HttpAuthentication::bearer(validator)))).bind(\"0\")?.run().await }",
+        "async fn save(b: web::Json<B>) -> HttpResponse { insert(b).await; HttpResponse::Ok().finish() }",
+        "async fn validator(req: ServiceRequest, credentials: BearerAuth) -> Result<ServiceRequest, (Error, ServiceRequest)> {",
+        "    match verify_token(credentials.token()) { Ok(_) => Ok(req), Err(_) => Err((ErrorUnauthorized(\"no\"), req)) }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "actix: a validator that accepts all",
+    "want": "not protected",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{web, App, HttpServer, post};",
+        "#[actix_web::main]",
+        "async fn main() -> std::io::Result<()> { HttpServer::new(|| App::new().service(web::scope(\"/api\").route(\"/orders\", web::post().to(save)).wrap(HttpAuthentication::bearer(validator)))).bind(\"0\")?.run().await }",
+        "async fn save(b: web::Json<B>) -> HttpResponse { insert(b).await; HttpResponse::Ok().finish() }",
+        "async fn validator(req: ServiceRequest, credentials: BearerAuth) -> Result<ServiceRequest, (Error, ServiceRequest)> {",
+        "    Ok(req)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "actix: wrap on another scope",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{web, App, HttpServer, post};",
+        "#[actix_web::main]",
+        "async fn main() -> std::io::Result<()> { HttpServer::new(|| App::new().service(web::scope(\"/admin\").wrap(HttpAuthentication::bearer(validator)).route(\"/x\", web::get().to(x))).service(web::resource(\"/orders\").route(web::post().to(save)))).bind(\"0\")?.run().await }",
+        "async fn save(b: web::Json<B>) -> HttpResponse { insert(b).await; HttpResponse::Ok().finish() }",
+        "async fn validator(req: ServiceRequest, credentials: BearerAuth) -> Result<ServiceRequest, (Error, ServiceRequest)> {",
+        "    match verify_token(credentials.token()) { Ok(_) => Ok(req), Err(_) => Err((ErrorUnauthorized(\"no\"), req)) }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "GET /admin/x protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "actix: attribute route through configure",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{web, App, HttpServer, post};",
+        "#[actix_web::main]",
+        "async fn main() -> std::io::Result<()> { HttpServer::new(|| App::new().configure(routes)).bind(\"0\")?.run().await }",
+        "fn routes(cfg: &mut web::ServiceConfig) { cfg.service(web::scope(\"/api\").service(save)); }",
+        "#[post(\"/orders\")]",
+        "async fn save(user: AuthUser, b: web::Json<B>) -> HttpResponse { HttpResponse::Ok().finish() }",
+        "impl FromRequest for AuthUser { type Error = Error; type Future = Ready<Result<Self, Error>>;",
+        "  fn from_request(req: &HttpRequest, _: &mut Payload) -> Self::Future {",
+        "    match req.headers().get(\"Authorization\").and_then(|t| decode_token(t).ok()) { Some(c) => ok(AuthUser { id: c.sub }), None => err(ErrorUnauthorized(\"no\")) }",
+        "  } }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "actix: BearerAuth that nobody verifies",
+    "want": "unknown",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{web, App, HttpServer, post};",
+        "#[actix_web::main]",
+        "async fn main() -> std::io::Result<()> { HttpServer::new(|| App::new().route(\"/orders\", web::post().to(save))).bind(\"0\")?.run().await }",
+        "async fn save(auth: BearerAuth, b: web::Json<B>) -> HttpResponse { insert(b).await; HttpResponse::Ok().finish() }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "actix: Identity",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{web, App, HttpServer, post};",
+        "#[actix_web::main]",
+        "async fn main() -> std::io::Result<()> { HttpServer::new(|| App::new().route(\"/orders\", web::post().to(save))).bind(\"0\")?.run().await }",
+        "use actix_identity::Identity;",
+        "async fn save(id: Identity, b: web::Json<B>) -> HttpResponse { HttpResponse::Ok().finish() }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "actix: Option of Identity",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{web, App, HttpServer, post};",
+        "#[actix_web::main]",
+        "async fn main() -> std::io::Result<()> { HttpServer::new(|| App::new().route(\"/orders\", web::post().to(save))).bind(\"0\")?.run().await }",
+        "use actix_identity::Identity;",
+        "async fn save(id: Option<Identity>, b: web::Json<B>) -> HttpResponse { HttpResponse::Ok().finish() }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rocket: no guard",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "#[macro_use] extern crate rocket;",
+        "use rocket::request::{FromRequest, Outcome, Request};",
+        "#[launch]",
+        "fn rocket() -> _ { rocket::build().mount(\"/api\", routes![save]) }",
+        "#[post(\"/orders\", data = \"<b>\")]",
+        "async fn save(b: Json<B>) -> Status { insert(b).await; Status::Ok }",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rocket: a request guard",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "#[macro_use] extern crate rocket;",
+        "use rocket::request::{FromRequest, Outcome, Request};",
+        "#[launch]",
+        "fn rocket() -> _ { rocket::build().mount(\"/api\", routes![save]) }",
+        "#[post(\"/orders\", data = \"<b>\")]",
+        "async fn save(user: User, b: Json<B>) -> Status { insert(b).await; Status::Ok }",
+        "struct User(i64);",
+        "#[rocket::async_trait]",
+        "impl<'r> FromRequest<'r> for User {",
+        "    type Error = ();",
+        "    async fn from_request(req: &'r Request<'_>) -> Outcome<Self, ()> {",
+        "        match req.headers().get_one(\"Authorization\").and_then(|t| decode_token(t).ok()) { Some(c) => Outcome::Success(User(c.sub)), None => Outcome::Error((Status::Unauthorized, ())) }",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "rocket: a guard that takes everybody for a guest",
+    "want": "not protected",
+    "files": {
+      "src/main.rs": [
+        "#[macro_use] extern crate rocket;",
+        "use rocket::request::{FromRequest, Outcome, Request};",
+        "#[launch]",
+        "fn rocket() -> _ { rocket::build().mount(\"/api\", routes![save]) }",
+        "#[post(\"/orders\", data = \"<b>\")]",
+        "async fn save(user: User, b: Json<B>) -> Status { insert(b).await; Status::Ok }",
+        "struct User(i64);",
+        "#[rocket::async_trait]",
+        "impl<'r> FromRequest<'r> for User {",
+        "    type Error = ();",
+        "    async fn from_request(req: &'r Request<'_>) -> Outcome<Self, ()> {",
+        "        match req.headers().get_one(\"Authorization\").and_then(|t| decode_token(t).ok()) { Some(c) => Outcome::Success(User(c.sub)), None => Outcome::Success(User::guest()) }",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]
