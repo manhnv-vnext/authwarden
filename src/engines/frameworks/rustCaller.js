@@ -8,8 +8,12 @@ const CHECKS = /\b\w*(?:decode|verify|valid|compare|ct_eq|constant_time|authenti
 const SETTING = /\bif\s+!?\s*[\w.:]*(?:config|settings?|cfg|opts|options)\b[\w.:()]*|\b(?:disable|enable|skip|no)_?auth\w*|\bauth_(?:disabled|enabled|required)|\bcfg!\s*\(|\benv::var\b(?!\s*\([^()]*\)\s*(?:\?|\.\s*(?:expect|unwrap|map_err|context|with_context|ok_or(?:_else)?)\s*\())|\bdebug_assertions\b/i;
 const ANYBODY = /\bOk\s*\(\s*(?:(?:Self|\w+)\s*(?:\(|\{[^{}]*?:)?\s*)?None\b|\bunwrap_or_default\s*\(|\bDefault::default\s*\(|\banonymous\b|\bguest\b|\bOutcome::Success\s*\(\s*(?:\w+\s*\(\s*)?None\b/i;
 const CALLER_TYPE = /user|claims|auth|identity|session|principal|account|token|jwt|bearer|admin|login|member|operator|caller/i;
-const HARMLESS = /^(?:TraceLayer|CorsLayer|CompressionLayer|DecompressionLayer|TimeoutLayer|Cors|Logger|Compress|NormalizePath|SessionMiddleware|SessionManagerLayer|AuthManagerLayerBuilder|IdentityMiddleware|Extension|DefaultBodyLimit|RequestBodyLimitLayer|SetResponseHeaderLayer|SetRequestIdLayer|PropagateRequestIdLayer|SetSensitive\w+|GovernorLayer|Governor|CatchPanicLayer|ConcurrencyLimitLayer|RateLimitLayer|TracingLogger|ErrorHandlers|DefaultHeaders|PrometheusMetrics\w*|HandleErrorLayer|BufferLayer|LoadShedLayer|OtelAxumLayer|OtelInResponseLayer|CookieManagerLayer|MethodOverrideLayer|NormalizePathLayer|CsrfLayer|Condition|RequestTracing)$/;
-const NEXT = /\bnext\s*\.\s*(?:run|call|clone)\s*\(|\b(?:service|svc|inner|srv)\s*\.\s*call\s*\(/g;
+const HARMLESS = /^(?:TraceLayer|CorsLayer|CompressionLayer|DecompressionLayer|TimeoutLayer|Cors|Logger|Compress|NormalizePath|SessionMiddleware|CookieSession|ServerSession|SessionHandler|FlashHandler|Cache|CatchPanic|Tracing|Affix\w*|RateLimiter|CachingHeaders|Compression|ConditionalRequest|SessionManagerLayer|AuthManagerLayerBuilder|IdentityMiddleware|Extension|DefaultBodyLimit|RequestBodyLimitLayer|SetResponseHeaderLayer|SetRequestIdLayer|PropagateRequestIdLayer|SetSensitive\w+|GovernorLayer|Governor|CatchPanicLayer|ConcurrencyLimitLayer|RateLimitLayer|TracingLogger|ErrorHandlers|DefaultHeaders|PrometheusMetrics\w*|HandleErrorLayer|BufferLayer|LoadShedLayer|OtelAxumLayer|OtelInResponseLayer|CookieManagerLayer|MethodOverrideLayer|NormalizePathLayer|CsrfLayer|Condition|RequestTracing)$/;
+const NEXT = /\bnext\s*\.\s*(?:run|call|clone)\s*\(|\b(?:service|svc|inner|srv|ep|endpoint)\s*\.\s*call\s*\(/g;
+const CEASES = /\bctrl\s*\.\s*call_next\s*\(/g;
+
+/** Ok(None) => ..., if let Ok(None) = ...: a case that is looked at, not an answer */
+const withoutPatterns = (text) => text.replace(/\b(?:Ok|Outcome::Success)\s*\(\s*(?:\w+\s*\(\s*)?None[\s)]*(?=(?:\|[^=;{}]*)?(?:=>|=(?!=)))/g, '');
 
 const found = (auth, evidence) => ({ auth, evidence });
 
@@ -92,7 +96,9 @@ export function createRustCaller(project, extraAuth) {
     return out;
   };
   /** req.app_data::<Config>().cloned().unwrap_or_default() is about the answer, not the caller */
-  const withoutConfig = (text) => text.replace(/\bapp_data\s*::<[^;]*?\bunwrap_or_default\s*\(\s*\)/g, '');
+  const withoutConfig = (text) => withoutPatterns(text).replace(/\bapp_data\s*::<[^;]*?\bunwrap_or_default\s*\(\s*\)/g, '')
+    // let token = req.header("authorization").unwrap_or_default(): no token is an empty one, which is looked at next
+    .replace(/\blet\s+(?:mut\s+)?\w*(?:token|auth|key|header|session|cookie|cred)\w*\s*(?::[^=;]*)?=[^;]*\b(?:headers?|cookies?)\b[^;]*\bunwrap_or_default\s*\(\s*\)/gi, '');
   /** What a refusing body leaves open: a reason, or null */
   const loophole = (file, range, text) => /insecure_(?:disable_signature|decode)|\bdangerous\w*::insecure|\bdecode_header\b(?![\s\S]*\bdecode\s*(?:::<|\())/.test(text) ? 'reads a token without verifying it' : SETTING.test(deciding(file, range)) ? 'may be switched off by a setting' : ANYBODY.test(withoutConfig(deciding(file, range))) ? 'also lets callers through without a user' : !CHECKS.test(text) ? 'was not seen to verify the credential' : null;
 
@@ -107,7 +113,9 @@ export function createRustCaller(project, extraAuth) {
     const skel = getSkeleton(file);
     const own = skel.slice(range[0], range[1]);
     if (/\b(?:uri|path|method)\s*\(\)/.test(own) && /\b(?:if|match)\b[^;{]*\b(?:path|uri|method|starts_with)\b/.test(own)) return found('unknown', `middleware ${label} lets some paths through`);
-    const nexts = [...own.matchAll(nextRe)].map(m => range[0] + m.index);
+    // Salvo goes on by itself, unless the answer already is an error
+    const nexts = [...own.matchAll(nextRe === 'implicit' ? CEASES : nextRe)].map(m => range[0] + m.index);
+    if (nextRe === 'implicit' && !nexts.length) return found('protected', `middleware ${label} (${relOf(file)})`);
     const sure = nexts.length > 0 && nexts.every(at => {
       const arm = armOf(skel, range[0], at);
       // match token { Some(t) if valid(t) => next.run(req).await, _ => 401 }
@@ -123,14 +131,14 @@ export function createRustCaller(project, extraAuth) {
 
   const memo = new Map();
   /** .layer(...), .wrap(...) */
-  const layer = (file, range) => {
+  const layer = (file, range, implicit = false) => {
     const skel = getSkeleton(file);
     const chain = chainAt(skel, range[0]);
     if (!chain) return null;
     const parts = chain.head.split('::');
     const last = parts[parts.length - 1];
     // let auth = HttpAuthentication::bearer(validator); ... .wrap(auth)
-    if (!chain.args && /^[a-z]\w*$/.test(chain.head)) { const v = project.valueOf(file, chain.head, chain.at); if (v && v.value !== range[0]) return layer(file, [v.value, chainAt(skel, v.value)?.end ?? v.value]); }
+    if (!chain.args && /^[a-z]\w*$/.test(chain.head)) { const v = project.valueOf(file, chain.head, chain.at); if (v && v.value !== range[0]) return layer(file, [v.value, chainAt(skel, v.value)?.end ?? v.value], implicit); }
     const owner = parts.length > 1 ? parts[parts.length - 2] : last;
     if (/^(?:from_fn|from_fn_with_state|map_request|map_request_with_state)$/.test(last)) {
       const arg = chain.args?.[chain.args.length - 1];
@@ -140,6 +148,11 @@ export function createRustCaller(project, extraAuth) {
     if (owner === 'ServiceBuilder') {
       const inner = chain.calls.filter(c => c.name === 'layer' && c.args?.length).map(c => layer(file, c.args[0])).filter(Boolean);
       return inner.find(x => x.auth === 'protected') || inner[0] || null;
+    }
+    if (implicit) {
+      const known = chain.head.match(/\b(JwtAuth|BasicAuth)\b/)?.[1];
+      if (known) return chain.calls.some(c => c.name === 'force_passed' && c.args?.length && /\btrue\b/.test(skel.slice(...c.args[0]))) ? found('unknown', `${known} lets callers without a token through (force_passed), and it was not seen where they are refused`) : found('protected', known);
+      if (/^[a-z]\w*$/.test(last) && project.resolve(file, chain.head)?.body) return byFunction(file, range, 'implicit');
     }
     if (owner === 'HttpAuthentication') { const arg = chain.args?.[chain.args.length - 1]; return arg ? byFunction(file, arg, /\bOk\s*\(\s*\w+\s*\)(?!\s*(?:=>|=|if\b))/g) : null; }
     if (/^(?:RequireAuthorizationLayer|ValidateRequestHeaderLayer)$/.test(owner) && /^(?:bearer|basic)$/.test(last)) return found('protected', `${owner}::${last}`);
@@ -171,14 +184,31 @@ export function createRustCaller(project, extraAuth) {
       const skel = getSkeleton(file);
       if (!new RegExp(`\\b(?:struct\\s+${type}|fn\\s+${type})\\b`).test(skel)) continue;
       out = null;
-      const m = /\bimpl\b[^{;]*\bService\s*<[^{;]*\bfor\s+\w+[^{;]*\{/.exec(skel);
-      const call = m ? /\bfn\s+call\s*\([^{]*\{/.exec(skel.slice(m.index)) : null;
-      if (call) { const open = m.index + call.index + call[0].length - 1; out = middleware(file, [open, closeOf(skel, open)], type); }
+      const m = /\bimpl\b[^{;]*\bService\s*<[^{;]*\bfor\s+\w+[^{;]*\{/.exec(skel)
+        // Poem: impl<E: Endpoint> Endpoint for AuthEndpoint<E>; Tide: impl Middleware for Auth; Salvo: #[handler] impl Auth
+        || new RegExp(`\\bimpl\\b[^{;]*\\b(?:Middleware|Handler)\\b[^{;]*\\bfor\\s+${type}\\b[^{;]*\\{(?=[^{]*\\bfn\\s+handle\\b)`).exec(skel)
+        || new RegExp(`#\\[handler\\]\\s*impl\\s+${type}\\b[^{;]*\\{`).exec(skel)
+        || /\bimpl\b[^{;]*\bEndpoint\s+for\s+\w+[^{;]*\{/.exec(skel);
+      const call = m ? /\bfn\s+(?:call|handle)\s*(?:<[^({]*>)?\([^{]*\{/.exec(skel.slice(m.index)) : null;
+      if (call) { const open = m.index + call.index + call[0].length - 1; out = middleware(file, [open, closeOf(skel, open)], type, /\bFlowCtrl\b/.test(call[0]) || /^#\[handler/.test(m[0]) ? 'implicit' : undefined); }
       break;
     }
     memo.set(key, out);
     return out;
   };
+
+  /** Warp: warp::header("authorization").and_then(check), as a part of a route */
+  const filter = (file, range, body) => {
+    const label = functionName(file, range[0]) || 'closure';
+    const text = getCode(file).slice(...range) + '\n' + deep(body.file, body.range);
+    if (named(label)) return found('protected', `filter ${label}`);
+    if (!ASKS.test(text) || !/\breject\b|\bErr\s*\(/.test(text)) return null;
+    const why = loophole(body.file, body.range, text);
+    if (why) return found('unknown', `filter ${label} ${why}`);
+    const stops = refusals(body.file, body.range).length || (/\bErr\s*\(\s*(?:\w+::)*reject\b/.test(text) && CHECKS.test(text) && !/\bheader::optional\b|\bcookie::optional\b/.test(text));
+    return stops ? found('protected', `filter ${label} (${relOf(file)})`) : found('unknown', `filter ${label} may reject a caller, which could not be shown`);
+  };
+  const functionName = (file, at) => { let best = null; for (const list of project.functions.values()) for (const f of list) if (f.file === file && f.body && f.body[0] <= at && at < f.body[1]) best = f.name; return best === 'main' ? null : best; };
 
   const paramType = (p) => { const m = /^(?:[^:]|::)*?(?<!:):(?!:)\s*([\s\S]+)$/.exec(p); return m ? m[1].trim() : ''; };
 
@@ -190,11 +220,28 @@ export function createRustCaller(project, extraAuth) {
     const inner = /<\s*(?:\w+::)*(\w+)/.exec(type)?.[1] || '';
     if (/^(?:Extension|ReqData)$/.test(name)) return CALLER_TYPE.test(inner) ? found('unknown', `takes ${inner} from a middleware that was not found on this route`) : null;
     if (name === 'Identity' && /\bactix_identity\b/.test(getSkeleton(file))) return found('protected', 'Identity (actix-identity)');
+    // Loco: auth::JWT, auth::ApiToken<users::Model>
+    if (/^(?:JWT|JWTWithUser(?:Opt)?|JWTWithUserT|ApiToken)$/.test(name) && /\bloco_rs\b/.test(getSkeleton(file))) return /Opt$/.test(name) ? null : found('protected', `auth::${name}`);
+    const scheme = schemeOf(name);
+    if (scheme) return scheme;
     if (/^(?:BearerAuth|BasicAuth)$/.test(name) || (name === 'TypedHeader' && inner === 'Authorization')) return found('unknown', `takes the ${name === 'TypedHeader' ? 'Authorization header' : 'credential'}, but it was not seen where that is verified`);
     if (named(name)) return found('protected', name);
     const own = impl(name);
     if (own !== undefined) return own;
     return CALLER_TYPE.test(name) && !/^(?:web|String|Host)$/.test(name) && declared(name) === false ? found('unknown', `takes ${name}, which was not found in the project`) : !declared(name) && /Headers$|Guard$|Auth/.test(name) ? found('unknown', `takes ${name}, which was not found in the project`) : null;
+  };
+  /** poem-openapi: #[derive(SecurityScheme)] #[oai(ty = "api_key", ..., checker = "check")] struct ApiKey(User); */
+  const schemeOf = (name) => {
+    for (const file of project.files) {
+      const skel = getSkeleton(file);
+      if (!/\bSecurityScheme\b/.test(skel)) continue;
+      const m = new RegExp(`\\bSecurityScheme\\b[^\\]]*\\]((?:\\s*#\\[(?:[^\\]]|\\][^\\s#])*\\]|\\s*//[^\\n]*)*)\\s*(?:pub(?:\\([^)]*\\))?\\s+)?(struct|enum)\\s+${name}\\b`).exec(skel);
+      if (!m) continue;
+      if (m[2] === 'enum') return /\bfallback\b/.test(skel.slice(m.index, closeOf(skel, skel.indexOf('{', m.index + m[0].length)))) ? null : found('protected', `security scheme ${name}`);
+      const checker = /\bchecker\s*=\s*"([\w:]+)"/.exec(getCode(file).slice(m.index, m.index + m[0].length))?.[1];
+      return checker ? found('protected', `security scheme ${name}, checked by ${checker}`) : found('unknown', `security scheme ${name} takes a credential, but it was not seen where that is verified`);
+    }
+    return null;
   };
   const declared = (name) => project.files.some(f => new RegExp(`\\b(?:struct|enum|type)\\s+${name}\\b`).test(getSkeleton(f)));
 
@@ -214,7 +261,7 @@ export function createRustCaller(project, extraAuth) {
       const range = [open, closeOf(skel, open)];
       const text = deep(file, range);
       const body = skel.slice(...range);
-      const lets = ANYBODY.test(getCode(file).slice(...range));
+      const lets = ANYBODY.test(withoutPatterns(getCode(file).slice(...range)));
       // let user = CurrentUser::from_request_parts(parts, state).await?;
       const through = [...body.matchAll(/\b(\w+)::from_request(?:_parts)?\s*\(/g)].map(x => x[1]).concat([...body.matchAll(/\bextract\s*::<\s*(\w+)/g)].map(x => x[1])).filter(x => x !== name && x !== 'Self');
       const asked = through.map(x => impl(x)).filter(Boolean);
@@ -242,7 +289,7 @@ export function createRustCaller(project, extraAuth) {
     if (refusals(fn.file, fn.body).length && ASKS.test(text)) return found('unknown', `${fn.name}() has a refusal in it that was not judged`);
     return null;
   };
-  return { layer, handler };
+  return { layer, handler, filter };
 }
 
 /** The arm of the innermost `match` a position stands in: { pattern, open, close } of the match, or null */

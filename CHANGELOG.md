@@ -16,6 +16,8 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - **Javalin**, **Spark** and **Vert.x Web** in Java and Kotlin: groups and sub-routers followed through the project, `before` handlers, access managers and handler chains.
 - **http4k**: `routes(...)`, contracts and filters are read as expressions, through functions and values of other files.
 - **Ktor**: paths and provider names from constants, templates and arguments; wrappers such as `fun Route.staffOnly(build: Route.() -> Unit)` are followed instead of being `unknown`.
+- **Poem** (with poem-openapi), **Salvo**, **Warp**, **Tide**, **Loco**, **ntex**, and the server functions of **Leptos** and **Dioxus**: routers followed through variables and functions, middlewares, hoops, rejecting filters, security schemes.
+- **Actix**, **Axum**, **Rocket**: constants and `concat!`/`format!` in paths, `use ... as`, crates of a workspace, `web::resource(..).get(..)`, configure closures, tables of `#[routes::routes]`, functions that give a `MethodRouter`, utoipa `routes!`, route lists in variables, `#[route(...)]`. Handlers that are not seen to be added to the application are `unknown`.
 - **Spring in Kotlin**: controllers, `router { }` and `coRouter { }`, and the Kotlin DSL of Spring Security.
 - **ASP.NET over the whole project**: conventional routes, areas, inherited controllers and actions, constants in templates, route attributes of the project, Minimal API groups followed through extension methods, `MapMethods`, SignalR hubs, ASP.NET MVC 5 and Web API.
 - ASP.NET: filters, endpoint filters and attributes derived from `[Authorize]` are judged by what they do. Controllers of a library are judged by the applications that host them.

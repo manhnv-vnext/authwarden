@@ -2,32 +2,42 @@ import { getCode, getSkeleton, lineAt, isTestPath } from '../../utils/fileContex
 import { closeOf, relOf, skipSpace } from './jsSource.js';
 import { createReporter, joinUrl } from './report.js';
 import { createRustCaller } from './rustCaller.js';
+import { otherRoutes, OTHER_CRATES } from './rustRouters.js';
 
-const VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace', 'any']);
+export const VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace', 'any']);
 const FIX = {
   Axum: 'Put the route behind .route_layer(middleware::from_fn(require_auth)), or take an extractor that refuses callers who are not signed in.',
   'Actix Web': 'Wrap the scope in an auth middleware, or take an extractor that refuses callers who are not signed in.',
-  Rocket: 'Take a request guard that refuses callers who are not signed in.'
+  Rocket: 'Take a request guard that refuses callers who are not signed in.',
+  Poem: 'Put a middleware that refuses callers who are not signed in on the route (.with(...)), or take a security scheme with a checker.',
+  Salvo: 'Put a hoop that refuses callers who are not signed in on the router, such as JwtAuth.',
+  Warp: 'Add a filter that rejects callers who are not signed in: .and(with_auth()).',
+  Tide: 'Add a middleware that refuses callers who are not signed in: app.with(...).',
+  Loco: 'Take auth::JWT or auth::ApiToken in the handler.',
+  Leptos: 'Check who is calling at the start of the server function: anybody can send it a request.',
+  Dioxus: 'Check who is calling at the start of the server function: anybody can send it a request.'
 };
 
 /** Axum, Actix Web and Rocket. Guards are layers, wrapped middleware, and the types a handler takes. */
 export function scanRust(files, ctx) {
   const own = files.filter(f => f.ext === '.rs' && !isTestPath(relOf(f)) && !/(?:^|\/)(?:target|benches)\//.test(relOf(f)));
   const uses = (re) => own.some(f => re.test(getSkeleton(f)));
-  const axum = uses(/\baxum\b/);
-  const actix = uses(/\bactix_web\b/);
+  const axum = uses(/\b(?:utoipa_)?axum\b/);
+  const actix = uses(/\b(?:actix_web|ntex)\b/);
   const rocket = uses(/\brocket\b/);
-  if (!axum && !actix && !rocket) return [];
+  const others = OTHER_CRATES.filter(c => uses(c.uses));
+  if (!axum && !actix && !rocket && !others.length) return [];
   const project = rustProject(own);
   project.valueOf = (file, name, before) => valueOf(project, file, name, before);
   const { route, findings } = createReporter(ctx);
   const caller = createRustCaller(project, ctx.project?.extraAuth || null);
   const emit = (r) => {
-    const guards = r.guards.map(g => caller.layer(g.file, g.range));
+    const guards = r.guards.map(g => (g.answer !== undefined ? g.answer : g.body ? caller.filter(g.file, g.range, g.body) : caller.layer(g.file, g.range, g.implicit)));
     const fn = r.fn || null;
     let answer = guards.find(g => g?.auth === 'protected') || (fn ? caller.handler(fn) : null);
     if (answer?.auth !== 'protected') answer = guards.find(Boolean) || answer;
     if (!answer && !fn && !r.closure) answer = { auth: 'unknown', evidence: `its handler${r.name ? ` ${r.name}` : ''} was not found` };
+    if (r.loose && answer?.auth !== 'protected') answer ||= { auth: 'unknown', evidence: 'it was not found where this is added to the application, or behind what' };
     ctx.routedFiles.add(r.file);
     route({ file: r.file, line: lineAt(getCode(r.file), r.at), framework: r.framework, method: r.method, path: r.path, auth: answer?.auth || 'unprotected', evidence: answer?.evidence || 'no auth check found', fix: FIX[r.framework] });
   };
@@ -38,6 +48,7 @@ export function scanRust(files, ctx) {
   const roots = trees.filter(t => !trees.some(o => o !== t && o.head !== t.head && o.seen.has(t.head) && !(t.seen.has(o.head) && t.head < o.head)));
   for (const t of roots) for (const r of t.routes) emit(r);
   if (rocket) for (const r of rocketRoutes(project)) emit(r);
+  for (const c of others) for (const r of otherRoutes(project, c)) emit(r);
   return findings;
 }
 
@@ -62,7 +73,9 @@ function rustProject(files) {
   }
   /** handlers::users::list as it is written in a file: the function it means, or null */
   const resolve = (file, name) => {
-    const parts = name.replace(/\s+/g, '').replace(/::<.*$/, '').split('::').filter(Boolean);
+    let parts = name.replace(/\s+/g, '').replace(/::<.*$/, '').split('::').filter(Boolean);
+    // use users::admin_routes as admin
+    if (!functions.has(parts[parts.length - 1])) { const path = importOf(getSkeleton(file), parts[0]); if (path[path.length - 1] !== parts[0]) parts = [...path, ...parts.slice(1)]; }
     const last = parts.pop();
     const all = functions.get(last) || [];
     if (all.length < 2) return all[0] || null;
@@ -74,7 +87,7 @@ function rustProject(files) {
     // use crate::handlers::{users::{list, create}, orders}
     where = [...importOf(getSkeleton(file), where[0] || last), ...where.slice(where.length ? 1 : 0)];
     const score = (f) => {
-      const path = [...relOf(f.file).replace(/\.rs$/, '').replace(/\/mod$/, '').split('/'), f.name];
+      const path = [...modulePath(f.file), f.name];
       const want = [...where.filter(p => !/^(?:crate|self|super)$/.test(p))];
       if (want[want.length - 1] !== f.name) want.push(f.name);
       let n = 0;
@@ -82,10 +95,17 @@ function rustProject(files) {
       return n;
     };
     const ranked = all.map(f => [score(f), f]).sort((a, b) => b[0] - a[0]);
-    return ranked[0][0] > ranked[1][0] ? ranked[0][1] : null;
+    if (ranked[0][0] > ranked[1][0]) return ranked[0][1];
+    // two services with a file of the same name each: the one of this crate
+    const near = ranked.filter(r => r[0] === ranked[0][0] && crateOf(r[1].file) === crateOf(file));
+    return near.length === 1 && ranked[0][0] > 1 ? near[0][1] : null;
   };
   return { files, functions, resolve, tests };
 }
+
+const crateOf = (file) => relOf(file).split(/(?:^|\/)src\//)[0];
+/** crates/web-api/src/users/mod.rs -> crates, web_api, users */
+const modulePath = (file) => relOf(file).replace(/\.rs$/, '').replace(/\/(?:mod|lib|main)$/, '').replace(/(^|\/)src(?=\/|$)/, '').replace(/-/g, '_').split('/').filter(Boolean);
 
 /** The path a name was imported with: [crate, handlers, users, list] */
 function importOf(skel, name) {
@@ -174,26 +194,90 @@ export function chainAt(skel, at) {
   return { head, bang, args, calls, at, end: i };
 }
 
-const lastOf = (head) => head.split('::').pop();
+export const lastOf = (head) => head.split('::').pop();
 /** The text of a string argument, or null */
-const text = (file, range) => { const code = getCode(file).slice(range[0], range[1]).trim(); const m = /^&?(?:r#*)?"([^"]*)"#*(?:\s*\.\s*(?:to_string|into|to_owned)\(\))?$/.exec(code); return m ? m[1] : null; };
-const textOrName = (project, file, range) => {
+export const text = (file, range) => {
+  const code = getCode(file).slice(range[0], range[1]).trim();
+  const m = /^&?(r#*)?"([\s\S]*?)"#*(?:\s*\.\s*(?:to_string|into|to_owned)\(\))?$/.exec(code);
+  if (!m || (!m[1] && /[^\\]"/.test(m[2]))) return null;
+  return m[1] ? m[2] : m[2].replace(/\\(?:x([0-9a-fA-F]{2})|u\{([0-9a-fA-F_]+)\}|(.))/g, (all, x, u, c) => (x || u ? String.fromCodePoint(parseInt((x || u).replace(/_/g, ''), 16) || 63) : c === 'n' ? '\n' : c));
+};
+/** "/x", PREFIX, consts::PREFIX, concat!("/a", "/b"), format!("{}/x", PREFIX): null when it is something else */
+export const textOrName = (project, file, range, depth = 0) => {
   const own = text(file, range);
-  if (own !== null) return own;
-  const name = getSkeleton(file).slice(range[0], range[1]).trim().split('::').pop();
-  if (/^[A-Z][A-Z0-9_]*$/.test(name)) for (const f of project.files) { const m = new RegExp(`\\b(?:const|static)\\s+${name}\\s*:[^=;]*=\\s*"([^"]*)"`).exec(getCode(f)); if (m) return m[1]; }
-  return null;
+  if (own !== null || depth > 6) return own;
+  const skel = getSkeleton(file);
+  const src = skel.slice(range[0], range[1]).trim().replace(/^&\s*/, '');
+  const made = /^(?:\w+::)*(concat|format|const_format::concatcp|concatcp|formatcp)!\s*\(/.exec(src);
+  if (made) {
+    const open = skel.indexOf('(', range[0]);
+    const args = split(skel, open + 1, closeOf(skel, open));
+    if (/concat/.test(made[1])) { const all = args.map(r => textOrName(project, file, r, depth + 1)); return all.includes(null) ? null : all.join(''); }
+    const shape = args[0] && text(file, args[0]);
+    if (shape === null || shape === undefined) return null;
+    let i = 1;
+    return shape.replace(/\{\{|\}\}|\{(\w*)[^{}]*\}/g, (all, name) => {
+      if (all === '{{' || all === '}}') return all[0];
+      const at = name && !/^\d+$/.test(name) ? null : args[i++];
+      const value = at ? textOrName(project, file, at, depth + 1) : constant(project, file, name, range[0], depth);
+      return value ?? `{${name || 'value'}}`;
+    });
+  }
+  return /^(?:\w+::)*[A-Za-z_]\w*$/.test(src) ? constant(project, file, src, range[0], depth) : null;
+};
+/** The value of a constant, or of a variable, as a name in a file means it */
+const constant = (project, file, name, before, depth) => {
+  let parts = name.split('::');
+  if (parts.length === 1) {
+    const v = valueOf(project, file, name, before);
+    if (v) return textOrName(project, file, [v.value, endOf(getSkeleton(file), v.value)], depth + 1);
+  }
+  const path = importOf(getSkeleton(file), parts[0]);
+  parts = [...path, ...parts.slice(1)];
+  const last = parts.pop();
+  if (!/^[A-Z][A-Z0-9_]*$/.test(last)) return null;
+  const where = parts.filter(p => !/^(?:crate|self|super)$/.test(p));
+  const all = [];
+  for (const f of project.files) {
+    for (const m of getSkeleton(f).matchAll(new RegExp(`\\b(?:const|static)\\s+${last}\\s*:[^=;]*=\\s*`, 'g'))) {
+      const mine = modulePath(f);
+      const at = m.index + m[0].length;
+      const fn = functionAround(project, f, m.index);
+      if (fn && !(f === file && fn.body[0] < before && before < fn.body[1])) continue;
+      const owner = where.length && /^[A-Z]/.test(where[where.length - 1]) ? where[where.length - 1] : null;
+      if (owner && !new RegExp(`\\b(?:impl|struct|enum)\\b[^{;]*\\b${owner}\\b`).test(getSkeleton(f))) continue;
+      const mods = owner ? where.slice(0, -1) : where;
+      let n = 0;
+      while (n < mods.length && mods[mods.length - 1 - n] === mine[mine.length - 1 - n]) n++;
+      all.push({ f, at, score: (fn ? 100 : 0) + n * 10 + (f === file && !parts.length ? 50 : 0) + (crateOf(f) === crateOf(file) ? 1 : 0), late: m.index });
+    }
+  }
+  all.sort((a, b) => b.score - a.score || b.late - a.late);
+  // The same name in two unrelated files, and nothing says which one
+  if (!all.length || (all[1] && all[1].score === all[0].score && all[1].f !== all[0].f)) return null;
+  const { f, at } = all[0];
+  return textOrName(project, f, [at, endOf(getSkeleton(f), at)], depth + 1);
+};
+export const endOf = (skel, at) => { let depth = 0; let i = at; for (; i < skel.length; i++) { if ('([{'.includes(skel[i])) depth++; else if (')]}'.includes(skel[i])) { if (depth-- === 0) break; } else if (skel[i] === ';' && depth === 0) break; } return i; };
+/** The paths of web::resource("/x") and web::resource(["/x", "/y"]) */
+const pathsAt = (project, file, range) => {
+  const skel = getSkeleton(file);
+  const from = skel.slice(...range).search(/\S/) + range[0];
+  const list = /^&?(?:vec!\s*)?\[/.exec(skel.slice(from, range[1]));
+  if (!list) return [textOrName(project, file, range)];
+  const open = from + list[0].length - 1;
+  return split(skel, open + 1, closeOf(skel, open)).map(r => textOrName(project, file, r));
 };
 
 /** The function a position stands in */
-const functionAround = (project, file, at) => {
+export const functionAround = (project, file, at) => {
   let best = null;
   for (const list of project.functions.values()) for (const f of list) if (f.file === file && f.body && f.body[0] < at && at < f.body[1] && (!best || f.body[0] > best.body[0])) best = f;
   return best;
 };
 
 /** Where the value a function gives back starts */
-function tailOf(skel, [open, close]) {
+export function tailOf(skel, [open, close]) {
   let from = open + 1;
   let depth = 0;
   for (let i = open + 1; i < close; i++) {
@@ -216,12 +300,12 @@ function tailOf(skel, [open, close]) {
 }
 
 /** let app = ...; before a position: the last value the name was given */
-function valueOf(project, file, name, before) {
+export function valueOf(project, file, name, before) {
   const fn = functionAround(project, file, before);
   if (!fn) return null;
   const skel = getSkeleton(file);
   let found = null;
-  for (const m of skel.slice(fn.body[0], before).matchAll(new RegExp(`(?:\\blet\\s+(?:mut\\s+)?|(?<![\\w.]))${name}\\s*(?::[^=;]*)?=(?!=)\\s*`, 'g'))) found = { at: fn.body[0] + m.index, value: fn.body[0] + m.index + m[0].length };
+  for (const m of skel.slice(fn.body[0], before).matchAll(new RegExp(`(?:\\blet\\s+(?:mut\\s+)?|(?<![\\w.]))${name}\\s*(?::[^=;]*)?=(?!=)\\s*`, 'g'))) { const value = fn.body[0] + m.index + m[0].length; if (endOf(skel, value) <= before && !/#\[cfg\(test\)\]\s*$/.test(skel.slice(Math.max(0, fn.body[0] + m.index - 60), fn.body[0] + m.index))) found = { at: fn.body[0] + m.index, value }; }
   return found;
 }
 
@@ -230,6 +314,8 @@ function axumTrees(project) {
   const evaluate = (file, at, seen, depth = 0) => {
     if (depth > 12) return [];
     const skel = getSkeleton(file);
+    at = skipSpace(skel, at);
+    if (skel[at] === '{') { const tail = tailOf(skel, [at, closeOf(skel, at)]); return tail ? evaluate(file, tail, seen, depth + 1) : []; }
     const chain = chainAt(skel, at);
     if (!chain) return [];
     let routes = [];
@@ -247,12 +333,20 @@ function axumTrees(project) {
     routes = routes.map(r => ({ ...r, guards: [...r.guards] }));
     for (const c of chain.calls) {
       if (!c.args) continue;
-      if (c.name === 'route' && c.args.length === 2) {
+      if (c.name === 'routes' && c.args.length === 1) {
+        // utoipa: .routes(routes!(users::list, users::create))
+        const list = chainAt(skel, c.args[0][0]);
+        for (const r of list?.bang && lastOf(list.head) === 'routes' ? list.args : []) {
+          const fn = project.resolve(file, skel.slice(...r));
+          const doc = fn && attributesOf(fn).find(a => a.name === 'path');
+          for (const method of doc?.verbs || []) routes.push({ framework: 'Axum', file: fn.file, at: fn.at, method, path: joinUrl(doc.path || ''), guards: [], fn });
+        }
+      } else if (/^(?:route|api_route|api_route_with|typed_route)$/.test(c.name) && c.args.length >= 2) {
         const path = textOrName(project, file, c.args[0]);
         if (path !== null) routes.push(...methods(file, c.args[1], path, c.at));
-      } else if (/^(?:nest|merge)$/.test(c.name) && c.args.length) {
+      } else if (/^(?:nest|merge|nest_service|nest_api_service)$/.test(c.name) && c.args.length) {
         const inner = evaluate(file, c.args[c.args.length - 1][0], seen, depth + 1);
-        const front = c.name === 'nest' ? textOrName(project, file, c.args[0]) : '';
+        const front = c.name !== 'merge' ? textOrName(project, file, c.args[0]) : '';
         for (const r of inner) routes.push({ ...r, path: joinUrl(front || '', r.path) });
       } else if (/^(?:layer|route_layer)$/.test(c.name) && c.args.length === 1) {
         // covers what was added before it
@@ -261,14 +355,22 @@ function axumTrees(project) {
     }
     return routes;
   };
-  const methods = (file, range, path, at) => {
+  const methods = (file, range, path, at, depth = 0) => {
     const skel = getSkeleton(file);
     let chain = chainAt(skel, range[0]);
-    if (chain && !chain.args) { const v = valueOf(project, file, chain.head, range[0]); if (v) chain = chainAt(skel, v.value); }
+    for (let i = 0; i < 8 && chain && !chain.args; i++) { const v = valueOf(project, file, chain.head, chain.at); if (!v) break; chain = chainAt(skel, v.value); }
     if (!chain?.args) return [];
-    const out = [];
+    let out = [];
+    // fn login_routes() -> MethodRouter { post(login) }
+    const made = !VERBS.has(lastOf(chain.head)) ? project.resolve(file, chain.head) : null;
+    if (made?.body && /MethodRouter/.test(made.result) && depth < 6) { const inner = getSkeleton(made.file); const tail = tailOf(inner, made.body); if (tail) out = methods(made.file, [tail, made.body[1]], path, null, depth + 1).map(r => ({ ...r, ...(at === null ? {} : { file, at }) })); }
     for (const c of [{ name: lastOf(chain.head), args: chain.args }, ...chain.calls]) {
       if (!c.args?.length) continue;
+      if (c.name === 'on' && c.args.length === 2) {
+        for (const m of skel.slice(...c.args[0]).matchAll(/\bMethodFilter::([A-Z]+)/g)) out.push({ framework: 'Axum', file, at, method: m[1], path: joinUrl(path), guards: [], ...handlerAt(project, file, c.args[1]) });
+        continue;
+      }
+      c.name = c.name.replace(/^(\w+)_with$/, '$1');
       if (/^(?:layer|route_layer)$/.test(c.name)) { for (const r of out) r.guards.push({ file, range: c.args[0] }); continue; }
       if (!VERBS.has(c.name)) continue;
       out.push({ framework: 'Axum', file, at, method: c.name.toUpperCase(), path: joinUrl(path), guards: [], ...handlerAt(project, file, c.args[0]) });
@@ -278,7 +380,7 @@ function axumTrees(project) {
   const trees = [];
   for (const file of project.files) {
     const skel = getSkeleton(file);
-    if (!/\baxum\b|\bRouter\b/.test(skel)) continue;
+    if (!/\baxum\b|\b(?:Open)?(?:Api)?Router\b/.test(skel)) continue;
     const done = new Set();
     for (const m of skel.matchAll(/\b(?:axum::)?(?:Open)?(?:Api)?Router(?:::<[^;()]*>)?::(?:new|default)\s*\(\s*\)/g)) {
       if (m.index > project.tests.get(file)) break;
@@ -316,7 +418,7 @@ function axumTrees(project) {
   return trees;
 }
 
-function handlerAt(project, file, range) {
+export function handlerAt(project, file, range) {
   const skel = getSkeleton(file);
   const src = skel.slice(range[0], range[1]);
   if (/^(?:async\s+)?(?:move\s*)?\|/.test(src)) return { closure: true };
@@ -330,7 +432,7 @@ function handlerAt(project, file, range) {
 // ── Actix Web ──
 function actixTrees(project) {
   const attribute = (fn) => attributesOf(fn).flatMap(a => (VERBS.has(a.name) || a.name === 'route') && a.path !== null ? [a] : []);
-  const service = (file, range, seen, depth) => {
+  const service = (file, range, seen, depth, whole = null) => {
     const skel = getSkeleton(file);
     if (depth > 14) return [];
     if (skel[range[0]] === '(') return split(skel, range[0] + 1, closeOf(skel, range[0])).flatMap(r => service(file, r, seen, depth + 1));
@@ -339,12 +441,13 @@ function actixTrees(project) {
     const last = lastOf(chain.head);
     if (chain.bang && last === 'services') return chain.args.flatMap(r => service(file, r, seen, depth + 1));
     if (chain.args && /^(?:scope|resource)$/.test(last) && /^(?:web::|actix_web::web::)?\w+$/.test(chain.head)) {
-      const path = textOrName(project, file, chain.args[0]) ?? '';
+      const paths = pathsAt(project, file, chain.args[0]);
       seen.add(`${relOf(file)}:${chain.at}`);
-      return within(file, chain.calls, seen, depth).map(r => ({ ...r, path: joinUrl(path, r.path) }));
+      const inner = within(file, chain.calls, seen, depth, last === 'resource');
+      return paths.flatMap(path => inner.map(r => ({ ...r, path: joinUrl(path ?? '', r.path) })));
     }
-    const fn = project.resolve(file, chain.head);
-    if (fn && !chain.args) {
+    const fn = whole || project.resolve(file, chain.head);
+    if (fn && (whole || !chain.args)) {
       seen.add(`${relOf(fn.file)}:${fn.at}`);
       return attribute(fn).flatMap(a => a.verbs.map(method => ({ framework: 'Actix Web', file: fn.file, at: a.at, method, path: joinUrl(a.path), guards: a.wraps.map(range => ({ file: fn.file, range })), fn })));
     }
@@ -353,7 +456,7 @@ function actixTrees(project) {
     return [];
   };
   /** .route(...).service(...).wrap(...): a middleware covers the whole scope, wherever it stands */
-  const within = (file, calls, seen, depth) => {
+  const within = (file, calls, seen, depth, one = false) => {
     const routes = [];
     const guards = [];
     for (const c of calls) {
@@ -364,12 +467,14 @@ function actixTrees(project) {
       else if (c.name === 'route') {
         const path = c.args.length === 2 ? textOrName(project, file, c.args[0]) : '';
         const chain = chainAt(getSkeleton(file), c.args[c.args.length - 1][0]);
-        const to = chain?.calls.find(x => x.name === 'to')?.args?.[0];
+        const to = chain?.calls.find(x => x.name === 'to')?.args?.[0] || (lastOf(chain?.head || '') === 'to' ? chain.args?.[0] : null);
         if (path === null || !to) continue;
-        const verb = lastOf(chain.head);
+        const said = /\bMethod::([A-Z]+)\b/.exec(getSkeleton(file).slice(...c.args[c.args.length - 1]))?.[1];
+        const verb = said && /(?:^|::)(?:method|Route::new|route)$/.test(chain.head) ? said.toLowerCase() : lastOf(chain.head);
         const inner = chain.calls.filter(x => x.name === 'wrap' && x.args?.length).map(x => ({ file, range: x.args[0] }));
         routes.push({ framework: 'Actix Web', file, at: c.at, method: VERBS.has(verb) ? verb.toUpperCase() : 'ANY', path: joinUrl(path), guards: inner, ...handlerAt(project, file, to) });
-      } else if (c.name === 'to') routes.push({ framework: 'Actix Web', file, at: c.at, method: 'ANY', path: '/', guards: [], ...handlerAt(project, file, c.args[0]) });
+      } else if (one && VERBS.has(c.name)) routes.push({ framework: 'Actix Web', file, at: c.at, method: c.name.toUpperCase(), path: '/', guards: [], ...handlerAt(project, file, c.args[0]) });
+      else if (c.name === 'to') routes.push({ framework: 'Actix Web', file, at: c.at, method: 'ANY', path: '/', guards: [], ...handlerAt(project, file, c.args[0]) });
     }
     for (const r of routes) r.guards = [...r.guards, ...guards];
     return routes;
@@ -378,9 +483,11 @@ function actixTrees(project) {
     const skel = getSkeleton(file);
     const closure = /^(?:move\s*)?\|\s*(\w+)[^|]*\|/.exec(skel.slice(range[0], range[1]));
     if (closure) return onConfig(file, range[0], range[1], closure[1], seen, depth);
+    const type = /^<\s*([\w:]+)\s+as\b/.exec(skel.slice(...range));
+    if (type) return tableOf(file, type[1], depth);
     const chain = chainAt(skel, range[0]);
     const fn = chain && project.resolve(file, chain.head);
-    if (!fn?.body) return [];
+    if (!fn?.body) return chain ? tableOf(file, chain.head.replace(/::\w+$/, ''), depth) : [];
     seen.add(`${relOf(fn.file)}:${fn.at}`);
     const inner = getSkeleton(fn.file);
     const name = /(\w+)\s*:\s*&\s*mut\s+[\w:]*ServiceConfig/.exec(inner.slice(...fn.params))?.[1] || /\|\s*(\w+)\s*:[^|]*ServiceConfig\s*\|/.exec(inner.slice(...fn.body))?.[1];
@@ -391,8 +498,45 @@ function actixTrees(project) {
     const skel = getSkeleton(file);
     const out = [];
     for (const m of skel.slice(from, to).matchAll(new RegExp(`(?<![\\w.])${name}\\s*\\.`, 'g'))) out.push(...within(file, chainAt(skel, from + m.index)?.calls || [], seen, depth));
+    // |cfg| users::configure(cfg)
+    for (const m of skel.slice(from, to).matchAll(new RegExp(`(?<![\\w.!:])((?:\\w+::)*[a-z_]\\w*)\\s*\\(\\s*(?:&\\s*mut\\s+)?${name}\\s*[,)]`, 'g'))) if (project.resolve(file, m[1])?.body) out.push(...configure(file, [from + m.index, from + m.index + m[1].length], seen, depth + 1));
     return out;
   };
+  /** #[routes::routes(routes("/x" => get(list), "/y" => sub(users::Api)))] struct Api; */
+  const tableOf = (file, name, depth) => {
+    if (depth > 14) return [];
+    const parts = name.split('::');
+    const last = parts.pop();
+    const wanted = [...importOf(getSkeleton(file), parts[0] || last), ...parts.slice(1)].filter(p => !/^(?:crate|self|super)$/.test(p) && p !== last);
+    const found = project.files.flatMap(f => {
+      const m = new RegExp(`#\\[\\s*(?:\\w+\\s*::\\s*)?routes\\s*\\((?:[^\\]]|\\](?!\\s*(?:pub|struct|#)))*\\]\\s*(?:#\\[[^\\]]*\\]\\s*)*(?:pub(?:\\([^)]*\\))?\\s+)?struct\\s+${last}\\b`).exec(getSkeleton(f));
+      if (!m) return [];
+      const path = modulePath(f);
+      return [{ f, at: m.index, end: m.index + m[0].length, score: (f === file && !parts.length ? 5 : 0) + (wanted.length && wanted[wanted.length - 1] === path[path.length - 1] ? 3 : 0) }];
+    }).sort((a, b) => b.score - a.score);
+    if (!found.length || found[1]?.score === found[0].score) return [];
+    const { f, at, end } = found[0];
+    const skel = getSkeleton(f);
+    const head = skel.slice(at, end).search(/\broutes\s*\(\s*(?:"|\$)/);
+    if (head === -1) return [];
+    const open = skel.indexOf('(', at + head);
+    const out = [];
+    for (const [a, b] of split(skel, open + 1, closeOf(skel, open))) {
+      const arrow = skel.slice(a, b).indexOf('=>');
+      const path = arrow === -1 ? null : text(f, [a, a + arrow]);
+      if (path === null) continue;
+      let from = skipSpace(skel, a + arrow + 2);
+      const items = skel[from] === '[' ? split(skel, from + 1, closeOf(skel, from)) : [[from, b]];
+      for (const r of items) {
+        const c = chainAt(skel, r[0]);
+        if (!c?.args?.length) continue;
+        if (c.head === 'sub') out.push(...tableOf(f, skel.slice(...c.args[0]).replace(/\s+/g, ''), depth + 1).map(x => ({ ...x, path: joinUrl(path, x.path) })));
+        else if (VERBS.has(c.head)) out.push({ framework: 'Actix Web', file: f, at: r[0], method: c.head.toUpperCase(), path: joinUrl(path), guards: [], ...handlerAt(project, f, c.args[0]) });
+      }
+    }
+    return out;
+  };
+  const apps = project.files.some(f => getSkeleton(f).slice(0, project.tests.get(f)).search(/\bApp::new\s*\(/) !== -1);
   const trees = [];
   const add = (head, work) => { const seen = new Set([head]); trees.push({ head, seen, routes: work(seen) }); };
   for (const file of project.files) {
@@ -402,18 +546,18 @@ function actixTrees(project) {
   }
   for (const list of project.functions.values()) for (const fn of list) {
     const skel = getSkeleton(fn.file);
-    if (!fn.body || !/\bactix_web\b|\bweb::/.test(skel)) continue;
+    if (!fn.body || fn.at > project.tests.get(fn.file) || !/\b(?:actix_web|ntex)\b|\bweb::/.test(skel)) continue;
     const head = `${relOf(fn.file)}:${fn.at}`;
     const name = /(\w+)\s*:\s*&\s*mut\s+[\w:]*ServiceConfig/.exec(skel.slice(...fn.params))?.[1];
     if (name) add(head, seen => onConfig(fn.file, fn.body[0], fn.body[1], name, seen, 0));
     else if (/\bScope\b/.test(fn.result)) { const tail = tailOf(skel, fn.body); if (tail) { const seen = new Set(); const routes = service(fn.file, [tail, fn.body[1]], seen, 0); trees.push({ head: `${relOf(fn.file)}:${chainAt(skel, tail)?.at}`, seen, routes }); } }
-    else if (attribute(fn).length) add(head, seen => service(fn.file, [skel.indexOf(fn.name, fn.at + 2), 0], seen, 0));
+    else if (attribute(fn).length) add(head, seen => service(fn.file, [skel.indexOf(fn.name, fn.at + 2), 0], seen, 0, fn).map(r => ({ ...r, loose: apps })));
   }
   return trees;
 }
 
 /** #[get("/x")], #[post("/x", data = "<form>")], #[actix_web::route("/x", method = "GET")] in front of a function */
-function attributesOf(fn) {
+export function attributesOf(fn) {
   const skel = getSkeleton(fn.file);
   const code = getCode(fn.file);
   const out = [];
@@ -428,13 +572,16 @@ function attributesOf(fn) {
     for (; i >= 0; i--) { if (skel[i] === ']') depth++; else if (skel[i] === '[' && --depth === 0) break; }
     if (skel[i - 1] !== '#') break;
     const m = /^\[\s*(?:\w+::)*(\w+)\s*\(/.exec(skel.slice(i, end));
+    if (!m && /^\[\s*(?:\w+::)*server\s*\]$/.test(skel.slice(i, end))) out.push({ name: 'server', crate: null, path: null, verbs: [], at: i - 1, wraps: [], inner: [i + 1, i + 1] });
+    const crate = /^\[\s*(\w+)::/.exec(skel.slice(i, end))?.[1] || null;
     if (m) {
       const args = split(skel, i + m[0].length, closeOf(skel, i + m[0].length - 1));
-      const value = args[0] ? text(fn.file, args[0]) : null;
+      const label = args.find(a => /^(?:path|uri)\s*=/.test(skel.slice(...a)));
+      const value = label ? text(fn.file, [skel.indexOf('=', label[0]) + 1, label[1]]) : args.map(a => text(fn.file, a)).find(x => x !== null) ?? null;
       const inner = code.slice(i, end);
-      const verbs = m[1] === 'route' ? [...inner.matchAll(/\bmethod\s*=\s*"(\w+)"/g)].map(x => x[1].toUpperCase()) : [m[1].toUpperCase()];
+      const verbs = m[1] === 'route' ? [...args.filter(a => /^method\s*=/.test(skel.slice(...a))).map(a => text(fn.file, [skel.indexOf('=', a[0]) + 1, a[1]])), ...args.map(a => /^(?:"|)([A-Z]+)$/.exec(skel.slice(...a))?.[1])].filter(Boolean).map(x => x.toUpperCase()) : m[1] === 'path' ? [...skel.slice(i, end).replace(/\bresponses\s*[\s\S]*$/, '').matchAll(/[(,]\s*(get|post|put|patch|delete|head|options)\s*(?=[,)])/g)].map(x => x[1].toUpperCase()) : [m[1].toUpperCase()];
       const wraps = args.filter(a => /^wrap\s*=/.test(skel.slice(...a))).map(a => { const at = skel.indexOf('=', a[0]) + 1; const q = /^\s*"/.exec(code.slice(at, a[1])); return [at + (q ? q[0].length : 0), a[1] - (q ? 1 : 0)]; });
-      out.push({ name: m[1], path: value, verbs: verbs.length ? verbs : ['ANY'], at: i - 1, wraps });
+      out.push({ name: m[1], inner: [i + m[0].length, closeOf(skel, i + m[0].length - 1)], crate, path: value, verbs: verbs.length ? verbs : ['ANY'], at: i - 1, wraps });
     }
     end = i - 1;
   }
@@ -447,7 +594,7 @@ function rocketRoutes(project) {
   const listed = (file, from, to, prefix, depth, seen) => {
     const skel = getSkeleton(file);
     const part = skel.slice(from, to);
-    for (const m of part.matchAll(/\broutes!\s*[[(]/g)) {
+    for (const m of part.matchAll(/\b(?:openapi_get_)?routes!\s*[[(]/g)) {
       const open = from + m.index + m[0].length - 1;
       for (const [a, b] of split(skel, open + 1, closeOf(skel, open))) {
         const fn = project.resolve(file, skel.slice(a, b));
@@ -455,6 +602,8 @@ function rocketRoutes(project) {
       }
     }
     if (depth > 6) return;
+    // let api = routes![list]; ... .mount("/v1", api)
+    if (/^\s*[a-z_]\w*\s*$/.test(part)) { const v = valueOf(project, file, part.trim(), from); if (v) listed(file, v.value, endOf(skel, v.value), prefix, depth + 1, seen); return; }
     for (const m of part.matchAll(/(?<![\w.!])((?:\w+::)*\w+)\s*\(\s*\)/g)) {
       // pub use identity::routes as identity_routes
       const last = m[1].split('::').pop();
@@ -468,17 +617,17 @@ function rocketRoutes(project) {
     for (const m of skel.matchAll(/\.\s*mount\s*\(/g)) {
       const args = split(skel, m.index + m[0].length, closeOf(skel, m.index + m[0].length - 1));
       if (args.length !== 2) continue;
-      const prefix = [...getCode(file).slice(...args[0]).matchAll(/"([^"]*)"/g)].map(x => x[1]).join('');
+      const prefix = [...getCode(file).slice(...args[0]).matchAll(/"([^"]*)"/g)].map(x => x[1]).join('') || textOrName(project, file, args[0]) || '';
       listed(file, args[1][0], args[1][1], prefix, 0, new Set());
     }
   }
   const out = [];
   for (const list of project.functions.values()) for (const fn of list) {
-    if (!fn.body || !/\brocket\b|\bRoute\b/.test(getSkeleton(fn.file))) continue;
+    if (!fn.body || fn.at > project.tests.get(fn.file) || /\b(?:actix_web|ntex|axum)\b/.test(getSkeleton(fn.file))) continue;
     for (const a of attributesOf(fn)) {
-      if (!VERBS.has(a.name) || a.path === null) continue;
+      if (!(VERBS.has(a.name) || a.name === 'route') || a.path === null || (a.crate && a.crate !== 'rocket')) continue;
       const path = a.path.split('?')[0];
-      for (const front of mounts.get(fn) || ['']) out.push({ framework: 'Rocket', file: fn.file, at: a.at, method: a.verbs[0], path: joinUrl(front, path), guards: [], fn });
+      for (const front of mounts.get(fn) || ['']) out.push({ framework: 'Rocket', file: fn.file, at: a.at, method: a.verbs[0], path: joinUrl(front, path), guards: [], fn, loose: mounts.size > 0 && !mounts.has(fn) });
     }
   }
   return out;

@@ -383,7 +383,7 @@ export async function runScan(targetPath = '.', options = {}) {
     coverageScorecard.push({
       target: 'Rust',
       status: 'LIMITED',
-      detail: 'Auth (Axum, Actix Web, Rocket), secrets & IaC (SAST in roadmap)'
+      detail: 'Auth (Axum, Actix Web, Rocket, Poem, Salvo, Warp, Tide, Loco, Leptos, Dioxus), secrets & IaC (SAST in roadmap)'
     });
   }
   if (detectedExts.has('.ex')) {

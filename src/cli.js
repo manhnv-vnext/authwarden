@@ -433,7 +433,7 @@ function printRoutes(scanResult, options) {
   console.log(colors.bold(`Route inventory: ${summary.total} route(s), ${summary.protected - proxyOnly} protected${proxyOnly ? `, ${proxyOnly} Proxy only` : ''}, ${summary.unprotected} without detected auth, ${summary.unknown || 0} unknown`));
   console.log(colors.gray('─'.repeat(72)));
   if (routes.length === 0) {
-    console.log(colors.gray('  No routes discovered (supported: Next.js, Express, Fastify, NestJS, Hono, Koa, hapi, SvelteKit, Nuxt, React Router, TanStack Start, tRPC, GraphQL, FastAPI, Flask, Django, Django Ninja, Connexion, aiohttp, Sanic, Litestar, Tornado, Falcon, Bottle, Go, Laravel, Symfony, Rails, Sinatra, Grape, Roda, Hanami, Phoenix, Axum, Actix Web, Rocket, Ktor, ASP.NET Core, Spring, JAX-RS, Quarkus, Micronaut, Javalin, Spark, Vert.x, http4k).'));
+    console.log(colors.gray('  No routes discovered (supported: Next.js, Express, Fastify, NestJS, Hono, Koa, hapi, SvelteKit, Nuxt, React Router, TanStack Start, tRPC, GraphQL, FastAPI, Flask, Django, Django Ninja, Connexion, aiohttp, Sanic, Litestar, Tornado, Falcon, Bottle, Go, Laravel, Symfony, Rails, Sinatra, Grape, Roda, Hanami, Phoenix, Axum, Actix Web, Rocket, Poem, Salvo, Warp, Tide, Loco, Leptos, Dioxus, Ktor, ASP.NET Core, Spring, JAX-RS, Quarkus, Micronaut, Javalin, Spark, Vert.x, http4k).'));
   }
   const rank = (r) => r.auth === 'unprotected' ? 0 : r.auth === 'unknown' ? 1 : r.proxyOnly ? 2 : 3;
   const sorted = [...routes].sort((a, b) => (rank(a) - rank(b)) || a.path.localeCompare(b.path));

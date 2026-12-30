@@ -1,0 +1,602 @@
+[
+  {
+    "name": "Actix: the verbs of a resource",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{delete, get, post, web, App, HttpServer, HttpResponse, HttpRequest};",
+        "async fn create(body: web::Json<Order>) -> HttpResponse { orders::insert(body).await; HttpResponse::Ok().finish() }",
+        "fn main() { HttpServer::new(|| App::new().service(web::resource(\"/orders\").post(create))); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Actix: the verbs of a resource, behind a bearer check",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{delete, get, post, web, App, HttpServer, HttpResponse, HttpRequest};",
+        "async fn create(body: web::Json<Order>) -> HttpResponse { orders::insert(body).await; HttpResponse::Ok().finish() }",
+        "async fn check(req: ServiceRequest, credentials: BearerAuth) -> Result<ServiceRequest, (Error, ServiceRequest)> {",
+        "    if !tokens::verify(credentials.token()) {",
+        "        return Err((ErrorUnauthorized(\"who are you\"), req));",
+        "    }",
+        "    Ok(req)",
+        "}",
+        "fn main() { HttpServer::new(|| App::new().service(web::scope(\"/api\").wrap(HttpAuthentication::bearer(check)).service(web::resource(\"/orders\").post(create)))); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Actix: configured through a closure, prefix from a constant",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{delete, get, post, web, App, HttpServer, HttpResponse, HttpRequest};",
+        "mod orders;",
+        "const API: &str = \"/api\";",
+        "fn main() { HttpServer::new(|| App::new().service(web::scope(API).configure(|cfg| orders::configure(cfg)))); }",
+        ""
+      ],
+      "src/orders.rs": [
+        "use actix_web::{delete, get, post, web, App, HttpServer, HttpResponse, HttpRequest};",
+        "async fn create(body: web::Json<Order>) -> HttpResponse { orders::insert(body).await; HttpResponse::Ok().finish() }",
+        "pub fn configure(cfg: &mut web::ServiceConfig) { cfg.service(web::resource(\"/orders\").route(web::post().to(create))); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Actix: a handler that is not seen to be added",
+    "want": "mixed",
+    "files": {
+      "src/main.rs": [
+        "use actix_web::{delete, get, post, web, App, HttpServer, HttpResponse, HttpRequest};",
+        "#[post(\"/orders\")]",
+        "async fn create(body: web::Json<Order>) -> HttpResponse { orders::insert(body).await; HttpResponse::Ok().finish() }",
+        "#[get(\"/orders\")]",
+        "async fn list(who: Caller) -> HttpResponse { HttpResponse::Ok().finish() }",
+        "impl FromRequest for Caller {",
+        "    fn from_request(req: &HttpRequest, _: &mut Payload) -> Self::Future {",
+        "        match req.headers().get(\"authorization\").and_then(|t| tokens::verify(t)) {",
+        "            Some(c) => ready(Ok(Caller(c))),",
+        "            None => ready(Err(ErrorUnauthorized(\"who are you\"))),",
+        "        }",
+        "    }",
+        "}",
+        "fn main() { HttpServer::new(|| App::new().service(list)); }",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders protected",
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Axum: a function that gives the method router",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use axum::{routing::{get, post, MethodRouter}, Router, Json};",
+        "use utoipa_axum::{router::OpenApiRouter, routes};",
+        "async fn create(Json(o): Json<Order>) { orders::insert(o).await; }",
+        "fn order_methods() -> MethodRouter { post(create) }",
+        "fn app() -> Router { Router::new().route(\"/orders\", order_methods()) }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Axum: the method router brings its layer",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use axum::{routing::{get, post, MethodRouter}, Router, Json};",
+        "use utoipa_axum::{router::OpenApiRouter, routes};",
+        "async fn create(Json(o): Json<Order>) { orders::insert(o).await; }",
+        "async fn signed_in(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    let token = headers.get(\"authorization\").ok_or(StatusCode::UNAUTHORIZED)?;",
+        "    if !tokens::verify(token) {",
+        "        return Err(StatusCode::UNAUTHORIZED);",
+        "    }",
+        "    Ok(next.run(req).await)",
+        "}",
+        "fn order_methods() -> MethodRouter { post(create).layer(middleware::from_fn(signed_in)) }",
+        "fn app() -> Router { Router::new().route(\"/orders\", order_methods()) }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Axum: utoipa routes",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use axum::{routing::{get, post, MethodRouter}, Router, Json};",
+        "use utoipa_axum::{router::OpenApiRouter, routes};",
+        "#[utoipa::path(post, path = \"/orders\", responses((status = 200)))]",
+        "async fn create(Json(o): Json<Order>) { orders::insert(o).await; }",
+        "fn app() -> OpenApiRouter { OpenApiRouter::new().nest(\"/api\", OpenApiRouter::new().routes(routes!(create))) }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Axum: utoipa routes behind a layer",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use axum::{routing::{get, post, MethodRouter}, Router, Json};",
+        "use utoipa_axum::{router::OpenApiRouter, routes};",
+        "#[utoipa::path(post, path = \"/orders\", responses((status = 200)))]",
+        "async fn create(Json(o): Json<Order>) { orders::insert(o).await; }",
+        "async fn signed_in(headers: HeaderMap, req: Request, next: Next) -> Result<Response, StatusCode> {",
+        "    let token = headers.get(\"authorization\").ok_or(StatusCode::UNAUTHORIZED)?;",
+        "    if !tokens::verify(token) {",
+        "        return Err(StatusCode::UNAUTHORIZED);",
+        "    }",
+        "    Ok(next.run(req).await)",
+        "}",
+        "fn app() -> OpenApiRouter { OpenApiRouter::new().routes(routes!(create)).layer(middleware::from_fn(signed_in)) }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Rocket: a list of routes in a variable",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "#[macro_use] extern crate rocket;",
+        "#[post(\"/orders\", data = \"<order>\")]",
+        "fn create(order: Json<Order>) { orders::insert(order) }",
+        "#[launch]",
+        "fn rocket() -> _ {",
+        "    let api = routes![create];",
+        "    rocket::build().mount(\"/api\", api)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Poem: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use poem::{get, post, handler, Route, Server, Endpoint, Middleware, Request, Result, EndpointExt};",
+        "#[handler]",
+        "async fn create(body: String) -> String { orders::insert(body).await }",
+        "fn main() { let app = Route::new().nest(\"/api\", Route::new().at(\"/orders\", post(create))); Server::new(l).run(app); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Poem: a middleware around the group that refuses",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use poem::{get, post, handler, Route, Server, Endpoint, Middleware, Request, Result, EndpointExt};",
+        "#[handler]",
+        "async fn create(body: String) -> String { orders::insert(body).await }",
+        "struct BearerAuth { key: String }",
+        "impl<E: Endpoint> Middleware<E> for BearerAuth {",
+        "    type Output = BearerAuthEndpoint<E>;",
+        "    fn transform(&self, ep: E) -> Self::Output { BearerAuthEndpoint { ep, key: self.key.clone() } }",
+        "}",
+        "struct BearerAuthEndpoint<E> { ep: E, key: String }",
+        "impl<E: Endpoint> Endpoint for BearerAuthEndpoint<E> {",
+        "    type Output = E::Output;",
+        "    async fn call(&self, req: Request) -> Result<Self::Output> {",
+        "        if let Some(auth) = req.headers().typed_get::<headers::Authorization<Bearer>>() {",
+        "            if auth.0.token() == self.key {",
+        "                return self.ep.call(req).await;",
+        "            }",
+        "        }",
+        "        Err(Error::from_status(StatusCode::UNAUTHORIZED))",
+        "    }",
+        "}",
+        "fn main() { let api = Route::new().at(\"/orders\", post(create)).with(BearerAuth { key }); let app = Route::new().nest(\"/api\", api); Server::new(l).run(app); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Poem: a middleware that only logs",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use poem::{get, post, handler, Route, Server, Endpoint, Middleware, Request, Result, EndpointExt};",
+        "#[handler]",
+        "async fn create(body: String) -> String { orders::insert(body).await }",
+        "fn main() { let app = Route::new().at(\"/orders\", post(create)).with(Tracing); Server::new(l).run(app); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Poem: an OpenApi operation without a security scheme",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use poem_openapi::{OpenApi, OpenApiService, SecurityScheme, auth::ApiKey, payload::Json};",
+        "use poem::Route;",
+        "#[derive(SecurityScheme)]",
+        "#[oai(ty = \"api_key\", key_name = \"X-API-Key\", key_in = \"header\")]",
+        "struct Key(User);",
+        "struct OrdersApi;",
+        "#[OpenApi(prefix_path = \"/v1\")]",
+        "impl OrdersApi {",
+        "    #[oai(path = \"/orders\", method = \"post\")]",
+        "    async fn create(&self, order: Json<Order>) -> Json<u64> { Json(orders::insert(order).await) }",
+        "}",
+        "fn main() { let service = OpenApiService::new(OrdersApi, \"Shop\", \"1.0\"); let app = Route::new().nest(\"/api\", service); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/v1/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Poem: a security scheme with a checker",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use poem_openapi::{OpenApi, OpenApiService, SecurityScheme, auth::ApiKey, payload::Json};",
+        "use poem::Route;",
+        "#[derive(SecurityScheme)]",
+        "#[oai(ty = \"api_key\", key_name = \"X-API-Key\", key_in = \"header\", checker = \"check_key\")]",
+        "struct Key(User);",
+        "struct OrdersApi;",
+        "#[OpenApi(prefix_path = \"/v1\")]",
+        "impl OrdersApi {",
+        "    #[oai(path = \"/orders\", method = \"post\")]",
+        "    async fn create(&self, key: Key, order: Json<Order>) -> Json<u64> { Json(orders::insert(order).await) }",
+        "}",
+        "fn main() { let service = OpenApiService::new(OrdersApi, \"Shop\", \"1.0\"); let app = Route::new().nest(\"/api\", service); }",
+        "async fn check_key(req: &Request, key: ApiKey) -> Option<User> { users::by_key(&key.key).await }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/v1/orders protected"
+    ]
+  },
+  {
+    "name": "Poem: a security scheme that nothing checks",
+    "want": "unknown",
+    "files": {
+      "src/main.rs": [
+        "use poem_openapi::{OpenApi, OpenApiService, SecurityScheme, auth::ApiKey, payload::Json};",
+        "use poem::Route;",
+        "#[derive(SecurityScheme)]",
+        "#[oai(ty = \"api_key\", key_name = \"X-API-Key\", key_in = \"header\")]",
+        "struct Key(User);",
+        "struct OrdersApi;",
+        "#[OpenApi(prefix_path = \"/v1\")]",
+        "impl OrdersApi {",
+        "    #[oai(path = \"/orders\", method = \"post\")]",
+        "    async fn create(&self, key: Key, order: Json<Order>) -> Json<u64> { Json(orders::insert(order).await) }",
+        "}",
+        "fn main() { let service = OpenApiService::new(OrdersApi, \"Shop\", \"1.0\"); let app = Route::new().nest(\"/api\", service); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/v1/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Salvo: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use salvo::prelude::*;",
+        "#[handler]",
+        "async fn create(req: &mut Request) { orders::insert(req).await; }",
+        "fn main() { let router = Router::new().path(\"api\").push(Router::with_path(\"orders\").post(create)); Server::new(a).serve(router); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Salvo: a hoop that refuses, added after the routes",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use salvo::prelude::*;",
+        "#[handler]",
+        "async fn create(req: &mut Request) { orders::insert(req).await; }",
+        "#[handler]",
+        "async fn check(req: &mut Request, depot: &mut Depot, res: &mut Response, ctrl: &mut FlowCtrl) {",
+        "    let token = req.header::<String>(\"authorization\").unwrap_or_default();",
+        "    match tokens::verify(&token).await {",
+        "        Some(user) => { depot.inject(user); }",
+        "        None => { res.render(StatusError::unauthorized()); ctrl.skip_rest(); }",
+        "    }",
+        "}",
+        "fn main() { let router = Router::new().path(\"api\").push(Router::with_path(\"orders\").post(create)).hoop(check); Server::new(a).serve(router); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Salvo: a hoop on another branch",
+    "want": "mixed",
+    "files": {
+      "src/main.rs": [
+        "use salvo::prelude::*;",
+        "#[handler]",
+        "async fn create(req: &mut Request) { orders::insert(req).await; }",
+        "#[handler]",
+        "async fn check(req: &mut Request, depot: &mut Depot, res: &mut Response, ctrl: &mut FlowCtrl) {",
+        "    let token = req.header::<String>(\"authorization\").unwrap_or_default();",
+        "    match tokens::verify(&token).await {",
+        "        Some(user) => { depot.inject(user); }",
+        "        None => { res.render(StatusError::unauthorized()); ctrl.skip_rest(); }",
+        "    }",
+        "}",
+        "fn main() { let router = Router::new().push(Router::with_path(\"staff\").hoop(check).post(create)).push(Router::with_path(\"orders\").post(create)); Server::new(a).serve(router); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "POST /staff protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Salvo: JwtAuth",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use salvo::prelude::*;",
+        "#[handler]",
+        "async fn create(req: &mut Request) { orders::insert(req).await; }",
+        "fn main() { let auth = JwtAuth::new(decoder).finders(vec![Box::new(HeaderFinder::new())]); let router = Router::with_hoop(auth).push(Router::with_path(\"orders\").post(create)); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Salvo: JwtAuth that lets everybody through",
+    "want": "unknown",
+    "files": {
+      "src/main.rs": [
+        "use salvo::prelude::*;",
+        "#[handler]",
+        "async fn create(req: &mut Request) { orders::insert(req).await; }",
+        "fn main() { let auth = JwtAuth::new(decoder).force_passed(true); let router = Router::with_hoop(auth).push(Router::with_path(\"orders\").post(create)); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Warp: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use warp::Filter;",
+        "async fn create(o: Order) -> Result<impl warp::Reply, warp::Rejection> { orders::insert(o).await; Ok(\"ok\") }",
+        "fn main() { let api = warp::path(\"api\").and(warp::path!(\"orders\").and(warp::post()).and(warp::body::json()).and_then(create)); warp::serve(api).run(a); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Warp: a filter that rejects",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use warp::Filter;",
+        "async fn create(o: Order) -> Result<impl warp::Reply, warp::Rejection> { orders::insert(o).await; Ok(\"ok\") }",
+        "fn with_auth() -> impl Filter<Extract = (User,), Error = warp::Rejection> + Clone {",
+        "    warp::header::<String>(\"authorization\").and_then(authorize)",
+        "}",
+        "async fn authorize(token: String) -> Result<User, warp::Rejection> {",
+        "    tokens::verify(&token).map_err(|_| warp::reject::custom(Unauthorized))",
+        "}",
+        "fn main() { let create = warp::path!(\"orders\").and(warp::post()).and(with_auth()).and(warp::body::json()).and_then(create); warp::serve(create).run(a); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Warp: one of two behind the filter",
+    "want": "mixed",
+    "files": {
+      "src/main.rs": [
+        "use warp::Filter;",
+        "async fn create(o: Order) -> Result<impl warp::Reply, warp::Rejection> { orders::insert(o).await; Ok(\"ok\") }",
+        "fn with_auth() -> impl Filter<Extract = (User,), Error = warp::Rejection> + Clone {",
+        "    warp::header::<String>(\"authorization\").and_then(authorize)",
+        "}",
+        "async fn authorize(token: String) -> Result<User, warp::Rejection> {",
+        "    tokens::verify(&token).map_err(|_| warp::reject::custom(Unauthorized))",
+        "}",
+        "fn main() { let a = warp::path!(\"staff\").and(warp::post()).and(with_auth()).and_then(create); let b = warp::path!(\"orders\").and(warp::post()).and_then(create); warp::serve(a.or(b)).run(x); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "POST /staff protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Tide: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use tide::{Request, Next, Middleware, Result};",
+        "async fn create(mut req: Request<State>) -> Result { orders::insert(req).await; Ok(\"ok\".into()) }",
+        "fn main() { let mut app = tide::with_state(s); let mut api = tide::with_state(s); api.at(\"/orders\").post(create); app.at(\"/api\").nest(api); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Tide: a middleware that refuses",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use tide::{Request, Next, Middleware, Result};",
+        "async fn create(mut req: Request<State>) -> Result { orders::insert(req).await; Ok(\"ok\".into()) }",
+        "struct Auth;",
+        "#[tide::utils::async_trait]",
+        "impl Middleware<State> for Auth {",
+        "    async fn handle(&self, req: Request<State>, next: Next<'_, State>) -> Result {",
+        "        let token = req.header(\"authorization\").map(|h| h.as_str().to_string()).unwrap_or_default();",
+        "        if !tokens::verify(&token) {",
+        "            return Ok(Response::new(StatusCode::Unauthorized));",
+        "        }",
+        "        Ok(next.run(req).await)",
+        "    }",
+        "}",
+        "fn main() { let mut app = tide::with_state(s); app.with(Auth); app.at(\"/orders\").post(create); }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Loco: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use loco_rs::prelude::*;",
+        "async fn create(State(ctx): State<AppContext>, Json(o): Json<Order>) -> Result<Response> { orders::insert(o).await; format::empty() }",
+        "pub fn routes() -> Routes { Routes::new().prefix(\"api/orders\").add(\"/\", post(create)) }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Loco: auth::JWT in the handler",
+    "want": "protected",
+    "files": {
+      "src/main.rs": [
+        "use loco_rs::prelude::*;",
+        "async fn create(auth: auth::JWT, State(ctx): State<AppContext>, Json(o): Json<Order>) -> Result<Response> { orders::insert(o).await; format::empty() }",
+        "pub fn routes() -> Routes { Routes::new().prefix(\"api/orders\").add(\"/\", post(create)) }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Leptos: a server function without a check",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use leptos::prelude::*;",
+        "#[server(prefix = \"/api\", endpoint = \"orders/create\")]",
+        "pub async fn create_order(order: Order) -> Result<(), ServerFnError> { orders::insert(order).await?; Ok(()) }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/create unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Dioxus: a server function without a check",
+    "want": "unprotected",
+    "files": {
+      "src/main.rs": [
+        "use dioxus::prelude::*;",
+        "#[post(\"/api/orders\")]",
+        "async fn create_order(order: Order) -> Result<()> { orders::insert(order).await?; Ok(()) }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

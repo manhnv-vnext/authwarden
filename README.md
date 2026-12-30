@@ -82,7 +82,7 @@ This compares the working tree with the commit where the branch began, or with a
 | **PHP** | Laravel, Lumen, Symfony |
 | **Ruby** | Ruby on Rails, Sinatra, Padrino, Grape, Roda, Hanami |
 | **Java, Kotlin, C#** | Spring Boot, JAX-RS (Jersey, RESTEasy, Dropwizard), Quarkus, Micronaut, Javalin, Spark, Vert.x Web, http4k, servlets, Ktor, ASP.NET Core (controllers, Minimal APIs, SignalR), ASP.NET MVC and Web API |
-| **Rust** | Axum, Actix Web, Rocket |
+| **Rust** | Axum, Actix Web, ntex, Rocket, Poem, Salvo, Warp, Tide, Loco, Leptos and Dioxus server functions |
 | **Elixir** | Phoenix, with LiveView |
 
 Guards are followed to where they are declared: `router.use(auth)`, a global NestJS guard, a FastAPI router dependency, a Rails `before_action`, a Spring `SecurityFilterChain`. [How routes are judged](https://github.com/manhnv-vnext/authwarden/blob/main/docs/how-routes-are-judged.md) has the details and the limits of each framework.
