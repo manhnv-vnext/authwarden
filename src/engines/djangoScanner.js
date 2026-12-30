@@ -2,6 +2,8 @@ import path from 'path';
 import { readText, getCode, getSkeleton, getLines, isTestPath, lineAt, balancedRange } from '../utils/fileContext.js';
 import { pyFunctionBody } from './authContext.js';
 import { createDrf } from './djangoDrf.js';
+import { createCallers } from './djangoCallers.js';
+import { createUrls, LIBRARY_URLS, regexPath } from './djangoUrls.js';
 import { ADMIN_ROUTE_PATTERNS, MUTATING_METHODS, isPublicByDesign } from './apiAuthScanner.js';
 
 /**
@@ -66,15 +68,6 @@ function joinPath(prefix, route) {
   return joined.startsWith('/') ? joined : '/' + joined;
 }
 
-/** A re_path() pattern as an inventory path: anchors dropped, named groups as <name>. */
-function regexPath(pattern) {
-  return pattern
-    .replace(/^\^/, '').replace(/\$$/, '')
-    .replace(/\(\?P<(\w+)>[^)]*\)/g, '<$1>')
-    .replace(/\(\?:([^)]*)\)/g, '$1')
-    .replace(/\\\//g, '/');
-}
-
 export function scanDjango(files, ctx = {}) {
   const findings = [];
   const pyFiles = files.filter(f => f.ext === '.py' && !isTestPath(f.relative));
@@ -88,7 +81,13 @@ export function scanDjango(files, ctx = {}) {
   const infos = new Map();
 
   /** Project file a dotted module name refers to, relative to fromRel for leading dots. */
+  const modules = new Map();
   const resolveModule = (dotted, fromRel) => {
+    const key = /^\./.test(dotted || '') ? `${path.posix.dirname(fromRel)}|${dotted}` : dotted;
+    if (!modules.has(key)) modules.set(key, findModule(dotted, fromRel));
+    return modules.get(key);
+  };
+  const findModule = (dotted, fromRel) => {
     const name = String(dotted || '');
     const dots = (name.match(/^\.*/) || [''])[0].length;
     if (dots > 0) {
@@ -159,10 +158,7 @@ export function scanDjango(files, ctx = {}) {
       codeLines: code.split('\n'),
       skeletonLines: skeleton.split('\n'),
       imports: new Map(), functions: new Map(), classes: new Map(),
-      starImports: [], // modules of `from x import *`
-      urlLists: new Map(), // variable name -> entries of a list literal assigned to it
-      urlpatterns: null, // entries of the urlpatterns list, or null when there is none
-      dynamicUrlpatterns: false
+      starImports: [] // modules of `from x import *`
     };
     info.lineOffsets = [];
     let offset = 0;
@@ -170,7 +166,7 @@ export function scanDjango(files, ctx = {}) {
     infos.set(rel, info);
 
     // Imports: local name -> { moduleDotted, moduleRel, submoduleRel, orig }
-    for (const m of skeleton.matchAll(/^[ \t]*from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\(|[^\n]+)/gm)) {
+    for (const m of skeleton.matchAll(/^[ \t]*from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\(|(?:\\\r?\n|[^\n])+)/gm)) {
       let namesText = m[2];
       if (namesText === '(') {
         const open = m.index + m[0].length - 1;
@@ -178,7 +174,7 @@ export function scanDjango(files, ctx = {}) {
         namesText = skeleton.slice(open + 1, close);
       }
       for (const part of namesText.split(',')) {
-        const [orig, alias] = part.trim().split(/\s+as\s+/);
+        const [orig, alias] = part.replace(/\\\r?\n/g, ' ').trim().split(/\s+as\s+/);
         if (orig === '*') { info.starImports.push(resolveModule(m[1], rel)); continue; }
         if (!orig) continue;
         const subDotted = m[1] === '.' ? '.' + orig : m[1] + '.' + orig;
@@ -228,36 +224,6 @@ export function scanDjango(files, ctx = {}) {
       }
     });
 
-    // List literals assigned to a name, so urlpatterns can reference them
-    for (const m of skeleton.matchAll(/^[ \t]*(\w+)[ \t]*(\+?=)[ \t]*\[/gm)) {
-      const open = m.index + m[0].length - 1;
-      const [, close] = balancedRange(skeleton, open, skeleton.length);
-      const entries = splitRanges(skeleton, open + 1, close).map(([s, e]) => ({ start: s, end: e }));
-      const looksLikeUrls = entries.some(({ start, end }) => /\b(?:path|re_path|url|include)\s*\(/.test(skeleton.slice(start, end)));
-      if (m[1] === 'urlpatterns') {
-        info.urlpatterns = [...(info.urlpatterns || []), ...entries];
-      } else if (looksLikeUrls) {
-        info.urlLists.set(m[1], [...(info.urlLists.get(m[1]) || []), ...entries]);
-      }
-    }
-    // urlpatterns = router.urls, urlpatterns += api.router.urls, [...] + router.urls
-    const plain = new Set();
-    for (const m of skeleton.matchAll(/^[ \t]*urlpatterns[ \t]*\+?=/gm)) {
-      let at = m.index + m[0].length;
-      let read = true;
-      while (read) {
-        at += skeleton.slice(at).match(/^\s*/)[0].length;
-        const name = skeleton.slice(at).match(/^[\w.]+\.urls\b(?!\s*[.([])/);
-        if (name) (info.urlpatterns ||= []).push({ start: at, end: at + name[0].length });
-        else if (skeleton[at] !== '[') { read = false; break; }
-        at = name ? at + name[0].length : balancedRange(skeleton, at, skeleton.length)[1] + 1;
-        const plus = skeleton.slice(at).match(/^[ \t]*\+(?!=)/);
-        if (!plus) break;
-        at += plus[0].length;
-      }
-      if (read) plain.add(m.index);
-    }
-    if ([...skeleton.matchAll(/^[ \t]*urlpatterns[ \t]*\+?=/gm)].some(m => !plain.has(m.index))) info.dynamicUrlpatterns = true;
     return info;
   };
 
@@ -303,7 +269,7 @@ export function scanDjango(files, ctx = {}) {
       const [, close] = balancedRange(info.skeleton, open, info.skeleton.length);
       const entries = stringLiterals(info.code.slice(open + 1, close));
       settings.loginMiddleware.push({
-        rel, present: entries.some(s => s.endsWith('LoginRequiredMiddleware'))
+        rel, entries, present: entries.some(s => s.endsWith('LoginRequiredMiddleware'))
       });
     }
     const root = /\bROOT_URLCONF\s*=\s*(['"])([^'"]+)\1/.exec(info.code);
@@ -703,7 +669,7 @@ export function scanDjango(files, ctx = {}) {
         if (imp.submoduleRel) return { kind: 'module', rel: imp.submoduleRel };
         return { kind: 'external', dotted: `${imp.moduleDotted}.${imp.orig}`.replace(/^\.+/, '') };
       }
-      if (imp.submoduleRel) return resolveChain(rest, infoOf(imp.submoduleRel), depth + 1);
+      if (imp.submoduleRel) return (rest.length === 1 && exportedBy(imp.submoduleRel, rest[0], depth)) || resolveChain(rest, infoOf(imp.submoduleRel), depth + 1);
       const modInfo = imp.moduleRel ? infoOf(imp.moduleRel) : null;
       const cls = modInfo?.classes.get(imp.orig);
       if (cls && rest.length === 1) return { kind: 'class', def: cls, attr: rest[0] };
@@ -711,6 +677,16 @@ export function scanDjango(files, ctx = {}) {
     }
     // import module[.sub] [as first]
     if (!rest.length) return imp.moduleRel ? { kind: 'module', rel: imp.moduleRel } : { kind: 'external', dotted: imp.moduleDotted };
+    // import shop.urls ... include(shop.urls)
+    const whole = resolveModule(`${imp.moduleDotted}.${rest.join('.')}`, info.rel);
+    if (whole) return { kind: 'module', rel: whole };
+    if (rest.length > 1) {
+      // import shop.views.cart ... shop.views.cart.CartAdd
+      const last = rest[rest.length - 1];
+      const owner = resolveModule(`${imp.moduleDotted}.${rest.slice(0, -1).join('.')}`, info.rel);
+      const found = owner && exportedBy(owner, last, depth);
+      if (found) return found;
+    }
     if (imp.moduleRel) {
       const exported = rest.length === 1 ? exportedBy(imp.moduleRel, rest[0], depth) : null;
       if (exported) return exported;
@@ -824,10 +800,12 @@ export function scanDjango(files, ctx = {}) {
             ? innerResolved.dotted.split('.').pop() : innerParts[innerParts.length - 1];
           if ((GUARD_DECORATORS.has(innerLast) || HARMLESS_DECORATORS.has(innerLast)) &&
               innerResolved.kind !== 'function' && innerResolved.kind !== 'class') continue;
+          if (innerResolved.kind === 'function' && callers.isHarmless(innerResolved.def)) continue;
         }
         return dec;
       }
       if (HARMLESS_DECORATORS.has(last)) continue;
+      if (resolved.kind === 'function' && callers.isHarmless(resolved.def)) continue;
       if ((GUARD_DECORATORS.has(last) || last === 'user_passes_test') &&
           resolved.kind !== 'function' && resolved.kind !== 'class') continue;
       return dec;
@@ -885,7 +863,8 @@ export function scanDjango(files, ctx = {}) {
   };
 
   /** Indent of a class body's own statements (its shallowest non-blank line). */
-  const classBodyIndent = (cls) => {
+  const classBodyIndent = (cls) => (cls.indentOfBody === undefined ? (cls.indentOfBody = readBodyIndent(cls)) : cls.indentOfBody);
+  const readBodyIndent = (cls) => {
     const bodyLines = cls.bodySkel.split('\n').slice(1).filter(l => l.trim());
     return bodyLines.length ? Math.min(...bodyLines.map(indentOf)) : null;
   };
@@ -924,21 +903,24 @@ export function scanDjango(files, ctx = {}) {
 
   /** Index in the class body where a method is defined at class level, or -1. */
   const classMethodIndex = (cls, name) => {
-    const bodyIndent = classBodyIndent(cls);
-    if (bodyIndent === null) return -1;
-    const lines = cls.bodySkel.split('\n');
-    let offset = 0;
-    for (let i = 1; i < lines.length; i++) {
-      offset += lines[i - 1].length + 1;
-      if (indentOf(lines[i]) !== bodyIndent) continue;
-      const m = lines[i].match(new RegExp(`^[ \\t]*(?:async[ \\t]+)?def[ \\t]+${name}[ \\t]*\\(`));
-      if (m) return offset + m[0].search(/def\s/);
+    if (!cls.methodAt) {
+      cls.methodAt = new Map();
+      const bodyIndent = classBodyIndent(cls);
+      const lines = bodyIndent === null ? [] : cls.bodySkel.split('\n');
+      let offset = 0;
+      for (let i = 1; i < lines.length; i++) {
+        offset += lines[i - 1].length + 1;
+        if (indentOf(lines[i]) !== bodyIndent) continue;
+        const m = lines[i].match(/^[ \t]*(?:async[ \t]+)?def[ \t]+(\w+)[ \t]*\(/);
+        if (m && !cls.methodAt.has(m[1])) cls.methodAt.set(m[1], offset + m[0].search(/def\s/));
+      }
     }
-    return -1;
+    return cls.methodAt.get(name) ?? -1;
   };
 
   /** Decorator lines directly above a class-level method definition. */
   const classMethodDecorators = (cls, name) => {
+    if (classMethodIndex(cls, name) === -1) return [];
     const bodyIndent = classBodyIndent(cls);
     if (bodyIndent === null) return [];
     const lines = cls.bodySkel.split('\n');
@@ -1006,6 +988,12 @@ export function scanDjango(files, ctx = {}) {
     MAY_GUARD.every(name => classMethodIndex(c, name) === -1) &&
     classBases(c).every(b => b.resolved.kind === 'class' || /^(?:object|ABC|Generic)$/.test(b.last) || /^(?:rest_framework\.(?:pagination|mixins)|typing)\./.test(b.resolved.dotted || '')));
 
+  /** A mixin whose dispatch() has nothing to do with who is calling, and that has nothing else in front of the handler */
+  const onlyDispatch = (cls) => classHierarchy(cls).every(c =>
+    !c.decorators.length && !classAttr(c, 'permission_classes') && MAY_GUARD.every(name => name === 'dispatch' || classMethodIndex(c, name) === -1) &&
+    (classMethodIndex(c, 'dispatch') === -1 || (/\bsuper\s*\([^()]*\)\s*\.\s*dispatch\s*\(/.test(c.bodySkel) && callers.dispatch(cls, c) === 'open')) &&
+    classBases(c).every(b => b.resolved.kind === 'class' || /^(?:object|ABC|Generic)$/.test(b.last)));
+
   /** True when a decorator is the LoginRequiredMiddleware opt-out for dispatch. */
   const isLoginNotRequiredDecorator = (dec, info) => {
     const last = effectiveLast(dec.name.split('.'), info);
@@ -1023,6 +1011,25 @@ export function scanDjango(files, ctx = {}) {
     c.decorators.some(dec => isLoginNotRequiredDecorator(dec, infoOf(c.rel))) ||
     classMethodDecorators(c, 'dispatch').some(line => /@[\w.]*login_not_required\b/.test(line)));
 
+  let leaf = null; // the class behind the route, whose methods its mixins call
+  /** as_view() of a mixin: return login_required(super().as_view(**kwargs)) */
+  const wrapsView = (cls) => {
+    const at = classMethodIndex(cls, 'as_view');
+    if (at === -1) return null;
+    const body = pyFunctionBody(cls.bodySkel, at);
+    if (!/\bsuper\s*\([^()]*\)\s*\.\s*as_view\s*\(/.test(body)) return null;
+    const info = infoOf(cls.rel);
+    const guards = [...body.matchAll(/^[ \t]*return\s+(.+)$/gm)].map(m => {
+      const call = m[1].match(/^([\w.]+)\s*\(/);
+      if (!call) return null;
+      const last = effectiveLast(call[1].split('.'), info);
+      const known = resolveChain(call[1].split('.'), info);
+      if (GUARD_DECORATORS.has(last) && known.kind !== 'function' && known.kind !== 'class') return last;
+      const rest = m[1].slice(balancedRange(m[1], call[0].length - 1, m[1].length)[1] + 1).trim();
+      return projectGuard({ name: call[1], expr: rest[0] === '(' ? `${call[1]}(` : call[1], argsSkel: '' }, info);
+    });
+    return guards.length && guards.every(Boolean) ? guards[0] : null;
+  };
   const judgeClassInner = (cls, methods, depth = 0, seen = new Set()) => {
     const key = `${cls.rel}#${cls.name}`;
     if (depth > 6 || seen.has(key)) return { auth: 'unknown', evidence: `class hierarchy of ${cls.name} could not be followed` };
@@ -1047,6 +1054,11 @@ export function scanDjango(files, ctx = {}) {
     if (dispatchIndex !== -1 && bodyRejectsAnonymous(dispatchBody)) {
       return { auth: 'protected', evidence: `auth check in ${cls.name}.dispatch (${cls.rel})` };
     }
+    if (!depth) leaf = cls;
+    const ahead = dispatchIndex === -1 ? null : callers.dispatch(leaf, cls);
+    if (ahead === 'closed' && !writesBeforeSuperDispatch(dispatchBody)) return { auth: 'protected', evidence: `auth check in ${cls.name}.dispatch (${cls.rel})` };
+    const wrapped = wrapsView(cls);
+    if (wrapped) return { auth: 'protected', evidence: `${wrapped} around ${cls.name}.as_view() (${cls.rel})` };
     // A dispatch() that never calls super().dispatch() bypasses the mixin and
     // DRF permission checks that live in dispatch: they cannot be shown to apply.
     // One that writes first has done so before those checks run.
@@ -1133,6 +1145,7 @@ export function scanDjango(files, ctx = {}) {
         const unknownMixin = verdict.auth === 'unprotected' && !verdict.permissionVerdict &&
           !classLooksLikeView(base.resolved.def);
         if (unknownMixin && isPlainMixin(base.resolved.def)) continue;
+        if (unknownMixin && onlyDispatch(base.resolved.def)) continue;
         if (unknownMixin) {
           unknown = unknown || { auth: 'unknown', evidence: `mixin ${base.expr} on ${cls.name} (${cls.rel}) is not recognised; it may guard the view` };
         }
@@ -1256,16 +1269,43 @@ export function scanDjango(files, ctx = {}) {
       if (/^(?:email|password_change|password_set|connections|EmailView|PasswordChangeView|PasswordSetView|ConnectionsView)$/.test(last)) return { auth: 'protected', evidence: `allauth's ${last} (login required)` };
       if (/^(?:login|logout|signup|account_inactive|email_verification_sent|confirm_email|password_reset(?:_done|_from_key|_from_key_done)?|login_cancelled|login_error|(?:Login|Logout|Signup|ConfirmEmail|PasswordReset(?:Done|FromKey|FromKeyDone)?)View)$/.test(last)) return { auth: 'unprotected', evidence: `allauth's ${last}, public by design` };
     }
+    if (/^drf_(?:spectacular|yasg)\.views\.Spectacular\w+View$/.test(dotted)) return pyRels.some(rel => /\bSERVE_PERMISSIONS\b/.test(infoOf(rel).code)) ? { auth: 'unknown', evidence: `drf-spectacular's ${last}, whose SERVE_PERMISSIONS are set in the project`, middlewareExempt: true } : { auth: 'unprotected', evidence: `drf-spectacular's ${last}, public unless SERVE_PERMISSIONS says otherwise`, middlewareExempt: true };
     if (/^rest_framework\.authtoken\.views\.(?:obtain_auth_token|ObtainAuthToken)$|^rest_framework_simplejwt\.views\.(?:Token\w*View|token_\w+)$/.test(dotted)) return { auth: 'unprotected', evidence: `${last} gives out tokens, public by design`, middlewareExempt: true };
     return null;
   };
 
+  const urls = createUrls({ pyRels, infoOf, resolveChain });
+  const callers = createCallers({ infoOf, resolveChain, classHierarchy, classMethodIndex, classAttr, urls });
+  /** Middleware of the project itself; `sure` when every settings file has it */
+  const middlewares = [...new Set(settings.loginMiddleware.flatMap(s => s.entries))].map(dotted => {
+    const parts = dotted.split('.');
+    const last = parts.pop();
+    const def = parts.length ? exportedBy(resolveModule(parts.join('.'), ''), last, 0) : null;
+    return def && { def: def.def, name: last, sure: settings.loginMiddleware.every(s => s.entries.includes(dotted)), byRoute: /\bpath|resolve|url_name|method\b/.test(def.def.bodySkel), memo: new Map() };
+  }).filter(Boolean);
+  /** The verdict on a route once the middleware of the project had its say */
+  const behindMiddleware = (verdict, path, name = null) => {
+    if (verdict.auth === 'protected' && !verdict.perMethod) return verdict;
+    let doubt = null;
+    for (const m of middlewares) {
+      const key = m.byRoute ? `${path} ${name}` : '';
+      if (!m.memo.has(key)) m.memo.set(key, callers.middleware(m.def, { path, name }));
+      const state = m.memo.get(key);
+      if (state === 'closed' && m.sure) return { ...verdict, auth: 'protected', perMethod: undefined, evidence: `middleware ${m.name} (${m.def.rel})` };
+      if (state !== 'open') doubt = doubt || m;
+    }
+    if (!doubt) return verdict;
+    const soften = (v) => (v.auth === 'unprotected' ? { ...v, auth: 'unknown', evidence: `middleware ${doubt.name} (${doubt.def.rel}) may turn away who is not signed in; when it does could not be told` } : v);
+    return { ...soften(verdict), ...(verdict.perMethod ? { perMethod: Object.fromEntries(Object.entries(verdict.perMethod).map(([k, v]) => [k, soften(v)])) } : {}) };
+  };
+
   let now = null; // the action of a view set that is being judged
-  const drf = createDrf({ pyRels, infoOf, resolveChain, classBases, classHierarchy, classAttr, classMethodIndex, splitRanges, permissionNames, defaultNames });
+  const drf = createDrf({ pyRels, infoOf, resolveChain, classBases, classHierarchy, classAttr, classMethodIndex, splitRanges, permissionNames, defaultNames, textOf: (x) => urls.textOf(x) });
 
   /** Records what a DRF router serves under a prefix. False when nothing is known about the router. */
   const expandRouter = (parts, info, prefix, index) => {
     const router = drf.routerOf(parts, info);
+    if (dry) return true;
     const routes = router && drf.routesOf(router);
     if (!routes) return false;
     for (const r of routes) {
@@ -1274,7 +1314,7 @@ export function scanDjango(files, ctx = {}) {
         record({ path, auth: 'unknown', methods: [], viewName: r.view || 'router', evidence: r.why }, r.info, r.index);
         continue;
       }
-      record({ path, ...judgeActions(r.cls, r.actions), viewName: r.cls.name }, r.info, r.index);
+      record({ path, ...behindMiddleware(judgeActions(r.cls, r.actions), path), viewName: r.cls.name }, r.info, r.index);
     }
     return true;
   };
@@ -1461,8 +1501,15 @@ export function scanDjango(files, ctx = {}) {
     return { auth: 'unknown', evidence: 'view expression could not be read', methods: [], viewName: code.slice(0, 60), unresolved: true };
   };
 
+  const recorded = new Set();
+  let dry = false; // only which URL confs are reached counts
   const record = (route, info, index) => {
+    if (dry) return;
     const line = lineAt(info.code, index);
+    // Two URL confs that take over the same file give the same routes
+    const same = `${info.rel}:${index} ${route.path} ${route.auth} ${route.methods}`;
+    if (recorded.has(same)) return;
+    recorded.add(same);
     const methods = route.methods.length ? route.methods : ['ANY'];
     const verdictFor = (method) => route.perMethod?.[method] || route;
     for (const method of methods) {
@@ -1504,193 +1551,135 @@ export function scanDjango(files, ctx = {}) {
     }
   };
 
-  /** Expand one list of URL entries under a prefix. `stack` guards include cycles. */
-  const expandEntries = (entries, info, prefix, stack) => {
-    for (const { start, end } of entries) {
-      const entrySkel = info.skeleton.slice(start, end).trim();
-      const entryCode = info.code.slice(start, end).trim();
-      if (!entrySkel) continue;
-      const lead = info.skeleton.slice(start, end).search(/\S/);
-      const index = start + (lead === -1 ? 0 : lead);
+  const visited = new Set();
+  const under = (path) => (path === '/' ? '' : path.replace(/\/$/, ''));
 
-      const call = entrySkel.match(/^(path|re_path|url)\s*\(/);
-      if (!call) {
-        // A referenced pattern list, router.urls, static()/media helpers, anything dynamic.
-        const spread = entrySkel.match(/^\*\s*([\w.]+)$/);
-        if (spread && (/\.urls$/.test(spread[1]) ? expandRouter(spread[1].split('.').slice(0, -1), info, prefix, index) : expandList(spread[1], info, prefix, stack, index))) continue;
-        if (/^[\w.]+$/.test(entrySkel)) {
-          if (/\.urls$/.test(entrySkel) && expandRouter(entrySkel.split('.').slice(0, -1), info, prefix, index)) continue;
-          const local = info.urlLists.get(entrySkel);
-          if (local) { expandEntries(local, info, prefix, stack); continue; }
-          const resolved = resolveChain(entrySkel.split('.'), info);
-          if (resolved.kind === 'module') { expandModule(resolved.rel, prefix, stack, info, index); continue; }
-        }
-        if (/\bstatic\s*\(|\bmedia\b/.test(entrySkel)) continue;
-        record({
-          path: joinPath(prefix, ''), auth: 'unknown', methods: [], viewName: entryCode.slice(0, 60),
-          evidence: 'URL pattern could not be read (dynamic urlpatterns)'
-        }, info, index);
+  /** Records what the patterns of a list serve under a prefix. `stack` guards include cycles. */
+  const expandEntries = (entries, prefix, stack) => {
+    for (const p of entries) {
+      const { info, index } = p.x;
+      const front = p.prefix ? under(joinPath(prefix, p.prefix)) : prefix;
+      if (p.type === 'module') { expandModule(p.rel, front, stack, info, index); continue; }
+      if (p.type === 'router') {
+        if (!expandRouter(p.parts, info, front, index)) record({ path: joinPath(front, ''), auth: 'unknown', methods: [], viewName: p.x.code.slice(0, 60), evidence: 'the routes behind router.urls could not be read' }, info, index);
         continue;
       }
-
-      const open = entrySkel.indexOf('(', call[0].length - 1);
-      const [, close] = balancedRange(entrySkel, open, entrySkel.length);
-      const args = splitRanges(entrySkel, open + 1, close)
-        .map(([s, e]) => ({ skel: entrySkel.slice(s, e), code: entryCode.slice(s, e) }));
-      if (args.length < 2) continue;
-      const routeLiteral = stringLiteral(args[0].code);
-      const routePart = routeLiteral === null ? null
-        : call[1] === 'path' ? routeLiteral : regexPath(routeLiteral);
-      const routePath = routePart === null ? joinPath(prefix, '<dynamic>') : joinPath(prefix, routePart);
-      const view = args[1];
-
-      const includeCall = view.skel.trim().match(/^include\s*\(/);
-      if (includeCall) {
-        expandInclude(view, info, routePath === '/' ? '' : routePath.replace(/\/$/, ''), stack, index);
+      if (p.type === 'view') { serve(joinPath(front, p.route), { code: `${p.cls.name}.as_view()`, skel: `${p.cls.name}.as_view()`, info }, info, index); continue; }
+      if (p.type === 'unknown') {
+        record({ path: joinPath(front, ''), auth: 'unknown', methods: [], viewName: p.x.code.slice(0, 60), evidence: 'URL pattern could not be read (dynamic urlpatterns)' }, info, index);
         continue;
       }
-      if (routePart === null) {
-        record({
-          path: routePath, auth: 'unknown', methods: [], viewName: view.code.trim().slice(0, 60),
-          evidence: 'route path is not a string literal'
-        }, info, index);
+      const said = urls.textOf(p.route);
+      const routePath = joinPath(front, said === null ? '<dynamic>' : p.fn === 'path' ? said : regexPath(said));
+      const { view } = p;
+      const call = urls.callOf(view);
+      if (call && /^include\w*$/.test(effectiveLast(call.name.split('.'), info))) { expandInclude(call, view, under(routePath), stack, index); continue; }
+      if (said === null) {
+        record({ path: routePath, auth: 'unknown', methods: [], viewName: view.code.slice(0, 60), evidence: 'route path is not a string literal' }, info, index);
         continue;
       }
       // path('api/', router.urls)
-      if (/^\s*[\w.]+\.urls\s*$/.test(view.skel) && expandRouter(view.skel.trim().split('.').slice(0, -1), info, routePath === '/' ? '' : routePath.replace(/\/$/, ''), index)) continue;
-      let verdict = judgeView(view.code, view.skel, info);
-      // The middleware guards a resolved view unless it opts out. DRF views
-      // are exempt (DRF sets login_required = False on them), and an
-      // unresolved view stays unknown: it may opt out or be a DRF view.
-      if (loginMiddleware && verdict.auth !== 'protected' && !verdict.loginNotRequired &&
-          !verdict.middlewareExempt && !verdict.unresolved) {
-        verdict = { ...verdict, auth: 'protected', perMethod: undefined, evidence: `LoginRequiredMiddleware in ${loginMiddleware.rel}` };
-      }
-      record({ path: routePath, ...verdict }, info, index);
+      if (/^[\w.]+\.urls$/.test(view.skel) && expandRouter(view.skel.split('.').slice(0, -1), view.info, under(routePath), index)) continue;
+      serve(routePath, view, info, index, p);
     }
   };
-
-  /** A list of URL patterns by name: of this file, or from user.urls import urlpatterns as user_urls. */
-  const expandList = (name, info, prefix, stack, index) => {
-    const local = info.urlLists.get(name);
-    if (local) { expandEntries(local, info, prefix, stack); return true; }
-    const parts = name.split('.');
-    const imp = info.imports.get(parts[0]);
-    const rel = !imp ? null : parts.length === 1 ? imp.orig && imp.moduleRel : resolveChain(parts.slice(0, -1), info).rel;
-    const target = rel ? infoOf(rel) : null;
-    if (!target || stack.includes(rel)) return false;
-    const orig = parts.length === 1 ? imp.orig : parts[parts.length - 1];
-    if (orig === 'urlpatterns' && target.urlpatterns) { expandModule(rel, prefix, stack, info, index); return true; }
-    if (target.urlLists.has(orig)) { expandEntries(target.urlLists.get(orig), target, prefix, [...stack, rel]); return true; }
-    return false;
+  /** The value of a loop variable or a parameter in place of its name */
+  const bound = (x) => {
+    if (!x.vars) return x;
+    if (/^\w+$/.test(x.skel) && x.vars.get(x.skel)) return bound(x.vars.get(x.skel));
+    let { skel, code } = x;
+    for (const m of [...skel.matchAll(/(?<![.\w])[A-Za-z_]\w*(?!\s*=[^=]|\w)/g)].reverse()) {
+      const v = x.vars.get(m[0]);
+      if (!v) continue;
+      const b = bound(v);
+      skel = skel.slice(0, m.index) + b.skel + skel.slice(m.index + m[0].length);
+      code = code.slice(0, m.index) + b.code + code.slice(m.index + m[0].length);
+    }
+    return { ...x, skel, code };
+  };
+  const serve = (path, x, info, index, { method = null, through = null, name = null } = {}) => {
+    if (dry) return;
+    let view = bound(x);
+    // POST=(create_user, {"allow_anonymous"})
+    if (method && view.skel[0] === '(' && urls.inside(view, 0)) [view] = urls.split(view, /,/y, 1, view.skel.length - 1);
+    let where = view.info;
+    // A function of the project that makes patterns wraps the views of another file
+    const from = [...(x.vars?.values() || [])].find(v => v && v.info !== where)?.info;
+    if (from) where = Object.assign(Object.create(where), { imports: new Map([...where.imports, ...from.imports]), functions: new Map([...where.functions, ...from.functions]), classes: new Map([...where.classes, ...from.classes]) });
+    let verdict = judgeView(view.code, view.skel, where);
+    if (method) verdict = { ...verdict, ...(verdict.perMethod?.[method] || {}), perMethod: undefined, methods: [method] };
+    if (through && verdict.auth === 'unprotected') verdict = { ...verdict, auth: 'unknown', evidence: `${through}() serves it, and what that checks was not read` };
+    // The middleware guards a resolved view unless it opts out. DRF views
+    // are exempt (DRF sets login_required = False on them), and an
+    // unresolved view stays unknown: it may opt out or be a DRF view.
+    if (loginMiddleware && verdict.auth !== 'protected' && !verdict.loginNotRequired &&
+        !verdict.middlewareExempt && !verdict.unresolved) {
+      verdict = { ...verdict, auth: 'protected', perMethod: undefined, evidence: `LoginRequiredMiddleware in ${loginMiddleware.rel}` };
+    }
+    record({ path, ...behindMiddleware(verdict, path, name && urls.textOf(name)) }, info, index);
   };
 
   const expandModule = (rel, prefix, stack, fromInfo, index) => {
     const info = rel ? infoOf(rel) : null;
-    if (!info || !info.urlpatterns) {
+    const entries = info && urls.listed('urlpatterns', info, Infinity);
+    if (!entries || stack.includes(rel)) {
       record({
         path: joinPath(prefix, ''), auth: 'unknown', methods: [], viewName: rel || 'include target',
-        evidence: 'included URL conf could not be found'
+        evidence: entries ? 'include() cycle in URL confs' : 'included URL conf could not be found'
       }, fromInfo, index);
       return;
     }
-    if (stack.includes(rel)) {
-      record({
-        path: joinPath(prefix, ''), auth: 'unknown', methods: [], viewName: rel,
-        evidence: 'include() cycle in URL confs'
-      }, fromInfo, index);
-      return;
-    }
-    expandEntries(info.urlpatterns, info, prefix, [...stack, rel]);
+    visited.add(rel);
+    expandEntries(entries, prefix, [...stack, rel]);
   };
 
-  const expandInclude = (view, info, prefix, stack, index) => {
-    const skel = view.skel.trim();
-    const code = view.code.trim();
-    const open = skel.indexOf('(');
-    const [, close] = balancedRange(skel, open, skel.length);
-    const args = splitRanges(skel, open + 1, close)
-      .map(([s, e]) => ({ skel: skel.slice(s, e), code: code.slice(s, e) }));
-    if (!args.length) return;
-    let target = args[0];
+  const expandInclude = (call, view, prefix, stack, index) => {
+    if (!call.args.length) return;
+    const { info } = view;
+    let target = bound(urls.valueOf(call.args[0]));
     // include((patterns, app_name), namespace='x')
-    if (/^\s*\(/.test(target.skel)) {
-      const tOpen = target.skel.indexOf('(');
-      const [, tClose] = balancedRange(target.skel, tOpen, target.skel.length);
-      const inner = splitRanges(target.skel, tOpen + 1, tClose)
-        .map(([s, e]) => ({ skel: target.skel.slice(s, e), code: target.code.slice(s, e) }));
-      if (inner.length) target = inner[0];
+    if (target.skel[0] === '(' && urls.inside(target, 0)) {
+      const inner = urls.split(target, /,/y, 1, target.skel.length - 1);
+      if (inner.length === 2 && /^(?:['"]|[A-Za-z_][\w.]*$)/.test(inner[1].skel)) target = inner[0];
+      else if (inner.length === 1) target = inner[0];
     }
-    const literal = stringLiteral(target.code);
-    if (literal !== null) {
-      expandModule(resolveModule(literal, info.rel), prefix, stack, info, index);
+    const said = urls.textOf(target);
+    if (said !== null) {
+      const known = LIBRARY_URLS[said];
+      if (!known) { expandModule(resolveModule(said, info.rel), prefix, stack, info, index); return; }
+      for (const [route, dotted, methods] of known) record({ path: joinPath(prefix, route), ...libraryView(dotted), methods, viewName: dotted }, info, index);
       return;
     }
-    if (/^\s*\[/.test(target.skel)) {
-      const listOpen = target.skel.indexOf('[');
-      const [, listClose] = balancedRange(target.skel, listOpen, target.skel.length);
-      // Entries are offsets into the include argument; rebase them onto the file
-      // by expanding a synthetic info view is overkill — parse entry text directly.
-      const found = info.code.indexOf(target.code.trim(), index);
-      const base = found === -1 ? -1 : found - target.code.search(/\S/);
-      const entries = splitRanges(target.skel, listOpen + 1, listClose)
-        .map(([s, e]) => ({ start: (base === -1 ? index : base) + s, end: (base === -1 ? index : base) + e }));
-      expandEntries(entries, info, prefix, stack);
-      return;
-    }
-    const expr = target.skel.trim();
-    if (/^[\w.]+\.urls$/.test(expr) && expandRouter(expr.split('.').slice(0, -1), info, prefix, index)) return;
-    if (/\brouter\b.*\.urls$/.test(expr) || /\.urls$/.test(expr) && !resolveChain(expr.split('.'), info).rel) {
-      const resolved = resolveChain(expr.split('.'), info);
-      if (resolved.kind !== 'module') {
-        record({
-          path: joinPath(prefix, ''), auth: 'unknown', methods: [], viewName: expr,
-          evidence: 'the routes behind router.urls could not be read'
-        }, info, index);
-        return;
-      }
-    }
-    if (/^[\w.]+$/.test(expr)) {
-      const local = info.urlLists.get(expr);
-      if (local) { expandEntries(local, info, prefix, stack); return; }
-      const parts = expr.split('.');
-      if (parts[parts.length - 1] === 'urlpatterns') {
-        const resolved = resolveChain(parts.slice(0, -1), info);
-        if (resolved.kind === 'module') { expandModule(resolved.rel, prefix, stack, info, index); return; }
-      }
-      const resolved = resolveChain(parts, info);
-      if (resolved.kind === 'module') { expandModule(resolved.rel, prefix, stack, info, index); return; }
-    }
-    record({
-      path: joinPath(prefix, ''), auth: 'unknown', methods: [], viewName: expr.slice(0, 60),
-      evidence: 'include() target could not be resolved'
-    }, info, index);
+    expandEntries(urls.expand(target), prefix, stack);
   };
 
   // Roots are URL confs nobody includes; an included conf is expanded under its prefix only.
-  const urlconfs = pyRels.filter(rel => infoOf(rel).urlpatterns);
+  const urlconfs = pyRels.filter(rel => /^[ \t]*urlpatterns\b/m.test(infoOf(rel).skeleton) && urls.has(infoOf(rel)));
   const included = new Set();
   for (const rel of urlconfs) {
     const info = infoOf(rel);
-    for (const m of info.code.matchAll(/\binclude\s*\(\s*(['"])([^'"]+)\1/g)) {
-      const target = resolveModule(m[2], rel);
-      if (target) included.add(target);
+    for (const m of info.code.matchAll(/\binclude\s*\(\s*\(?\s*(?:(['"])([^'"]+)\1|([A-Za-z_][\w.]*)\s*[,)])/g)) {
+      const found = m[3] ? resolveChain(m[3].split('.'), info) : null;
+      const target = m[2] ? resolveModule(m[2], rel) : found.kind === 'module' ? found.rel : null;
+      if (target && target !== rel) included.add(target);
     }
     // from .cycle import urlpatterns as cycle_urls
     for (const imp of info.imports.values()) if (imp.orig === 'urlpatterns' && imp.moduleRel) included.add(imp.moduleRel);
+    for (const target of info.starImports) if (target && target !== rel) included.add(target);
   }
   let roots = urlconfs.filter(rel => !included.has(rel));
   if (!roots.length && settings.rootUrlconf) roots = [settings.rootUrlconf];
   if (!roots.length) roots = urlconfs;
-  for (const rel of roots) {
-    const info = infoOf(rel);
-    expandEntries(info.urlpatterns, info, '', [rel]);
-    if (info.dynamicUrlpatterns) {
-      record({
-        path: '/', auth: 'unknown', methods: [], viewName: 'urlpatterns',
-        evidence: 'urlpatterns is built dynamically and could not be read fully'
-      }, info, Math.max(0, info.skeleton.search(/\burlpatterns\s*\+?=/)));
-    }
+  roots.sort((a, b) => (b === settings.rootUrlconf) - (a === settings.rootUrlconf));
+  // A URL conf that another one takes in by way of a list or a function is no root either
+  if (roots.length > 1) {
+    dry = true;
+    const reached = new Map(roots.map(rel => { visited.clear(); expandModule(rel, '', [], infoOf(rel), 0); return [rel, new Set(visited)]; }));
+    dry = false;
+    visited.clear();
+    const free = roots.filter(rel => rel === settings.rootUrlconf || !roots.some(other => other !== rel && reached.get(other).has(rel) && !reached.get(rel).has(other)));
+    if (free.length) roots = free;
   }
+  for (const rel of roots) if (!visited.has(rel)) expandModule(rel, '', [], infoOf(rel), 0);
   return findings;
 }

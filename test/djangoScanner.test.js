@@ -848,10 +848,10 @@ test('Django: an unrecognised decorator or mixin is unknown, not unprotected', a
       ']'
     )
   });
-  // A guard the scanner does not recognise may well guard: unknown, and no
-  // HIGH finding for the POST route behind the project mixin.
+  // A guard the scanner does not recognise may well guard: unknown.
   assert.equal(route(r, '/api-keys/')?.auth, 'unknown');
-  assert.equal(route(r, '/things/', 'POST')?.auth, 'unknown');
+  // What dispatch() of the project mixin does is read: it asks a method that is false without a user.
+  assert.equal(route(r, '/things/', 'POST')?.auth, 'protected');
   assert.equal(route(r, '/handler/', 'POST')?.auth, 'unknown');
   // Known-harmless decorators and a plain generic view stay unprotected.
   assert.equal(route(r, '/webhook/', 'POST')?.auth, 'unprotected');

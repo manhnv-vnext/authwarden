@@ -8009,8 +8009,8 @@
       ]
     },
     "result": [
-      "POST /api/orders/ unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /api/orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -8545,7 +8545,7 @@
   },
   {
     "name": "drf permission: model permissions, guests may be let in",
-    "want": "not protected",
+    "want": "protected",
     "files": {
       "shop/settings.py": [
         "ROOT_URLCONF = \"shop.urls\"",
@@ -8586,8 +8586,7 @@
       ]
     },
     "result": [
-      "POST /api/orders/ unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /api/orders/ protected"
     ]
   },
   {
@@ -9102,7 +9101,7 @@
   },
   {
     "name": "drf get_permissions: a list that grows",
-    "want": "unknown",
+    "want": "protected",
     "files": {
       "shop/settings.py": [
         "ROOT_URLCONF = \"shop.urls\"",
@@ -9149,8 +9148,383 @@
       ]
     },
     "result": [
-      "POST /api/orders/ unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "url lists of another module, added up",
+    "want": "unprotected",
+    "files": {
+      "proj/urls.py": [
+        "from django.urls import include, path",
+        "from shop.urls import staff_patterns, public_patterns",
+        "base = [path(\"shop/\", include(public_patterns))]",
+        "urlpatterns = base + staff_patterns",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "public_patterns = [path(\"orders/\", views.save)]",
+        "staff_patterns = []",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.http import JsonResponse",
+        "def save(request):",
+        "    Order.objects.create(note=request.POST[\"note\"])",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /shop/orders/ unprotected"
+    ]
+  },
+  {
+    "name": "include of a module by import",
+    "want": "unprotected",
+    "files": {
+      "proj/urls.py": [
+        "from django.urls import include, path",
+        "import shop.urls",
+        "urlpatterns = [path(\"shop/\", include(shop.urls))]",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "urlpatterns = [path(\"orders/\", views.save)]",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.http import JsonResponse",
+        "def save(request):",
+        "    Order.objects.create(note=request.POST[\"note\"])",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /shop/orders/ unprotected"
+    ]
+  },
+  {
+    "name": "urlpatterns set twice, the second with the first",
+    "want": "unprotected",
+    "files": {
+      "proj/urls.py": [
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "urlpatterns = [path(\"orders/\", views.save)]",
+        "urlpatterns = [path(\"v1/\", include(urlpatterns))]",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.http import JsonResponse",
+        "def save(request):",
+        "    Order.objects.create(note=request.POST[\"note\"])",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /v1/orders/ unprotected"
+    ]
+  },
+  {
+    "name": "routes from a comprehension, one checked and one not",
+    "want": "mixed",
+    "files": {
+      "proj/urls.py": [
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "PAGES = {\"orders\": views.save, \"staff\": views.staff}",
+        "urlpatterns = [path(f\"{name}/\", view) for name, view in PAGES.items()]",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.contrib.auth.decorators import login_required",
+        "from django.http import JsonResponse",
+        "def save(request):",
+        "    Order.objects.create(note=request.POST[\"note\"])",
+        "    return JsonResponse({})",
+        "",
+        "@login_required",
+        "def staff(request):",
+        "    Order.objects.create()",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /orders/ unprotected",
+      "ANY /staff/ protected"
+    ]
+  },
+  {
+    "name": "routes added in a loop",
+    "want": "unprotected",
+    "files": {
+      "proj/urls.py": [
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "urlpatterns = []",
+        "for version in (\"v1\", \"v2\"):",
+        "    urlpatterns += [path(f\"{version}/orders/\", views.save)]",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.http import JsonResponse",
+        "def save(request):",
+        "    Order.objects.create(note=request.POST[\"note\"])",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /v1/orders/ unprotected",
+      "ANY /v2/orders/ unprotected"
+    ]
+  },
+  {
+    "name": "a function of the project that wraps every view",
+    "want": "protected",
+    "files": {
+      "proj/urls.py": [
+        "from django.contrib.auth.decorators import login_required",
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "def staff_path(route, view):",
+        "    return path(route, login_required(view))",
+        "",
+        "urlpatterns = [staff_path(\"orders/\", views.save)]",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.http import JsonResponse",
+        "def save(request):",
+        "    Order.objects.create(note=request.POST[\"note\"])",
+        "    return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /orders/ protected"
+    ]
+  },
+  {
+    "name": "middleware of the project that sends guests away, with exceptions by path",
+    "want": "mixed",
+    "files": {
+      "proj/settings.py": [
+        "MIDDLEWARE = [\"django.middleware.common.CommonMiddleware\", \"shop.middleware.LoginNeeded\"]",
+        "ROOT_URLCONF = \"proj.urls\"",
+        ""
+      ],
+      "proj/urls.py": [
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "urlpatterns = [path(\"orders/\", views.save), path(\"hooks/orders/\", views.save)]",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.http import JsonResponse",
+        "def save(request):",
+        "    Order.objects.create(note=request.POST[\"note\"])",
+        "    return JsonResponse({})",
+        ""
+      ],
+      "shop/middleware.py": [
+        "class LoginNeeded:",
+        "    OPEN = (\"/accounts/login/\", \"/hooks/\")",
+        "    def __init__(self, get_response):",
+        "        self.get_response = get_response",
+        "    def __call__(self, request):",
+        "        if request.path.startswith(self.OPEN):",
+        "            return self.get_response(request)",
+        "        if not request.user.is_authenticated:",
+        "            return redirect(\"login\")",
+        "        return self.get_response(request)",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /hooks/orders/ unprotected",
+      "ANY /orders/ protected"
+    ]
+  },
+  {
+    "name": "middleware of the project that asks a setting",
+    "want": "unknown",
+    "files": {
+      "proj/settings.py": [
+        "MIDDLEWARE = [\"django.middleware.common.CommonMiddleware\", \"shop.middleware.LoginNeeded\"]",
+        "ROOT_URLCONF = \"proj.urls\"",
+        ""
+      ],
+      "proj/urls.py": [
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "urlpatterns = [path(\"orders/\", views.save), path(\"hooks/orders/\", views.save)]",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.http import JsonResponse",
+        "def save(request):",
+        "    Order.objects.create(note=request.POST[\"note\"])",
+        "    return JsonResponse({})",
+        ""
+      ],
+      "shop/middleware.py": [
+        "class LoginNeeded:",
+        "    OPEN = (\"/accounts/login/\", \"/hooks/\")",
+        "    def __init__(self, get_response):",
+        "        self.get_response = get_response",
+        "    def __call__(self, request):",
+        "        if settings.PRIVATE and not request.user.is_authenticated:",
+        "            return redirect(\"login\")",
+        "        return self.get_response(request)",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /hooks/orders/ unknown",
+      "ANY /orders/ unknown"
+    ]
+  },
+  {
+    "name": "middleware of the project that only notes the user",
+    "want": "unprotected",
+    "files": {
+      "proj/settings.py": [
+        "MIDDLEWARE = [\"django.middleware.common.CommonMiddleware\", \"shop.middleware.LoginNeeded\"]",
+        "ROOT_URLCONF = \"proj.urls\"",
+        ""
+      ],
+      "proj/urls.py": [
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "urlpatterns = [path(\"orders/\", views.save), path(\"hooks/orders/\", views.save)]",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.http import JsonResponse",
+        "def save(request):",
+        "    Order.objects.create(note=request.POST[\"note\"])",
+        "    return JsonResponse({})",
+        ""
+      ],
+      "shop/middleware.py": [
+        "class LoginNeeded:",
+        "    OPEN = (\"/accounts/login/\", \"/hooks/\")",
+        "    def __init__(self, get_response):",
+        "        self.get_response = get_response",
+        "    def __call__(self, request):",
+        "        if request.user.is_authenticated:",
+        "            request.user.touch()",
+        "        return self.get_response(request)",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /hooks/orders/ unprotected",
+      "ANY /orders/ unprotected"
+    ]
+  },
+  {
+    "name": "as_view() of a mixin wraps the view in login_required",
+    "want": "protected",
+    "files": {
+      "proj/urls.py": [
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "urlpatterns = [path(\"orders/\", views.Save.as_view())]",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.contrib.auth.decorators import login_required",
+        "from django.views.generic import View",
+        "from django.http import JsonResponse, HttpResponseForbidden",
+        "class Signed:",
+        "    @classmethod",
+        "    def as_view(cls, **kwargs):",
+        "        return login_required(super().as_view(**kwargs))",
+        "",
+        "class Save(Signed, View):",
+        "    def post(self, request):",
+        "        Order.objects.create()",
+        "        return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "a mixin whose dispatch asks a method that the view has",
+    "want": "protected",
+    "files": {
+      "proj/urls.py": [
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "urlpatterns = [path(\"orders/\", views.Save.as_view())]",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.views.generic import View",
+        "from django.http import JsonResponse, HttpResponseForbidden",
+        "class Checked:",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if not self.may_use(request):",
+        "            return HttpResponseForbidden()",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "class Save(Checked, View):",
+        "    def post(self, request):",
+        "        Order.objects.create()",
+        "        return JsonResponse({})",
+        "    def may_use(self, request):",
+        "        return request.user.is_authenticated and request.user.has_perm(\"shop.add_order\")",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "a mixin whose dispatch asks a method that lets everybody in",
+    "want": "unprotected",
+    "files": {
+      "proj/urls.py": [
+        "from django.urls import include, path, re_path",
+        "from shop import views",
+        "urlpatterns = [path(\"orders/\", views.Save.as_view())]",
+        ""
+      ],
+      "shop/views.py": [
+        "from django.views.generic import View",
+        "from django.http import JsonResponse, HttpResponseForbidden",
+        "class Checked:",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if not self.may_use(request):",
+        "            return HttpResponseForbidden()",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "class Save(Checked, View):",
+        "    def post(self, request):",
+        "        Order.objects.create()",
+        "        return JsonResponse({})",
+        "    def may_use(self, request):",
+        "        return True",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   }
 ]

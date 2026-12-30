@@ -2,6 +2,7 @@ import { balancedRange } from '../utils/fileContext.js';
 import { pyFunctionBody } from './authContext.js';
 import { statements } from './fastapiBodies.js';
 import { splitWord } from './fastapiScopes.js';
+import { regexPath } from './djangoUrls.js';
 
 /**
  * Django REST Framework, the parts that take more than a look at an attribute:
@@ -45,7 +46,7 @@ const bare = (text) => {
  * tools: what the Django engine knows about classes and names.
  * defaultNames(): the names in DEFAULT_PERMISSION_CLASSES, or null.
  */
-export function createDrf({ pyRels, infoOf, resolveChain, classBases, classHierarchy, classAttr, classMethodIndex, splitRanges, permissionNames, defaultNames }) {
+export function createDrf({ pyRels, infoOf, resolveChain, classBases, classHierarchy, classAttr, classMethodIndex, splitRanges, permissionNames, defaultNames, textOf }) {
   /* ───────────── has_permission() ───────────── */
 
   const verdicts = new Map();
@@ -72,7 +73,7 @@ export function createDrf({ pyRels, infoOf, resolveChain, classBases, classHiera
     let verdict = classMethodIndex(cls, 'has_permission') === -1 ? inheritedPermission(cls, depth) : readPermission(cls, depth);
     // DRF's model permissions let anonymous callers read when this is switched off
     const guests = cls.bodySkel.match(/\bauthenticated_users_only\s*=\s*(?!True\b)(\w+)/);
-    if (guests && verdict === 'closed') verdict = guests[1] === 'False' ? 'reads' : null;
+    if (guests && verdict === 'closed') verdict = 'reads';
     verdicts.set(key, verdict);
     return verdict;
   };
@@ -104,6 +105,8 @@ export function createDrf({ pyRels, infoOf, resolveChain, classBases, classHiera
       if (splitWord(t, 'or').length > 1) return splitWord(t, 'or').every(signedIn);
       if (splitWord(t, 'and').length > 1) return splitWord(t, 'and').some(signedIn);
       if (t === 'False' || t === 'None') return true;
+      // request.auth is what came with a token or a session, None without one
+      if (/^(?:self\.)?request\.auth(?:\s+is\s+not\s+None)?$|^isinstance\s*\(\s*(?:self\.)?request\.auth\s*,/.test(t)) return true;
       const user = t.match(/^((?:self\.)?\w+(?:\.user)?)\.(?:is_authenticated|is_staff|is_superuser|pk|id|has_perms?\s*\([\s\S]*\))$/);
       if (user) return isUser(user[1]);
       const anonymous = t.match(/^not\s+((?:self\.)?\w+(?:\.user)?)\.is_anonymous$/);
@@ -213,7 +216,7 @@ export function createDrf({ pyRels, infoOf, resolveChain, classBases, classHiera
     const conditionAt = (s) => {
       const code = body.text(s.at, s.at + s.text.length);
       // Several comparisons in one condition would be mixed up: each literal is looked up behind its own operator
-      const many = (s.head.match(/\b(?:action|method|getattr)\b/g) || []).length > 1;
+      const many = (s.head.replace(/\bgetattr\s*\(\s*self\.request\b[^()]*\)/g, '').match(/\b(?:action|method|getattr)\b/g) || []).length > 1;
       return many ? { all: '', code: '', op: () => '\0' } : { all: code, code: code.replace(/\bgetattr\s*\([^()]*\)/, ''), op: (m) => m[2] };
     };
     const list = (text, code) => {
@@ -240,7 +243,8 @@ export function createDrf({ pyRels, infoOf, resolveChain, classBases, classHiera
           if (/^raise\b/.test(s.text)) return [];
           const set = s.text.match(/^((?:self\.)?\w+)\s*(?::[^=]+)?=\s*([\s\S]+)$/);
           if (set) env.set(set[1], list(set[2]));
-          else if (/\b(?:permission\w*)\s*(?:\.|\+=|\[)/.test(s.text)) return STOP; // permissions.append(...)
+          else if (/^permission\w*(?:\.(?:append|extend)\s*\(|\s*\+=)/.test(s.text) && env.has(s.text.match(/^\w+/)[0])) continue; // one more that has to agree
+          else if (/\b(?:permission\w*)\s*(?:\.|\+=|\[)/.test(s.text)) return STOP;
           continue;
         }
         if (s.kw !== 'if') return STOP;
@@ -248,7 +252,12 @@ export function createDrf({ pyRels, infoOf, resolveChain, classBases, classHiera
         for (let b = s; b; b = /^el(?:if|se)$/.test(items[i + 1]?.kw || '') ? items[++i] : null) {
           if (done) continue;
           const v = b.kw === 'else' ? true : holds(b.head, conditionAt(b));
-          if (v === null) return STOP;
+          if (v === null) {
+            // Both ways: fine when each of them has a class that turns guests away
+            const [yes, no] = [walk(b.block), walk(items.slice(i + 1))];
+            const shut = (o) => Array.isArray(o) && o.find(n => typeof n === 'string' && (NEEDS_USER.has(n) || n.startsWith('closed:')));
+            return b.kw === 'if' && !/^el/.test(items[i + 1]?.kw || '') && shut(yes) && shut(no) ? [shut(yes)] : STOP;
+          }
           if (!v) continue;
           done = true;
           const out = walk(b.block);
@@ -303,15 +312,17 @@ export function createDrf({ pyRels, infoOf, resolveChain, classBases, classHiera
     for (const rel of pyRels) {
       const info = infoOf(rel);
       if (!info || !/\.\s*(?:register|registry)\b/.test(info.skeleton)) continue;
-      for (const m of info.skeleton.matchAll(/^[ \t]*([\w.]+?)\.(register|registry\.extend)[ \t]*\(/gm)) {
-        const router = routerOf(m[1].split('.'), info);
+      const kept = new Map(); // projects = router.register(...), with the routes nested below
+      for (const m of info.skeleton.matchAll(/^[ \t]*(?:(\w+)[ \t]*=[ \t]*)?([\w.]+?)\.(register|registry\.extend)[ \t]*\(/gm)) {
+        const above = kept.get(m[2]);
+        const router = above?.router || routerOf(m[2].split('.'), info);
         if (!router) continue;
         const open = m.index + m[0].length - 1;
         const [, close] = balancedRange(info.skeleton, open, info.skeleton.length);
         const args = splitRanges(info.skeleton, open + 1, close).map(([a, b]) => ({ skel: info.skeleton.slice(a, b).trim(), code: info.code.slice(a, b).trim() }));
         const index = m.index + m[0].search(/\S/);
         router.entries = router.entries || [];
-        if (m[2] !== 'register') {
+        if (m[3] !== 'register') {
           const other = args[0]?.skel.match(/^([\w.]+)\.registry$/);
           router.entries.push({ info, index, router: other ? routerOf(other[1].split('.'), info) : null });
           continue;
@@ -320,7 +331,11 @@ export function createDrf({ pyRels, infoOf, resolveChain, classBases, classHiera
         const prefix = named('prefix', 0)?.code.replace(/^prefix\s*=\s*/, '');
         const view = named('viewset', 1)?.skel.replace(/^viewset\s*=\s*/, '');
         const literal = prefix?.match(/^[rR]?(['"])([^'"]*)\1$/);
-        router.entries.push({ info, index, prefix: literal ? literal[2] : null, view: view || '' });
+        const said = literal ? literal[2] : prefix ? textOf({ skel: named('prefix', 0).skel.replace(/^prefix\s*=\s*/, ''), code: prefix, info, index, vars: null }) : null;
+        const entry = { info, index, prefix: said === null ? null : `${above ? above.front : ''}${said}`, view: view || '' };
+        router.entries.push(entry);
+        // rest_framework_extensions: parents_query_lookups names what the parent is found by
+        if (m[1] && said !== null) kept.set(m[1], { router, front: `${entry.prefix}/<${said.split('/').pop().replace(/\W+/g, '_').replace(/s$/, '') || 'parent'}_pk>/` });
       }
     }
   };
@@ -373,7 +388,7 @@ export function createDrf({ pyRels, infoOf, resolveChain, classBases, classHiera
         const permission = arg('permission_classes');
         const extra = {
           action: def[1], detail: m[1] === 'detail_route' || (m[1] === 'action' && /^True$/.test(arg('detail')?.skel || '')),
-          path: arg('url_path') ? strings(arg('url_path').code)[0] ?? null : def[1],
+          path: arg('url_path') ? (/\(\?P</.test(arg('url_path').code) ? regexPath(arg('url_path').code.replace(/^[rR]?['"]|['"]$/g, '')) : strings(arg('url_path').code)[0] ?? null) : def[1],
           permission: permission ? () => permissionNames(permission.code, permission.skel, infoOf(c.rel)) : null
         };
         for (const method of verbs) out.push({ ...extra, method });
