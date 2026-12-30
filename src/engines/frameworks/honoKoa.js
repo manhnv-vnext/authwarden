@@ -93,7 +93,7 @@ export function scanHonoKoa(files, ctx) {
     }
     const bind = (start, node) => {
       // const app = ..., export default ..., app = ...
-      const head = skel.slice(Math.max(0, start - 300), start).match(/(?:\b(?:const|let|var)\s+|(?<![\w$.]))([A-Za-z_$][\w$]*)\s*(?::[^=;]+?)?=\s*(?:await\s+)?$/);
+      const head = skel.slice(Math.max(0, start - 300), start).match(/(?:\b(?:const|let|var)\s+|(?<![\w$.]))([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+?)?=\s*(?:await\s+)?$/);
       if (head) info.named.push({ name: head[1], at: start, scope: /\b(?:const|let|var)\s/.test(head[0]) ? scopeOf(start) : [-1, skel.length], node });
     };
     if (kinds.size) {
@@ -338,6 +338,7 @@ export function scanHonoKoa(files, ctx) {
       for (const arg of paths ? args.slice(1) : args) {
         const mounted = koaChild(file, ...arg);
         if (mounted) for (const p of paths || ['']) node.events.push({ type: 'mount', at, prefix: p + mounted.prefix, child: mounted.child, guards: [...before], conditional });
+        else if (/\.\s*routes\s*\(\s*\)$/.test(skel.slice(...arg))) continue; // a router that could not be found: it is no guard
         else {
           const g = guard(arg);
           before.push(g);
@@ -349,13 +350,18 @@ export function scanHonoKoa(files, ctx) {
   };
 
   /** app.use(router.routes()), app.use(mount('/api', api)): { child, prefix } or null. */
-  const koaChild = (file, from, to) => {
+  const koaChild = (file, from, to, depth = 0) => {
     const skel = getSkeleton(file);
     const text = skel.slice(from, to);
     const routes = text.match(/^([\s\S]+?)\s*\.\s*(?:routes|middleware)\s*\(\s*\)$/);
     if (routes) {
       const child = nodeOf(file, from, from + routes[1].length);
       return child ? { child, prefix: '' } : null;
+    }
+    // const users = require('./users') with module.exports = router.routes()
+    if (depth < 4 && /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?$/.test(text)) {
+      const value = names.valueOf(file, text, from);
+      return value && !value.method && /\.\s*(?:routes|middleware)\s*\(\s*\)$/.test(getSkeleton(value.file).slice(value.from, value.to).trimEnd()) ? koaChild(value.file, value.from, value.from + getSkeleton(value.file).slice(value.from, value.to).trimEnd().length, depth + 1) : null;
     }
     const mount = text.match(/^([A-Za-z_$][\w$]*)\s*\(/);
     if (mount && names.packagesOf(file).get(mount[1])?.spec === 'koa-mount') {

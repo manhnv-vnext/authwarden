@@ -711,7 +711,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     const verdict = body(file, fn.from, fn.to + 1, options);
     const covers = pathScope(skel, getCode(file).slice(fn.from, fn.to + 1));
     if (verdict.checked) {
-      const goesOn = GOES_ON.test(skel) ? GOES_ON : LEAVES;
+      const goesOn = options.goesOn?.test(skel) ? options.goesOn : GOES_ON.test(skel) ? GOES_ON : LEAVES;
       const lets = letsPast(skel, goesOn);
       return lets === 'all' ? { state: 'open' } : { state: lets === 'some' ? 'partly' : 'checked', covers, leaves: methodsLeftOut(skel, getCode(file).slice(fn.from, fn.to + 1), goesOn) };
     }

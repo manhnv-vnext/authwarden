@@ -76,7 +76,7 @@ This compares the working tree with the commit where the branch began, or with a
 
 | Language | Frameworks |
 |:---|:---|
-| **JavaScript, TypeScript** | Next.js (App Router, Pages Router, Server Actions), Express, Fastify, NestJS, Hono, Koa, SvelteKit, Nuxt / Nitro, React Router / Remix, TanStack Start, tRPC, GraphQL (Apollo Server, GraphQL Yoga, Mercurius, Pothos, Nexus, TypeGraphQL) |
+| **JavaScript, TypeScript** | Next.js (App Router, Pages Router, Server Actions), Express, Fastify, NestJS, Hono, Koa, hapi, SvelteKit, Nuxt / Nitro, React Router / Remix, TanStack Start, tRPC, GraphQL (Apollo Server, GraphQL Yoga, Mercurius, Pothos, Nexus, TypeGraphQL) |
 | **Python** | FastAPI, Flask (Flask-RESTful, Flask-RESTX, class-based views), Quart, Starlette, Django, Django REST Framework, Django Ninja, Connexion |
 | **Go** | net/http, Gin, Echo, Fiber, chi, gorilla/mux, httprouter, Hertz, Iris, GoFrame, Beego, go-zero, Huma |
 | **PHP** | Laravel, Lumen, Symfony |

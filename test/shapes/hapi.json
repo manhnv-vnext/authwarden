@@ -1,0 +1,891 @@
+[
+  {
+    "name": "hapi: nothing says who may call",
+    "want": "unprotected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: a strategy that no route uses",
+    "want": "unprotected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: the default strategy",
+    "want": "protected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  server.auth.default('jwt');",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hapi: the default set after the route",
+    "want": "protected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  server.auth.default('jwt');",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hapi: a route that turns the default off",
+    "want": "mixed",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  server.auth.default('jwt');",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  server.route({ method: 'POST', path: '/users', options: { auth: false, handler: (request) => db.users.insert(request.payload) } });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected",
+      "POST /users unprotected",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hapi: the default with mode try",
+    "want": "unprotected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  server.auth.default({ strategy: 'jwt', mode: 'try' });",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: mode optional on the route",
+    "want": "unprotected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  server.route({ method: 'POST', path: '/orders', options: { auth: { strategy: 'jwt', mode: 'optional' } }, handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: mode try, and the handler looks",
+    "want": "protected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  server.route({",
+        "    method: 'POST',",
+        "    path: '/orders',",
+        "    options: { auth: { strategy: 'jwt', mode: 'try' } },",
+        "    handler: (request) => {",
+        "      if (!request.auth.isAuthenticated) throw Boom.unauthorized();",
+        "      return db.orders.insert(request.payload);",
+        "    }",
+        "  });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hapi: mode try, and the handler only shows a name",
+    "want": "unprotected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  server.route({",
+        "    method: 'POST',",
+        "    path: '/orders',",
+        "    options: { auth: { strategy: 'jwt', mode: 'try' } },",
+        "    handler: (request) => {",
+        "      const name = request.auth.isAuthenticated ? request.auth.credentials.name : 'guest';",
+        "      return db.orders.insert({ ...request.payload, name });",
+        "    }",
+        "  });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: a mode that depends on a setting",
+    "want": "unknown",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  server.auth.default({ strategy: 'jwt', mode: config.open ? 'try' : 'required' });",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hapi: the default only under a condition",
+    "want": "unknown",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  if (config.auth) {",
+        "    server.auth.default('jwt');",
+        "  }",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hapi 16: the mode of the strategy makes it the default",
+    "want": "protected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', 'required', { key: process.env.KEY });",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hapi 16: a strategy with mode false is no default",
+    "want": "unprotected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', false, { key: process.env.KEY });",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: strategies and scope",
+    "want": "protected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  server.route({ method: 'POST', path: '/orders', config: { auth: { strategies: ['jwt', 'session'], scope: ['admin'] } }, handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hapi: a scheme of the project that lets everybody in",
+    "want": "unknown",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.scheme('open', () => ({",
+        "    authenticate: (request, h) => h.authenticated({ credentials: { name: 'guest' } })",
+        "  }));",
+        "  server.auth.strategy('open', 'open');",
+        "  server.auth.default('open');",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hapi: a scheme of the project that refuses",
+    "want": "protected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.scheme('key', () => ({",
+        "    authenticate: (request, h) => {",
+        "      if (request.headers['x-api-key'] !== process.env.KEY) throw Boom.unauthorized();",
+        "      return h.authenticated({ credentials: {} });",
+        "    }",
+        "  }));",
+        "  server.auth.strategy('key', 'key');",
+        "  server.auth.default('key');",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hapi: basic with a validate that always says yes",
+    "want": "unknown",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('simple', 'basic', { validate: async () => ({ isValid: true, credentials: {} }) });",
+        "  server.auth.default('simple');",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hapi: an extension that refuses",
+    "want": "protected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.ext('onPreHandler', (request, h) => {",
+        "    if (!request.state.session) throw Boom.unauthorized();",
+        "    const user = sessions.verify(request.state.session);",
+        "    if (!user) throw Boom.unauthorized();",
+        "    return h.continue;",
+        "  });",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hapi: an extension that logs",
+    "want": "unprotected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.ext('onRequest', (request, h) => {",
+        "    console.log(request.path);",
+        "    return h.continue;",
+        "  });",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: an extension that comes after the handler",
+    "want": "unprotected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.ext('onPreResponse', (request, h) => {",
+        "    if (!request.auth.isAuthenticated) throw Boom.unauthorized();",
+        "    return h.continue;",
+        "  });",
+        "  server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: a pre that refuses",
+    "want": "protected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  const signedIn = async (request) => {",
+        "    const user = await sessions.verify(request.headers.authorization);",
+        "    if (!user) throw Boom.unauthorized();",
+        "    return user;",
+        "  };",
+        "  server.route({",
+        "    method: 'POST',",
+        "    path: '/orders',",
+        "    options: { pre: [{ method: signedIn, assign: 'user' }] },",
+        "    handler: (request) => db.orders.insert(request.payload)",
+        "  });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hapi: a pre that loads something",
+    "want": "unprotected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  const load = async (request) => db.shops.find(request.payload.shop);",
+        "  server.route({",
+        "    method: 'POST',",
+        "    path: '/orders',",
+        "    options: { pre: [{ method: load, assign: 'shop' }] },",
+        "    handler: (request) => db.orders.insert(request.payload)",
+        "  });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: options that are made somewhere else",
+    "want": "unknown",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.route({ method: 'POST', path: '/orders', options: secured({ tags: ['api'] }), handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hapi: options spread from a constant",
+    "want": "protected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "const signedIn = { auth: 'jwt' };",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  server.route({ method: 'POST', path: '/orders', options: { ...signedIn, tags: ['api'] }, handler: (request) => db.orders.insert(request.payload) });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hapi: routes added in a loop",
+    "want": "mixed",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const Boom = require('@hapi/boom');",
+        "const routes = [",
+        "  { method: 'POST', path: '/orders', options: { auth: 'jwt' }, handler: (request) => db.orders.insert(request.payload) },",
+        "  { method: ['PUT', 'PATCH'], path: '/orders/{id}', handler: (request) => db.orders.update(request.params.id, request.payload) }",
+        "];",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY, validate });",
+        "  for (const route of routes) {",
+        "    server.route(route);",
+        "  }",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ]
+    },
+    "result": [
+      "PATCH /orders/:id unprotected",
+      "POST /orders protected",
+      "PUT /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: plugins with a prefix",
+    "want": "mixed",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY });",
+        "  await server.register(require('./orders'), { routes: { prefix: '/api' } });",
+        "  await server.register({ plugin: require('./users'), routes: { prefix: '/api/users' } });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ],
+      "orders.js": [
+        "exports.plugin = {",
+        "  name: 'orders',",
+        "  register: async (server) => {",
+        "    server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  }",
+        "};",
+        ""
+      ],
+      "users.js": [
+        "module.exports = {",
+        "  name: 'users',",
+        "  async register(server) {",
+        "    server.route([require('./create')(), { method: 'DELETE', path: '/{id}', handler: (request) => db.users.remove(request.params.id) }]);",
+        "  }",
+        "};",
+        ""
+      ],
+      "create.js": [
+        "module.exports = () => ({",
+        "  method: 'POST',",
+        "  path: '/',",
+        "  options: { auth: 'jwt', handler: (request) => db.users.insert(request.payload) }",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/users/:id unprotected",
+      "POST /api/orders unprotected",
+      "POST /api/users protected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: an extension for one plugin",
+    "want": "mixed",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY });",
+        "  await server.register(require('./orders'), { routes: { prefix: '/api' } });",
+        "  await server.register({ plugin: require('./users'), routes: { prefix: '/api/users' } });",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ],
+      "orders.js": [
+        "exports.plugin = {",
+        "  name: 'orders',",
+        "  register: async (server) => {",
+        "    server.route({ method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) });",
+        "  }",
+        "};",
+        ""
+      ],
+      "users.js": [
+        "exports.plugin = {",
+        "  name: 'users',",
+        "  register: async (server) => {",
+        "    server.ext('onPreHandler', (request, h) => {",
+        "      const user = sessions.verify(request.headers.authorization);",
+        "      if (!user) throw Boom.unauthorized();",
+        "      return h.continue;",
+        "    }, { sandbox: 'plugin' });",
+        "    server.route({ method: 'POST', path: '/', handler: (request) => db.users.insert(request.payload) });",
+        "  }",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "POST /api/users protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: route files that are read from a folder",
+    "want": "mixed",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const fs = require('fs');",
+        "const init = async () => {",
+        "  const server = Hapi.server({ port: 3000 });",
+        "  server.auth.strategy('jwt', 'jwt', { key: process.env.KEY });",
+        "  for (const name of fs.readdirSync(__dirname + '/routes')) server.route(require('./routes/' + name));",
+        "  await server.start();",
+        "};",
+        "init();",
+        ""
+      ],
+      "routes/orders.js": [
+        "module.exports = [",
+        "  { method: 'POST', path: '/orders', handler: (request) => db.orders.insert(request.payload) },",
+        "  { method: 'DELETE', path: '/orders/{id}', options: { auth: 'jwt' }, handler: (request) => db.orders.remove(request.params.id) }",
+        "];",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hapi: routes that nobody serves, and requests to other servers",
+    "want": "protected",
+    "files": {
+      "server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const server = Hapi.server({ port: 3000 });",
+        "server.auth.strategy('jwt', 'jwt', { key: process.env.KEY });",
+        "server.route({ method: 'POST', path: '/carts', options: { auth: 'jwt' }, handler: (request) => db.carts.insert(request.payload) });",
+        "exports.drafts = [{ method: 'POST', path: '/drafts', handler: (request) => db.drafts.insert(request.payload) }];",
+        "exports.send = (body) => http.request({ method: 'POST', path: '/orders', headers: {} }, () => {});",
+        "server.start();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /carts protected"
+    ]
+  },
+  {
+    "name": "hapi: two servers in one repository, a default for one of them",
+    "want": "mixed",
+    "files": {
+      "a/package.json": [
+        "{ \"name\": \"a\", \"dependencies\": { \"@hapi/hapi\": \"^21.0.0\" } }",
+        ""
+      ],
+      "b/package.json": [
+        "{ \"name\": \"b\", \"dependencies\": { \"@hapi/hapi\": \"^21.0.0\" } }",
+        ""
+      ],
+      "a/server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const server = Hapi.server({ port: 3000 });",
+        "server.auth.strategy('jwt', 'jwt', { key: process.env.KEY });",
+        "server.auth.default('jwt');",
+        "server.route({ method: 'POST', path: '/a', handler: (request) => db.orders.insert(request.payload) });",
+        ""
+      ],
+      "b/server.js": [
+        "const Hapi = require('@hapi/hapi');",
+        "const server = Hapi.server({ port: 3001 });",
+        "server.route({ method: 'POST', path: '/b', handler: (request) => db.orders.insert(request.payload) });",
+        ""
+      ]
+    },
+    "result": [
+      "POST /a protected",
+      "POST /b unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Koa: a prefix, and no semicolons",
+    "want": "unprotected",
+    "files": {
+      "app.js": [
+        "import Koa from 'koa'",
+        "import Router from '@koa/router'",
+        "const app = new Koa()",
+        "const api = new Router({ prefix: '/api' })",
+        "const orders = new Router()",
+        "orders.post('/orders', (ctx) => db.orders.insert(ctx.request.body))",
+        "api.use(orders.routes())",
+        "app.use(api.routes())",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Koa: a router exported through an index, and one exported as routes()",
+    "want": "mixed",
+    "files": {
+      "app.js": [
+        "import Koa from 'koa'",
+        "import mount from 'koa-mount'",
+        "import jwt from 'koa-jwt'",
+        "import api from './api'",
+        "const app = new Koa()",
+        "app.use(mount('/api', api))",
+        "export default app",
+        ""
+      ],
+      "api/index.js": [
+        "import Router from '@koa/router'",
+        "import Koa from 'koa'",
+        "import jwt from 'koa-jwt'",
+        "import orders from './orders'",
+        "import users from './users'",
+        "const api = new Koa()",
+        "const router = new Router()",
+        "router.use(orders.routes())",
+        "router.use(jwt({ secret: process.env.SECRET }))",
+        "router.use('/users', users)",
+        "api.use(router.routes())",
+        "export default api",
+        ""
+      ],
+      "api/orders/index.js": [
+        "export { default } from './orders'",
+        ""
+      ],
+      "api/orders/orders.js": [
+        "import Router from '@koa/router'",
+        "const router = new Router()",
+        "router.post('/orders', (ctx) => db.orders.insert(ctx.request.body))",
+        "export default router",
+        ""
+      ],
+      "api/users.js": [
+        "import Router from '@koa/router'",
+        "const router = new Router()",
+        "router.post('/', (ctx) => db.users.insert(ctx.request.body))",
+        "export default router.routes()",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "POST /api/users protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

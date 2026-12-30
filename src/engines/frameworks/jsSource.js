@@ -406,6 +406,9 @@ export function jsNames(project) {
     if (name === null || name === 'default') {
       const m = /(?:\bexport\s+default\s+|\bmodule\s*\.\s*exports\s*=(?!=)\s*)/.exec(skel);
       if (!m) {
+        // export { default } from './orders', export { router as default } from './orders'
+        const from = code.match(/\bexport\s*\{(?:[^}]*,)?\s*(?:([A-Za-z_$][\w$]*)\s+as\s+)?default\s*(?:,[^}]*)?\}\s*from\s*['"]([^'"]+)['"]/);
+        if (from) return declaration(resolver.resolveSpec(file, from[2]), !from[1] || from[1] === 'default' ? null : from[1], Infinity, depth + 1);
         const as = code.match(/\bexport\s*\{[^}]*?([A-Za-z_$][\w$]*)\s+as\s+default\b/);
         return as ? declaration(file, as[1], Infinity, depth + 1) : null;
       }
