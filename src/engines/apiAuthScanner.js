@@ -409,6 +409,33 @@ function collectFastApiRouters(file, pyDependencies, extraAuth) {
   };
 }
 
+const nextConfigs = new WeakMap(); // project -> Map(folder -> basePath)
+/** basePath of next.config.js in the folder of an application. */
+function nextBasePath(project, base) {
+  if (!project?.filesByRel) return '';
+  if (!nextConfigs.has(project)) nextConfigs.set(project, new Map());
+  const known = nextConfigs.get(project);
+  if (!known.has(base)) {
+    const config = ['js', 'mjs', 'ts', 'cjs', 'mts'].map(e => project.filesByRel.get(`${base ? `${base}/` : ''}next.config.${e}`)).find(Boolean);
+    const code = config ? getCode(config) || '' : '';
+    const m = code.match(/\bbasePath\s*:\s*(?:['"`](\/[^'"`$]*)['"`]|([A-Za-z_$][\w$]*))/) || (/[{,]\s*basePath\s*[,}]/.test(code) ? [null, undefined, 'basePath'] : null);
+    const value = m?.[1] ?? (m?.[2] ? (code.match(new RegExp(`\\b(?:const|let|var)\\s+${m[2].replace(/\$/g, '\\$')}\\s*(?::[^=]+)?=\\s*['"\`](\\/[^'"\`$]*)['"\`]`)) || [])[1] : null);
+    known.set(base, value ? value.replace(/\/$/, '') : '');
+  }
+  return known.get(base);
+}
+
+/** app/(shop)/orders/route.ts -> { base: folder of the application, path: '(shop)/orders/' }; null for other files. */
+function nextAppRoute(project, rel) {
+  if (!/(?:^|\/)app\/(?:.*\/)?route\.(?:ts|js|mjs|tsx|jsx)$/.test(rel)) return null;
+  const places = [...rel.matchAll(/(?<=^|\/)app\//g)].map(m => ({ base: rel.slice(0, m.index).replace(/(?:^|\/)src\/$/, '').replace(/\/$/, ''), path: rel.slice(m.index + 4).replace(/route\.\w+$/, '') }));
+  if (places.length < 2) return places[0];
+  // app/src/app/api: an application may live in a folder called app
+  const has = (base, name) => project?.filesByRel?.get(`${base ? `${base}/` : ''}${name}`);
+  const isApp = ({ base }) => ['js', 'mjs', 'ts', 'cjs'].some(e => has(base, `next.config.${e}`)) || (has(base, 'package.json') && /"next"\s*:/.test(readText(has(base, 'package.json')) || ''));
+  return [...places].reverse().find(isApp) || places[0];
+}
+
 /**
  * @param file  file descriptor from the walker
  * @param ctx   optional { project, routes }: project-wide auth context and an
@@ -642,10 +669,14 @@ export function scanApiAuth(file, ctx = {}) {
   };
 
   // 1. Next.js App Router route handlers: app/**/route.(ts|js), not only under app/api
-  const appRouteMatch = JS_ROUTE_EXTS.has(file.ext) ? relPath.match(/(?:^|\/)app\/((?:[^/]+\/)*?)route\.(?:ts|js|mjs)$/) : null;
-  if (appRouteMatch) {
+  // servedAs: this file is read for a route file that exports what stands here
+  const servedAs = ctx.servedAs || null;
+  const routeRel = servedAs?.rel || relPath;
+  const appRoute = JS_ROUTE_EXTS.has(file.ext) ? nextAppRoute(project, routeRel) : null;
+  if (appRoute) {
     // app/(shop)/cart/route.ts answers /cart: a folder in brackets only groups files
-    const routeUrl = ('/' + appRouteMatch[1]).replace(/\/(?:\([^/()]+\)|@[^/]+)(?=\/)/g, '').replace(/\/$/, '') || '/';
+    const routeUrl = ('/' + appRoute.path).replace(/\/(?:\([^/()]+\)|@[^/]+)(?=\/)/g, '').replace(/\/$/, '') || '/';
+    const publicUrl = nextBasePath(project, appRoute.base) + (routeUrl === '/' && nextBasePath(project, appRoute.base) ? '' : routeUrl);
     const isAdmin = ADMIN_ROUTE_PATTERNS.some(p => p.test(routeUrl));
     const METHODS = /^(GET|POST|PUT|DELETE|PATCH)$/;
 
@@ -704,6 +735,63 @@ export function scanApiAuth(file, ctx = {}) {
         if (a && METHODS.test(method)) handlers.push({ method, index: m.index, judge: () => namedAuth(a[1]) });
       }
     }
+    const elsewhere = [];
+    const known = new Set(handlers.map(h => h.method));
+    const listed = (text) => text.split(',').map(part => part.trim().match(/^([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/)).filter(Boolean).map(a => ({ name: a[1], as: a[2] || a[1] }));
+    const names = project?.filesByRel ? helperAuth(project, extraAuth) : null;
+    if (servedAs) {
+      // What the route file calls POST may have any name here
+      const wanted = servedAs.names;
+      if (wanted) {
+        const own = new Map(handlers.map(h => [h.method, h]));
+        handlers.length = 0;
+        for (const { name, as } of wanted) {
+          if (own.has(name)) handlers.push({ ...own.get(name), method: as });
+          else {
+            const isConst = new RegExp(`\\bconst\\s+${name.replace(/\$/g, '\\$')}\\s*(?::[^=]+)?=`, 'g').exec(skeleton);
+            const at = isConst ? isConst.index : skeleton.search(new RegExp(`\\bfunction\\s+${name.replace(/\$/g, '\\$')}\\b`));
+            if (at !== -1) handlers.push({ method: as, index: at, judge: () => (isConst ? constHandlerAuth(isConst) : namedAuth(name)) });
+          }
+        }
+      }
+    }
+    // export { GET, POST } from './orders'; export * from './orders'
+    for (const m of code.matchAll(/\bexport\s*(?:\*|\{([^}]*)\})\s*from\s*['"]([^'"]+)['"]/g)) {
+      if (!/\S/.test(skeleton[m.index])) continue;
+      const own = m[1] === undefined ? null : listed(m[1]).filter(x => (servedAs?.names ? servedAs.names.some(w => w.name === x.as) : METHODS.test(x.as)) && !known.has(x.as));
+      if (own && !own.length) continue;
+      elsewhere.push({ index: m.index, spec: m[2], names: own && servedAs?.names ? own.map(x => ({ name: x.name, as: servedAs.names.find(w => w.name === x.as).as })) : own });
+    }
+    // import { list } from './orders'; export { list as GET }
+    if (names && !servedAs) for (const m of code.matchAll(/\bexport\s*\{([^}]*)\}(?!\s*from\b)/g)) for (const x of listed(m[1])) {
+      if (!METHODS.test(x.as) || namedFunctionBody(x.name)) continue;
+      const found = code.match(new RegExp(`\\bimport\\s+(?:[\\w$]+\\s*,\\s*)?\\{[^}]*?(?:\\b([\\w$]+)\\s+as\\s+)?(?<![\\w$])${x.name.replace(/\$/g, '\\$')}\\s*[,}][^;]*?from\\s*['"]([^'"]+)['"]`));
+      if (!found) continue;
+      elsewhere.push({ index: m.index, spec: found[2], names: [{ name: found[1] || x.name, as: x.as }], instead: true });
+    }
+    for (const e of elsewhere) {
+      const target = names?.resolveSpec(file, e.spec);
+      const depth = (ctx.servedAs?.depth || 0) + 1;
+      if (!target || target === file || depth > 4) continue;
+      const routes = [];
+      const line = servedAs?.line || lineOf(code, e.index);
+      const wanted = servedAs?.names && !e.names ? servedAs.names : e.names;
+      const inner = scanApiAuth(target, { ...ctx, routes, servedAs: { rel: routeRel, line, names: wanted, depth } });
+      const seen = new Set(routes.map(r => r.method));
+      if (!seen.size) continue;
+      for (const r of routes) if (e.instead || !known.has(r.method)) recordRoute({ ...r, line });
+      const text = servedAs ? null : lines[line - 1]?.trim();
+      findings.push(...inner.filter(f => /^AUTH-00[12]$/.test(f.ruleId)).map(f => ({ ...f, file: routeRel, line, ...(text ? { snippet: text } : {}) })));
+      for (let i = handlers.length - 1; i >= 0; i--) if (seen.has(handlers[i].method) && e.names?.some(x => x.as === handlers[i].method)) handlers.splice(i, 1);
+    }
+    // export const { GET, POST } = serve(...): made by a call, so what they check is not to be seen here
+    for (const m of skeleton.matchAll(/\bexport\s+const\s*\{([^}]*)\}\s*=\s*(?:await\s+)?([\w$.]+)/g)) {
+      for (const part of m[1].split(',')) {
+        const a = part.trim().match(/^([\w$]+)(?:\s*:\s*([\w$]+))?$/);
+        const method = a && (a[2] || a[1]);
+        if (method && METHODS.test(method) && !(servedAs?.names && !servedAs.names.some(x => x.name === method))) recordRoute({ method, path: publicUrl, line: lineOf(code, m.index), framework: 'Next.js', auth: 'unknown', evidence: `${m[2]} makes the handler; what it checks could not be read` });
+      }
+    }
     handlers.sort((x, y) => x.index - y.index);
     for (const h of handlers) {
       const method = h.method;
@@ -714,11 +802,11 @@ export function scanApiAuth(file, ctx = {}) {
       const noAuth = noAuthEvidence();
       const note = lateNote();
 
-      const mw = inHandler ? null : findNextMiddlewareGuard(project, relPath, routeUrl);
+      const mw = inHandler ? null : findNextMiddlewareGuard(project, routeRel, routeUrl);
       const hasAuth = inHandler || mw?.state === 'protected';
       const isUnknown = !hasAuth && (mw?.state === 'unknown' || uncertain());
       recordRoute({
-        method, path: routeUrl, line: lineNo, framework: 'Next.js',
+        method, path: publicUrl, line: lineNo, framework: 'Next.js',
         auth: hasAuth ? 'protected' : isUnknown || served ? 'unknown' : 'unprotected',
         // Next.js does not treat Proxy (middleware) as an authorization boundary: a route whose only
         // check is there is open to any request that gets past it.
@@ -761,6 +849,8 @@ export function scanApiAuth(file, ctx = {}) {
       }
     }
   }
+
+  if (servedAs) return findings;
 
   // 1b. Next.js Pages Router API routes: pages/api/**, one default-exported handler for every method
   const pagesMatch = relPath.match(/(?:^|\/)(?:src\/)?pages\/(api(?:\/.+)?)\.(?:ts|js|mjs|tsx|jsx)$/);
@@ -878,7 +968,7 @@ export function scanApiAuth(file, ctx = {}) {
         const viaDelegate = delegated.get(method) || null;
         const methodAuth = hasAuth || Boolean(viaDelegate);
         recordRoute({
-          method, path: routeUrl, line: lineNo, framework: 'Next.js Pages Router',
+          method, path: nextBasePath(project, relPath.slice(0, pagesMatch.index + (relPath[pagesMatch.index] === '/' ? 1 : 0)).replace(/(?:^|\/)src\/?$/, '').replace(/\/$/, '')) + routeUrl, line: lineNo, framework: 'Next.js Pages Router',
           auth: methodAuth ? 'protected' : isUnknown || served || doubts.has(method) ? 'unknown' : 'unprotected',
           ...(hasAuth && !inHandler ? { proxyOnly: true } : {}),
           evidence: inHandler ? (wrapped ? 'auth wrapper on handler' : helper ? `auth check in ${helper}` : 'auth check in handler')

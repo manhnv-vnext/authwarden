@@ -310,6 +310,23 @@ function openBracket(text) {
   return depth > 0;
 }
 
+/** Whether the block around a declaration is still open at a later place, or it stands at the top of the file. */
+function sameScope(skel, at, seenFrom) {
+  let depth = 0;
+  for (let i = at; i < seenFrom; i++) {
+    const ch = skel[i];
+    if (ch === '{') depth++;
+    else if (ch === '}' && --depth < 0) return false;
+  }
+  if (at < seenFrom) return true;
+  // Used before it is declared: fine at the top of the file
+  for (let i = at; i < skel.length; i++) {
+    if (skel[i] === '{') depth++;
+    else if (skel[i] === '}' && --depth < 0) return false;
+  }
+  return true;
+}
+
 /** Looks names up across the files of a project. */
 export function jsNames(project) {
   const resolver = project ? helperAuth(project, project.extraAuth || null) : NOWHERE;
@@ -375,7 +392,10 @@ export function jsNames(project) {
       return { file, from, to: expressionEnd(skel, from), name: '(default)' };
     }
     const found = bindingsNamed(file, skel, name);
-    const best = found.filter(m => m.index < before).pop() || found[0];
+    // Of several with this name, one that can be seen from there: not a local of another function
+    const seen = found.length > 1 ? found.filter(m => sameScope(skel, m.index, Math.min(before, skel.length))) : found;
+    const near = seen.length ? seen : found;
+    const best = near.filter(m => m.index < before).pop() || near[0];
     if (best) {
       const isValue = /=\s*$/.test(best[0]);
       const from = isValue ? best.index + best[0].length : best.index;
@@ -466,7 +486,8 @@ export function jsNames(project) {
       if (!m) return null;
       const from = owner.from + m.index + m[0].length;
       const comma = skel.slice(from, end).search(/[,\n]/);
-      return { file: owner.file, from, to: comma === -1 ? end : from + comma, name: member };
+      const to = comma === -1 ? end : from + comma;
+      return { file: owner.file, from, to: from + skel.slice(from, to).trimEnd().length, name: member };
     }
     const prop = property(skel, getCode(owner.file), owner.from, member);
     if (!prop) return null;

@@ -629,6 +629,12 @@ function createResolver(project, extraAuth) {
         bases.push(prefix + spec.slice(2), prefix + 'src/' + spec.slice(2));
         if (d === '.' || d === '/') break;
       }
+    } else if (spec.startsWith('src/')) {
+      // NestJS and others start with the project directory as the root of imports
+      for (let d = dir; ; d = path.posix.dirname(d)) {
+        bases.push((d === '.' ? '' : d + '/') + spec);
+        if (d === '.' || d === '/') break;
+      }
     } else if (/^(?:\$lib|~~|@@)(?:\/|$)/.test(spec)) {
       // SvelteKit's $lib is src/lib; ~~ and @@ are the root of a Nuxt project
       const rest = spec.replace(/^\$lib/, 'src/lib').replace(/^(?:~~|@@)\//, '');
