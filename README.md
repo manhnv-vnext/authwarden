@@ -81,7 +81,7 @@ This compares the working tree with the commit where the branch began, or with a
 | **Go** | net/http, Gin, Echo, Fiber, chi, gorilla/mux |
 | **PHP** | Laravel, Lumen, Symfony |
 | **Ruby** | Ruby on Rails |
-| **Java, Kotlin, C#** | Spring Boot, Ktor, ASP.NET Core (controllers and Minimal APIs) |
+| **Java, Kotlin, C#** | Spring Boot, Ktor, ASP.NET Core (controllers, Minimal APIs, SignalR), ASP.NET MVC and Web API |
 | **Rust** | Axum, Actix Web, Rocket |
 | **Elixir** | Phoenix, with LiveView |
 

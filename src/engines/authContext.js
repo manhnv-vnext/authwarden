@@ -1288,8 +1288,9 @@ export function buildProjectAuthContext(files = [], options = {}) {
       const skeleton = getSkeleton(file);
       if (!skeleton) continue;
       const info = aspnetFor(relPath);
-      if (/\bFallbackPolicy\s*=[^;]*?RequireAuthenticatedUser|\bSetFallbackPolicy\s*\([^;]*?RequireAuthenticatedUser/.test(skeleton)) info.fallback = relPath;
-      if (/MapControllers\s*\(\s*\)\s*\.RequireAuthorization\s*\(|new\s+AuthorizeFilter\s*\(/.test(skeleton)) info.controllers = relPath;
+      if (/\bFallbackPolicy\s*=[^;]*?RequireAuthenticatedUser|\bFallbackPolicy\s*=\s*\w+\.DefaultPolicy\b|\bSetFallbackPolicy\s*\([^;]*?RequireAuthenticatedUser/.test(skeleton)) info.fallback = relPath;
+      if (/MapControllers\s*\(\s*\)\s*\.RequireAuthorization\s*\(|\bfilters\s*\.\s*Add\s*(?:<\s*AuthorizeFilter\s*>|\(\s*new\s+(?:[\w.]+\.)?Authorize(?:Filter|Attribute)\b)/i.test(skeleton)) info.controllers = relPath;
+      else if (/\bnew\s+AuthorizeFilter\s*\(/.test(skeleton)) info.partly = relPath;
       // orders.MapOrdersApiV1().RequireAuthorization(): every endpoint that method maps is protected,
       // but only when *every* call site is chained that way
       for (const m of skeleton.matchAll(/\.(Map\w+)\s*\(\s*\)/g)) {

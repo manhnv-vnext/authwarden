@@ -13,12 +13,16 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - Express and Fastify: routes made in loops, in classes (`new App([new UsersRoute()])`), by helper functions (`resource(app, '/books', ctl)`), from route tables (`routes.forEach(r => fastify.route(r))`), in plugins (`register(plugin, { prefix })`) and by `@fastify/autoload`.
 - `.mts` and `.cts` files.
 - **Spring in Kotlin**: controllers, `router { }` and `coRouter { }`, and the Kotlin DSL of Spring Security.
+- **ASP.NET over the whole project**: conventional routes, areas, inherited controllers and actions, constants in templates, route attributes of the project, Minimal API groups followed through extension methods, `MapMethods`, SignalR hubs, ASP.NET MVC 5 and Web API.
+- ASP.NET: filters, endpoint filters and attributes derived from `[Authorize]` are judged by what they do. Controllers of a library are judged by the applications that host them.
 - Spring: functional routers, mappings inherited from interfaces and base classes, composed annotations, `configurePathMatch` prefixes, `${...}` of `application.yml`, the context path, WebFlux security, `HandlerInterceptor`s that refuse, Shiro and Sa-Token annotations, and the API that Spring Data REST makes from repositories.
 - The routes of Django REST Framework routers, one by one, with permission classes of the project and `get_permissions()`.
 
 ### Changed
 - Express and Fastify: the paths of routers are followed through every file they are mounted in. A router that is mounted twice is listed once for each place, each with the guards in front of that place.
 - Spring: an application without a `SecurityFilterChain` of its own is judged by the one of a module it depends on. Permitted paths that come from `application.yml` are read.
+- ASP.NET: `[AllowAnonymous]` on a group wins over `.RequireAuthorization()` on the endpoint, as in the framework. Endpoints of an extension method are listed once for each place that maps it.
+- ASP.NET: `new AuthorizeFilter()` protects all controllers only where it is added to the global filters.
 - Spring: a mapping with several methods is listed once for each method.
 - Fastify: of a route's options, only the hooks (`onRequest`, `preHandler` ...) count as a check. The word `auth` in a schema or a description no longer does.
 - Go: middleware that leaves an error in the context, or asks another service about the token, is followed.
