@@ -1,6 +1,6 @@
 {
   "name": "authwarden-cli",
-  "version": "1.21.0",
+  "version": "1.22.0",
   "description": "Zero-dependency static scanner for missing authorization in web API routes (Next.js, Express, NestJS, Hono, tRPC, GraphQL, SvelteKit, Nuxt, FastAPI, Flask, Django, Go, Laravel, Rails, ASP.NET Core, Spring), with secret, dependency and MCP config checks.",
   "main": "src/index.js",
   "exports": "./src/index.js",

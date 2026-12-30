@@ -170,7 +170,7 @@ With the [pre-commit](https://pre-commit.com) framework, add this to `.pre-commi
 ```yaml
 repos:
   - repo: https://github.com/manhnv-vnext/authwarden
-    rev: v1.21.0
+    rev: v1.22.0
     hooks:
       - id: authwarden
 ```
