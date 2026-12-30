@@ -20,15 +20,20 @@ const KINDS = {
   echo: { label: 'Echo', make: /^echo\.New(?:WithConfig)?$/, path: /labstack\/echo$/, type: /\becho\.(?:Echo|Group)\b/ },
   fiber: { label: 'Fiber', make: /^fiber\.New$/, path: /gofiber\/fiber$/, type: /\bfiber\.(?:App|Router|Group)\b/ },
   chi: { label: 'chi', make: /^chi\.New(?:Router|Mux)$/, path: /go-chi\/chi$/, type: /\bchi\.(?:Router|Mux)\b/ },
-  gorilla: { label: 'gorilla/mux', make: /^mux\.NewRouter$/, path: /gorilla\/mux$/, type: /\bmux\.Router\b/ },
-  http: { label: 'net/http', make: /^http\.NewServeMux$/, path: /^net\/http$/, type: /\bhttp\.ServeMux\b/ }
+  gorilla: { label: 'gorilla/mux', make: /^mux\.NewRouter$/, path: /\/mux$/, type: /\bmux\.Router\b/ },
+  http: { label: 'net/http', make: /^http\.NewServeMux$/, path: /^net\/http$/, type: /\bhttp\.ServeMux\b/ },
+  httprouter: { label: 'httprouter', make: /^httprouter\.New$/, path: /julienschmidt\/httprouter$/, type: /\bhttprouter\.Router\b/ },
+  hertz: { label: 'Hertz', make: /^server\.(?:New|Default)$/, path: /cloudwego\/hertz\/pkg\/app\/server$/, type: /\bserver\.Hertz\b|\broute\.(?:RouterGroup|IRouter|IRoutes|Engine)\b/ },
+  iris: { label: 'Iris', make: /^iris\.(?:New|Default)$/, path: /kataras\/iris$/, type: /\biris\.(?:Application|Party)\b/ },
+  gf: { label: 'GoFrame', make: /^g\.Server$/, path: /gogf\/gf(?:\/v\d+)?\/frame\/g$/, type: /\bghttp\.(?:Server|RouterGroup)\b/ },
+  huma: { label: 'Huma', make: /^huma\.NewAPI$/, path: /danielgtaylor\/huma$/, type: /\bhuma\.API\b/ }
 };
-const IMPORTS = /"(?:github\.com\/(?:gin-gonic\/gin|labstack\/echo|gofiber\/fiber|go-chi\/chi|gorilla\/mux)(?:\/v\d+)?|net\/http)"/;
-const ROUTING = /\.(?:GET|POST|PUT|PATCH|DELETE|Any|Get|Post|Put|Patch|Delete|All|Handle|HandleFunc|Group|Route|Mount|Subrouter|Use|PathPrefix|MethodFunc|SubGroup)\s*\(/;
-const NATIVE = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|All|Get|Post|Put|Patch|Delete|Head|Options|Handle|HandleFunc|Handler|HandlerFunc|Group|Route|SubGroup|Mount|Use|Pre|With|PathPrefix|Path|Subrouter|Methods|Method|MethodFunc|Add|Match|Combo)$/;
+const IMPORTS = /"(?:github\.com\/(?:gin-gonic\/gin|labstack\/echo|gofiber\/fiber|go-chi\/chi|[\w.-]+\/mux|julienschmidt\/httprouter|kataras\/iris|danielgtaylor\/huma)(?:\/v\d+)?|github\.com\/(?:cloudwego\/hertz|gogf\/gf)\/[^"]+|net\/http)"/;
+const ROUTING = /\.(?:GET|POST|PUT|PATCH|DELETE|Any|Get|Post|Put|Patch|Delete|All|Handle|HandleFunc|Group|Route|Mount|Subrouter|Use|PathPrefix|MethodFunc|SubGroup|Party|PartyFunc|BindHandler|Bind|Middleware|ALL|Handler|HandlerFunc|NewRoute|HandleMany)\s*\(|\bhuma\.Register\s*\(/;
+const NATIVE = /^(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|Any|All|Get|Post|Put|Patch|Delete|Head|Options|Handle|HandleFunc|Handler|HandlerFunc|Group|Route|SubGroup|Mount|Use|Pre|With|PathPrefix|Path|Subrouter|Methods|Method|MethodFunc|Add|Match|Combo|NewRoute|Party|PartyFunc|UseGlobal|UseRouter|HandleMany|ALL|BindHandler|Bind|BindMiddleware|BindMiddlewareDefault|Middleware|UseMiddleware)$/;
 const HELD = /\b\w+\.\w+\.(?:GET|POST|PUT|PATCH|DELETE|Any|Get|Post|Put|Patch|Delete|All|Handle|HandleFunc|Group|Route|Mount|PathPrefix)\(/; // server.router.HandleFunc(
 const ACCESS = /access|perm|scope|polic|role|auth|guard|security/i;
-const GIVES = /^\*?(?:http\.Handler|gin\.(?:Engine|RouterGroup|IRouter)|echo\.(?:Echo|Group)|fiber\.(?:App|Router)|chi\.(?:Router|Mux)|mux\.Router|http\.ServeMux)$/; // the result of a function that builds a router
+const GIVES = /^\*?(?:http\.Handler|gin\.(?:Engine|RouterGroup|IRouter)|echo\.(?:Echo|Group)|fiber\.(?:App|Router)|chi\.(?:Router|Mux)|mux\.Router|http\.ServeMux|httprouter\.Router|iris\.(?:Application|Party)|ghttp\.(?:Server|RouterGroup))$/; // the result of a function that builds a router
 const VERBS = { GET: 1, POST: 1, PUT: 1, PATCH: 1, DELETE: 1, HEAD: 1, OPTIONS: 1 };
 
 /** Middleware of well-known packages. */
@@ -68,19 +73,58 @@ export function scanGo(files, ctx) {
     for (const u of extra) child.uses.push(u);
     return child;
   };
-  const kindOf = (type) => Object.keys(KINDS).find(k => KINDS[k].type.test(type)) || null;
+  // import g "github.com/gin-gonic/gin": g.Engine is gin.Engine
+  const aliases = new Map(); // other name -> name of the package
+  for (const f of go.files) if (IMPORTS.test(readText(f) || '')) for (const [name, { path }] of go.importsOf(f)) {
+    const kind = Object.keys(KINDS).find(k => KINDS[k].path.test(path.replace(/\/v\d+$/, '')));
+    const real = kind && KINDS[kind].make.source.slice(1).split('\\.')[0];
+    if (kind && name !== real) aliases.set(name, real);
+  }
+  const typeKinds = new Map();
+  const kindOf = (type) => {
+    if (!typeKinds.has(type)) {
+      const plain = (text) => Object.keys(KINDS).find(k => KINDS[k].type.test(text));
+      typeKinds.set(type, plain(type) || (aliases.size ? plain(type.replace(/\b(\w+)\./g, (all, p) => (aliases.has(p) ? `${aliases.get(p)}.` : all))) : null) || null);
+    }
+    return typeKinds.get(type);
+  };
+
+  const typed = new Map(); // folder:type of a struct around a router -> the router it was made with; null: more than one
+  const holderMemo = new Map();
+  /** type V2 struct { fiber.Router }: folder:V2 for *svr.V2; null for other types */
+  const holderOf = (type, file) => {
+    const m = /^\*?(?:(\w+)\.)?(\w+)$/.exec(type || '');
+    if (!m || (m[1] && !go.importsOf(file).get(m[1])?.dir && go.importsOf(file).get(m[1])?.dir !== '')) return null;
+    const dir = m[1] ? go.importsOf(file).get(m[1]).dir : go.dirOf(file);
+    const key = `${dir}:${m[2]}`;
+    if (!holderMemo.has(key)) holderMemo.set(key, (go.structFields(dir, m[2]) || []).map(f => new RegExp(`\\.${f.name}$`).test(f.type) && kindOf(f.type)).find(Boolean) || null);
+    return holderMemo.get(key) ? key : null;
+  };
+  const kindIn = (type, file) => holderMemo.get(holderOf(type, file));
 
   /** A piece of code together with the names it can see. */
   const piece = (scope, [from, to]) => ({ scope, from, to });
 
   /** server.Router: the field belongs to the package that declares the type of `server` */
   const fieldKey = (scope, name) => { const at = name.lastIndexOf('.'); return `${go.typeFolder(scope, name.slice(0, at)) ?? go.dirOf(scope.file)}:${name.slice(at + 1)}`; };
+  /** var router = gin.Default() of a package */
+  const packageRouter = (dir, name) => {
+    const key = `${dir}:${name}`;
+    if (fields.has(key)) return fields.get(key);
+    const at = go.variable(dir, name);
+    if (!at || !making.some(re => re.test(getSkeleton(at.file).slice(at.from, at.to)))) return null;
+    fields.set(key, null);
+    const value = valueOf({ file: at.file, fn: null, names: new Map(), conds: [], depth: 0, out: [] }, at.from, at.to);
+    fields.set(key, value.router ? value : null);
+    return fields.get(key);
+  };
   const routerAt = (scope, name) => {
     const own = scope.names.get(name);
     if (own) return own.router ? own : null;
-    if (!name.includes('.')) {
-      return fields.get(`${go.dirOf(scope.file)}:${name}`) || null;
-    }
+    if (!name.includes('.')) return packageRouter(go.dirOf(scope.file), name);
+    const [pkg, member, ...deeper] = name.split('.');
+    const there = !deeper.length && !scope.names.has(pkg) ? go.importsOf(scope.file).get(pkg)?.dir : null;
+    if (there !== null && there !== undefined) { const known = packageRouter(there, member); if (known) return known; }
     // Options{}: made here, and the field left out
     const holder = scope.names.get(name.split('.')[0]);
     if (holder?.scope && /^&?[\w.]+\{/.test(getSkeleton(holder.scope.file).slice(holder.from, holder.to))) return null;
@@ -103,13 +147,15 @@ export function scanGo(files, ctx) {
   };
 
   /** Runs a function with its parameters bound; gives back what it returns when that is a router. */
-  const call = (fn, args, scope) => {
+  const call = (fn, args, scope, self = null) => {
     if (!fn?.body || scope.depth > 14) return null;
     const names = new Map();
     let bound = false;
+    if (self && fn.self) { names.set(fn.self, self); bound = true; }
     fn.params.forEach((p, i) => {
       const arg = args[i];
       if (arg?.router) { names.set(p.name, arg); bound = true; } else if (kindOf(p.type)) names.set(p.name, newRouter(kindOf(p.type), { known: false }));
+      else if (holderOf(p.type, fn.file)) names.set(p.name, typed.get(holderOf(p.type, fn.file)) || newRouter(kindIn(p.type, fn.file), { known: false }));
       else if (arg) names.set(p.name, arg);
     });
     const id = `${fn.file.relative}:${fn.at}:${[...names.values()].map(v => v.router ? v.order : `${v.scope?.file.relative}@${v.from}`).join()}`;
@@ -150,6 +196,7 @@ export function scanGo(files, ctx) {
     if (path === null && given) path = partOf(scope, ...given);
     if (path === null || !args.length) return null;
     const line = lineAt(getCode(scope.file), at);
+    if (router.kind === 'http' || router.kind === 'chi') path = path.replace(/\{\$\}$/, ''); // net/http: only this path
     const pieces = args.map(r => itemOf(scope, r) || piece(scope, r));
     const entry = { router, method, path, file: scope.file, line, pieces, extra, conds: scope.conds, order: order++, taken: router.uses.length };
     routes.push(entry);
@@ -177,13 +224,26 @@ export function scanGo(files, ctx) {
       const own = !pkg && scope.names.get(name);
       const dir = pkg ? go.importsOf(scope.file).get(pkg)?.dir : go.dirOf(scope.file);
       const kept = own || dir === null || dir === undefined ? null : go.variable(dir, name);
+      // var registrars []func(*gin.RouterGroup), which init() of each file adds to
+      const added = own || dir === null || dir === undefined ? [] : go.appended(dir, name);
+      if (added.length && m[2]) return added.map(x => new Map([[m[2], { ...piece({ file: x.file, fn: null, names: new Map(), conds: [], depth: 0, out: [] }, [x.from, x.to]), item: true }]]));
       at = own && !own.router && own.scope && !own.before ? own : kept ? { scope: { file: kept.file, fn: null, names: new Map(), conds: [], depth: 0, out: [] }, from: kept.from, to: kept.to } : null;
       if (!at) return null;
     }
+    // range routesOf(api): the list that a function gives back
+    const made = /^([\w.]+)\(/.exec(skel.slice(at.from, at.to));
+    if (made) {
+      const [fn, more] = go.lookup(scope, made[1]);
+      const ends = fn?.body && !more ? statements(getSkeleton(fn.file), ...fn.body).filter(x => x.type === 'return') : [];
+      if (ends.length !== 1) return null;
+      at = { scope: { file: fn.file, fn, names: new Map(), conds: [], depth: 0, out: [] }, from: ends[0].value[0], to: ends[0].value[1] };
+    }
     const there = getSkeleton(at.scope.file);
-    const type = /^(?:\[(?:\d+|\.\.\.)?\]\s*|map\[[\w.]+\]\s*)\*?/.exec(there.slice(at.from, at.to));
+    const alias = /^(?:(\w+)\.)?(\w+)\s*\{/.exec(there.slice(at.from, at.to));
+    const listed = alias && go.itemType(alias[1] ? go.importsOf(at.scope.file).get(alias[1])?.dir : go.dirOf(at.scope.file), alias[2]);
+    const type = listed ? [alias[0].slice(0, -1).trimEnd()] : /^(?:\[(?:\d+|\.\.\.)?\]\s*|map\[[\w.]+\]\s*)\*?/.exec(there.slice(at.from, at.to));
     if (!type) return null;
-    const isMap = type[0].startsWith('map');
+    const isMap = !listed && type[0].startsWith('map');
     let open = at.from + type[0].length;
     let order = null;
     if (/^struct\s*\{/.test(there.slice(open, open + 40))) {
@@ -192,7 +252,7 @@ export function scanGo(files, ctx) {
       order = fieldsIn(there, inside, close);
       open = close + 1;
     } else {
-      const name = /^(?:(\w+)\.)?(\w+)/.exec(there.slice(open, at.to));
+      const name = /^(?:(\w+)\.)?(\w+)/.exec(listed || there.slice(open, at.to));
       const dir = name && (name[1] ? go.importsOf(at.scope.file).get(name[1])?.dir : go.dirOf(at.scope.file));
       if (name && dir !== null && dir !== undefined) order = go.structFields(dir, name[2]);
       open = there.indexOf('{', open);
@@ -230,6 +290,27 @@ export function scanGo(files, ctx) {
     return `{${name[1]}}`;
   };
 
+  /** cfg.BaseUri("/orders") with func BaseUri(p string) string { ...; return base + p }: what it gives back, or null. */
+  const resultText = (scope, from, to, depth) => {
+    const skel = getSkeleton(scope.file);
+    const chain = /^[\w.]+\(/.test(skel.slice(from, from + 120)) ? chainOf(skel, from, to) : null;
+    const seg = chain?.segs[chain.segs.length - 1];
+    if (seg?.kind !== 'call' || chain.segs.filter(x => x.kind !== 'field').length !== 1) return null;
+    const [fn, more] = go.lookup(scope, [chain.base, ...chain.segs.filter(x => x.kind === 'field').map(x => x.name)].join('.'));
+    if (!fn?.body || more || !/^string$/.test(fn.result)) return null;
+    const names = new Map(fn.params.flatMap((p, i) => (seg.args[i] ? [[p.name, piece(scope, seg.args[i])]] : [])));
+    const texts = [];
+    const read = (list) => {
+      for (const s of list) {
+        if (s.type === 'return' && s.value[1] > s.value[0]) texts.push(pathOf({ file: fn.file, fn: null, names, conds: [], depth: 0, out: [] }, ...s.value, depth + 1));
+        else if (s.type === 'if') { read(statements(getSkeleton(fn.file), ...s.then)); if (s.other) read([s.other]); } else if (s.type === 'block') read(statements(getSkeleton(fn.file), ...s.body));
+      }
+    };
+    read(statements(getSkeleton(fn.file), ...fn.body));
+    const known = texts.filter(Boolean);
+    return known.length ? known.sort((a, b) => a.length - b.length)[0] : null;
+  };
+
   /** The text of a path, also when it is built from parameters of the function that sets up the routes. */
   const pathOf = (scope, from, to, depth = 0) => {
     const skel = getSkeleton(scope.file);
@@ -240,17 +321,24 @@ export function scanGo(files, ctx) {
       return texts.map((t, n) => t ?? (n ? partOf(scope, ...parts[n]) ?? '' : '')).join('');
     }
     // fmt.Sprintf("/%s/orders", name), path.Join(base, "/orders")
-    const made = /^(fmt\.Sprintf|path\.Join)\s*\(/.exec(skel.slice(...parts[0] || [from, to]));
+    const made = /^(fmt\.Sprintf|\w+\.Join)\s*\(/.exec(skel.slice(...parts[0] || [from, to]));
+    if (made && made[1] !== 'fmt.Sprintf' && go.importsOf(scope.file).get(made[1].split('.')[0])?.path !== 'path') return null;
     if (made && depth < 8) {
       const open = parts[0][0] + made[0].length - 1;
       const [first, ...rest] = split(skel, open + 1, trimmedEnd(skel, open), ',').map(r => ({ r, text: pathOf(scope, ...r, depth + 1) }));
       if (!first) return null;
-      if (made[1] === 'path.Join') return joinUrl(...[first, ...rest].map((x, n) => x.text ?? (n ? partOf(scope, ...x.r) ?? '' : '')));
+      if (made[1] !== 'fmt.Sprintf') return joinUrl(...[first, ...rest].map((x, n) => x.text ?? (n ? partOf(scope, ...x.r) ?? '' : '')));
       let n = 0;
-      return first.text === null ? null : first.text.replace(/%[-+#0-9.]*[a-zA-Z]/g, () => { const x = rest[n++]; return x ? x.text ?? partOf(scope, ...x.r) ?? '' : ''; });
+      return first.text === null ? null : first.text.replace(/%[-+#0-9.]*[a-zA-Z]/g, () => { const x = rest[n++]; const number = x && /^\d+$/.test(skel.slice(...x.r)) ? skel.slice(...x.r) : null; return x ? x.text ?? number ?? partOf(scope, ...x.r) ?? '' : ''; });
     }
+    const evaluated = depth < 6 ? resultText(scope, from, to, depth) : null;
+    if (evaluated !== null) return evaluated;
     const given = scope.names.get(skel.slice(from, to).trim());
-    if (given && !given.router && given.scope && depth < 8) return pathOf(given.scope === scope ? { ...scope, names: new Map() } : given.scope, given.from, given.to, depth + 1);
+    if (given && !given.router && given.scope && depth < 8) {
+      const names = given.scope === scope && new Map(scope.names); // path := path + "/x" is about another path
+      if (names) names.delete(skel.slice(from, to).trim());
+      return pathOf(names ? { ...scope, names } : given.scope, given.from, given.to, depth + 1);
+    }
     return textOf(go, scope.file, from, to);
   };
   const constantOf = (scope, [from, to], depth = 0) => {
@@ -272,7 +360,7 @@ export function scanGo(files, ctx) {
     // options.BaseRouter
     // api.registerChatRoutes(r, auth): a method of whatever holds the router
     if (r && segs[0]?.kind === 'field' && segs[1]?.kind === 'call' && !NATIVE.test(segs[0].name) && go.functions.has(segs[0].name) && go.lookup(scope, `${base}.${segs[0].name}`).length) {
-      const made = called(scope, `${base}.${segs[0].name}`, segs[1], from);
+      const made = called(scope, `${base}.${segs[0].name}`, segs[1], from, r);
       if (!made || segs.length === 2) return made;
       r = made;
       i = 2;
@@ -308,7 +396,7 @@ export function scanGo(files, ctx) {
       const at = args[0] ? args[0][0] : from;
       const path = args.length ? pathOf(scope, ...args[0]) : null;
       const rest = args.slice(1);
-      if (/^(?:Group|Route|SubGroup|Party)$/.test(verb)) {
+      if (/^(?:Group|Route|SubGroup|Party|PartyFunc)$/.test(verb)) {
         // a function that is given the group, not one that wraps a handler: e.Group("", auth, func(next echo.HandlerFunc) ...)
         const lit = args.map(a => literalAt(skel, ...a)).findIndex(l => l && !l.params.some(p => CONTEXT_TYPE.test(p.type) || HANDLER_TYPE.test(p.type)));
         const last = args[args.length - 1];
@@ -326,12 +414,25 @@ export function scanGo(files, ctx) {
         } else use(child, '', guards(scope, rest));
         r = child;
         extra = [];
-      } else if (verb === 'Use' || verb === 'Pre') {
+      } else if (verb === 'Use' && r.kind === 'fiber' && args.length && mountsApp(scope, r, args)) continue;
+      else if (/^(?:Use|Pre|UseGlobal|UseRouter|Middleware|UseMiddleware)$/.test(verb)) {
         const under = r.kind === 'fiber' && path !== null ? path : '';
         const list = under || (r.kind === 'fiber' && path !== null) ? rest : args;
         use(r, under, guards(scope, list));
+      } else if (verb === 'BindHandler' && path !== null && rest.length) {
+        const m = /^([A-Za-z]+):(.*)$/.exec(path); // "POST:/orders"
+        add(scope, r, m ? m[1].toUpperCase() : 'ANY', (m ? m[2] : path).replace(/@.*$/, ''), rest, at, extra);
+      } else if (r.kind === 'gf' && (verb === 'BindMiddlewareDefault' || verb === 'BindMiddleware')) {
+        // By path, whatever the order: s.BindMiddleware("/api/*", auth)
+        const under = verb === 'BindMiddleware' ? path || '' : '';
+        if (verb === 'BindMiddlewareDefault' || path !== null) for (const g of guards(scope, verb === 'BindMiddleware' ? rest : args)) r.uses.push({ ...g, live: true, onlyFor: under.replace(/^[A-Z]+:|\/?\*.*$/g, '') });
+      } else if (verb === 'Bind' && r.kind === 'gf') {
+        for (const a of args) bindObject(scope, r, a, extra);
+      } else if (verb === 'HandleMany' && args.length > 2) {
+        for (const m of (path || '').split(/[\s,]+/)) if (VERBS[m]) add(scope, r, m, pathOf(scope, ...args[1]), args.slice(2), at, extra);
       } else if (verb === 'With') extra = [...extra, ...guards(scope, args)];
-      else if (verb === 'PathPrefix' || verb === 'Path') pending = { path: path || '', methods: [] };
+      else if (verb === 'NewRoute') pending = null;
+      else if (verb === 'PathPrefix' || verb === 'Path') pending = { path: pending && !pending.routes ? joinUrl(pending.path, path || '') : path || '', methods: pending && !pending.routes ? pending.methods : [] };
       else if (verb === 'Subrouter') { r = childOf(r, pending?.path || '', scope.conds); pending = null; }
       else if (verb === 'Methods') {
         // m.Methods("GET, HEAD", "/robots.txt", robots)
@@ -340,12 +441,16 @@ export function scanGo(files, ctx) {
           continue;
         }
         const methods = args.map(a => methodOf(scope, a)).filter(Boolean);
-        if (pending) pending.methods = methods; 
+        if (pending) pending.methods = methods;
+        else if (r.kind === 'gorilla') pending = { path: '', methods };
         if (pending?.routes?.length) {
           const [first] = pending.routes;
           first.method = methods[0] || first.method;
           for (const m of methods.slice(1)) routes.push({ ...first, method: m });
         }
+      } else if (/^(?:Handler|HandlerFunc|Handle)$/.test(verb) && args.length > 2 && methodOf(scope, args[0])) {
+        // httprouter: r.HandlerFunc(http.MethodGet, "/x", h)
+        add(scope, r, methodOf(scope, args[0]), pathOf(scope, ...args[1]), args.slice(2), at, extra, args[1]);
       } else if (/^(?:Handler|HandlerFunc)$/.test(verb) && pending) {
         const e = add(scope, r, pending.methods[0] || 'ANY', pending.path, args, at, extra);
         for (const m of pending.methods.slice(1)) if (e) routes.push({ ...e, method: m });
@@ -380,15 +485,54 @@ export function scanGo(files, ctx) {
         const e = add(scope, r, verb.toUpperCase(), path, [args[told + 1]], at, extra);
         if (e) e.told = getCode(scope.file).slice(...args[told]).trim();
       } else if (VERBS[verb.toUpperCase()] && rest.length) add(scope, r, verb.toUpperCase(), path, rest, at, extra, args[0]);
-      else if (/^(?:Any|All)$/.test(verb) && rest.length) add(scope, r, 'ANY', path, rest, at, extra, args[0]);
+      else if (/^(?:Any|All|ALL)$/.test(verb) && rest.length) add(scope, r, 'ANY', path, rest, at, extra, args[0]);
       else if (r.kind === 'echo' || r.kind === 'gin' || r.kind === 'chi' || r.kind === 'fiber' || r.kind === 'gorilla' || r.kind === 'http') continue;
     }
     return r;
+  };
+  /** app.Use("/shop", shop), where shop is an application of its own */
+  const mountsApp = (scope, r, args) => {
+    const last = valueOf(scope, ...args[args.length - 1]);
+    if (!last.router || last === r || isBelow(r, last)) return false;
+    const skel = getSkeleton(scope.file);
+    const list = /^\[\]string\s*\{/.exec(skel.slice(...args[0]));
+    const paths = args.length < 2 ? [''] : list ? split(skel, args[0][0] + list[0].length, args[0][1] - 1, ',').map(x => pathOf(scope, ...x)) : [pathOf(scope, ...args[0])];
+    const between = guards(scope, args.slice(1, -1));
+    for (const p of paths) last.mounts.push({ parent: r, prefix: p || '', taken: r.uses.length, conds: scope.conds, extra: between, order: order++ });
+    return true;
+  };
+  /** group.Bind(user.New()): each method takes a request type whose g.Meta tag holds path and method */
+  const bindObject = (scope, r, range, extra) => {
+    const skel = getSkeleton(scope.file);
+    const chain = chainOf(skel, ...range);
+    if (!chain) return;
+    const name = [chain.base, ...chain.segs.filter(x => x.kind === 'field').map(x => x.name)].join('.');
+    const last = chain.segs[chain.segs.length - 1];
+    let type = null;
+    if (last?.kind === 'literal') { const [pkg, own] = name.includes('.') ? name.split('.') : [null, name]; type = { name: own, dir: pkg ? go.importsOf(scope.file).get(pkg)?.dir : go.dirOf(scope.file) }; } else if (last?.kind === 'call') type = go.resultType(scope, name);
+    else type = go.typeOf(scope, name);
+    const single = !type && go.lookup(scope, name).length === 1 ? go.lookup(scope, name) : null;
+    const methods = single || (type ? go.all().filter(f => f.type === type.name && f.dir === type.dir && /^[A-Z]/.test(f.name)).map(go.opened) : []);
+    for (const fn of methods) {
+      const asks = /^\*(?:(\w+)\.)?(\w+)$/.exec(fn.params[1]?.type || '');
+      if (!fn.body || !asks) continue;
+      const dir = asks[1] ? go.importsOf(fn.file).get(asks[1])?.dir : fn.dir;
+      const tag = go.metaTag(dir, asks[2]);
+      const path = tag && (/\bpath:"([^"]*)"/.exec(tag) || [])[1];
+      if (!path) continue;
+      const verbs = (/\bmethod:"([^"]*)"/.exec(tag) || [])[1] || 'ANY';
+      const line = lineAt(getCode(fn.file), fn.at);
+      for (const m of verbs.split(',')) routes.push({ router: r, method: /^all$/i.test(m) ? 'ANY' : m.trim().toUpperCase(), path, file: fn.file, line, pieces: [], handlerFn: fn, scope, extra, conds: scope.conds, order: order++, taken: r.uses.length });
+    }
   };
   const methodOf = (scope, range) => {
     const item = itemOf(scope, range);
     if (item) return methodOf(item.scope, [item.from, item.to]);
     const text = getCode(scope.file).slice(...range);
+    if (/^\w+$|^\w+\.\w+$|^strings\./.test(text)) {
+      const word = pathOf(scope, ...range);
+      if (word && /^[A-Za-z]+$/.test(word)) return word.toUpperCase();
+    }
     return (/^http\.Method(\w+)$/.exec(text)?.[1] || /^(?:echo|fiber)\.(?:Method)?([A-Z]\w+)$/.exec(text)?.[1] || /^"([A-Z]+)"$/.exec(text)?.[1])?.toUpperCase() || null;
   };
   const methodsOf = (scope, range) => {
@@ -396,7 +540,17 @@ export function scanGo(files, ctx) {
     if (item) return methodsOf(item.scope, [item.from, item.to]);
     const skel = getSkeleton(scope.file);
     const open = skel.slice(...range).indexOf('{');
-    if (open === -1) return [methodOf(scope, range) || 'ANY'];
+    if (open === -1) {
+      // methods := []string{...}, or a list of a package
+      const text = skel.slice(...range).trim();
+      const own = /^\w+$/.test(text) ? scope.names.get(text) : null;
+      const [pkg, name] = text.includes('.') ? text.split('.') : [null, text];
+      const dir = pkg ? go.importsOf(scope.file).get(pkg)?.dir : go.dirOf(scope.file);
+      const kept = !own && /^(?:\w+\.)?\w+$/.test(text) && dir !== null && dir !== undefined ? go.variable(dir, name) : null;
+      const at = own && !own.router && own.scope && !own.before ? own : kept ? { scope: { file: kept.file, fn: null, names: new Map(), conds: [], depth: 0, out: [] }, from: kept.from, to: kept.to } : null;
+      if (at && /^\[\]string\s*\{/.test(getSkeleton(at.scope.file).slice(at.from, at.to))) return methodsOf(at.scope, [at.from, at.to]);
+      return [methodOf(scope, range) || 'ANY'];
+    }
     return split(skel, range[0] + open + 1, range[1] - 1, ',').map(r => methodOf(scope, r)).filter(Boolean);
   };
   const use = (r, under, list) => { for (const g of list) r.uses.push({ ...g, under }); };
@@ -430,13 +584,38 @@ export function scanGo(files, ctx) {
       if (m) fields.set(`${dir}:${m[1]}`, value);
       found = value;
     }
+    if (found && (go.structFields(dir, type) || []).some(f => new RegExp(`\\.${f.name}$`).test(f.type) && kindOf(f.type))) typed.set(`${dir}:${type}`, typed.has(`${dir}:${type}`) && typed.get(`${dir}:${type}`) !== found ? null : found);
     const access = found && accessOf(dir, type);
     return access ? { ...childOf(found, '', scope.conds), access } : found;
   };
   const trimmedEnd = (skel, open) => { let depth = 0; for (let i = open; i < skel.length; i++) { if ('([{'.includes(skel[i])) depth++; else if (')]}'.includes(skel[i]) && --depth === 0) return i; } return skel.length; };
 
+  /** huma.Register(api, huma.Operation{...}, h), huma.Get(api, "/x", h), huma.NewGroup(api, "/x") */
+  const humaCall = (scope, verb, seg) => {
+    const api = seg.args.length ? valueOf(scope, ...seg.args[0]) : null;
+    if (!api?.router) return null;
+    if (verb === 'NewGroup') return childOf(api, seg.args[1] ? pathOf(scope, ...seg.args[1]) || '' : '', scope.conds);
+    if (VERBS[verb.toUpperCase()] && seg.args.length > 2) add(scope, api, verb.toUpperCase(), pathOf(scope, ...seg.args[1]), [seg.args[2]], seg.args[1][0]);
+    if (verb !== 'Register' || seg.args.length < 3) return null;
+    const op = valueOf(scope, ...seg.args[1]);
+    const h = valueOf(scope, ...seg.args[2]);
+    const skel = op.scope && getSkeleton(op.scope.file);
+    const open = skel ? skel.slice(op.from, op.to).search(/\{/) : -1;
+    if (open === -1 || !/^&?huma\.Operation\s*\{/.test(skel.slice(op.from, op.to))) return null;
+    const field = (name) => split(skel, op.from + open + 1, op.to - 1, ',').map(([a, b]) => { const m = new RegExp(`^${name}\\s*:\\s*`).exec(skel.slice(a, b)); return m && [a + m[0].length, b]; }).find(Boolean);
+    const [at, method, security] = [field('Path'), field('Method'), field('Security')];
+    if (!at) return null;
+    const entry = add(op.scope, api, (method && methodOf(op.scope, method)) || 'GET', pathOf(op.scope, ...at), [seg.args[2]], at[0]);
+    if (entry) {
+      entry.pieces = h.router ? [] : [h];
+      entry.conds = scope.conds;
+      if (security && !/^\[\]map\[string\]\[\]string\s*\{\s*\}$/.test(skel.slice(...security))) entry.told = getCode(op.scope.file).slice(...security).replace(/\s+/g, ' ');
+    }
+    return null;
+  };
+
   /** A call that is not a method of a known router: a constructor, or a function that is given or returns one. */
-  const called = (scope, dotted, seg, from) => {
+  const called = (scope, dotted, seg, from, self = null) => {
     const skel = getSkeleton(scope.file);
     const [first] = dotted.split('.');
     const path = go.importsOf(scope.file).get(first)?.path?.replace(/\/v\d+$/, '') || '';
@@ -452,9 +631,12 @@ export function scanGo(files, ctx) {
       else add(scope, mux, m ? m[1] : 'ANY', m ? m[2] : text, [seg.args[1]], seg.args[0][0]);
       return null;
     }
+    if (/danielgtaylor\/huma$/.test(path)) return humaCall(scope, dotted.split('.').pop(), seg);
     const args = seg.args.map(r => valueOf(scope, ...r));
-    const router = args.find(a => a.router);
-    const list = go.lookup(scope, dotted);
+    const router = /danielgtaylor\/huma/.test(path) ? args.filter(a => a.router).pop() : args.find(a => a.router);
+    if (router && /danielgtaylor\/huma/.test(path)) return childOf(router, '', scope.conds); // humachi.New(r, config)
+    const item = scope.items && scope.names.get(dotted)?.item ? scope.names.get(dotted) : null;
+    const list = item ? go.lookup(item.scope, getSkeleton(item.scope.file).slice(item.from, item.to).trim()) : go.lookup(scope, dotted);
     if (!list.length) {
       if (!router) return null;
       // http.StripPrefix("/api", mux), cors.Handler(mux): still the same routes
@@ -473,13 +655,14 @@ export function scanGo(files, ctx) {
     const passesOn = GIVES.test(fn.result) || /\bHandler\b/.test(fn.result) && /^\{?\s*return\s+[\w.]+\([^\n]*\)\s*\}?\s*$/.test(text);
     // register(), which works on var V1 *gin.RouterGroup of its package
     const home = `${go.dirOf(fn.file)}:`;
-    const usesKept = !router && [...text.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some(([word]) => fields.has(home + word));
+    const usesKept = Boolean(self) || !router && [...text.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some(([word]) => fields.has(home + word));
     if (!router && !usesKept && !passesOn && !ROUTING.test(text) && !Object.values(KINDS).some(k => new RegExp(k.make.source.slice(1, -1)).test(text))) return null;
     if (list.length > 1 && !router) return null;
     if (!router && /^(?:New|new)?\w*(?:Client|Store|DB|Config)$/.test(fn.name)) return null;
-    return call(fn, args, scope);
+    return call(fn, args, scope, self);
   };
 
+  const tuples = new Map(); // function -> what it returns, when that is more than one value
   let conditions = 0;
   const walk = (scope, from, to) => {
     if (++steps > 60000) return;
@@ -494,7 +677,8 @@ export function scanGo(files, ctx) {
       if (s.init) step(scope, { type: 'simple', at: s.init });
       const id = ++conditions;
       // if r == nil { r = chi.NewRouter() }: only for callers that leave it out
-      const missing = /^(\w+)\s*==\s*nil$/.exec(skel.slice(...s.cond));
+      const missing = /^(\w+(?:\.\w+)?)\s*==\s*nil$/.exec(skel.slice(...s.cond));
+      if (missing && scope.names.get(missing[1])?.item) return;
       const given = missing && scope.names.get(missing[1]);
       if (given) {
         if (given.router) return;
@@ -514,9 +698,17 @@ export function scanGo(files, ctx) {
       if (items) { for (const names of items) walk({ ...scope, items: true, names: new Map([...scope.names, ...names]), depth: scope.depth + 1 }, ...s.body); return; }
     }
     if (s.type === 'for') return walk(branch(scope, `${++conditions}+`), ...s.body);
+    // switch route.Method { case http.MethodGet: r.GET(...) }, for a route out of a list
+    if (s.type === 'switch' && s.tag && itemOf(scope, s.tag)) {
+      const word = methodOf(scope, s.tag);
+      const taken = word && (s.cases.find(c => c.exprs?.some(x => methodOf(scope, x) === word)) || s.cases.find(c => !c.exprs));
+      if (taken) return walk(scope, ...taken.body);
+    }
     if (s.type === 'switch') { const id = ++conditions; s.cases.forEach((c, n) => walk(branch(scope, `${id}.${n}`), ...c.body)); return; }
     if (s.type === 'return') {
-      for (const r of s.value[1] > s.value[0] ? split(skel, ...s.value, ',') : []) { const v = valueOf(scope, ...r); if (v.router) scope.out.push(v); }
+      const values = (s.value[1] > s.value[0] ? split(skel, ...s.value, ',') : []).map(r => valueOf(scope, ...r));
+      for (const v of values) if (v.router) scope.out.push(v);
+      if (values.length > 1 && scope.fn) tuples.set(scope.fn, values);
       return;
     }
     const [from, to] = s.at;
@@ -526,7 +718,13 @@ export function scanGo(files, ctx) {
     const parts = split(skel, ...set.value, ',');
     set.names.forEach(([a, b], n) => {
       const name = skel.slice(a, b).replace(/\s.*$/s, '');
-      if (name === '_' || (n > 0 && parts.length === 1)) return;
+      if (name === '_') return;
+      if (n > 0 && parts.length === 1) {
+        // v2, admin := groups(app)
+        const made = tuples.get(go.lookup(scope, (/^[\w.]+(?=\()/.exec(skel.slice(...set.value)) || [''])[0])[0])?.[n];
+        if (made?.router) scope.names.set(name, made);
+        return;
+      }
       const range = parts.length === set.names.length ? parts[n] : set.value;
       const value = valueOf(scope, ...range);
       if (value.router && name.includes('.')) fields.set(fieldKey(scope, name), value);
@@ -547,12 +745,14 @@ export function scanGo(files, ctx) {
   const ofRoutes = new Set(go.files.filter(f => { const text = readText(f) || ''; return IMPORTS.test(text) || ROUTING.test(text); }));
   const everything = go.all().filter(fn => ofRoutes.has(fn.file));
   const bodyText = (fn) => { go.opened(fn); return fn.body ? getSkeleton(fn.file).slice(...fn.body) : ''; };
-  const makes = (text) => Object.values(KINDS).some(k => new RegExp(`(?<![\\w.])${k.make.source.slice(1, -1)}`).test(text));
+  const making = Object.values(KINDS).flatMap(k => { const [real, rest] = [k.make.source.slice(1).split('\\.')[0], k.make.source.slice(1, -1).split('\\.').slice(1).join('\\.')]; return [real, ...[...aliases].filter(([, r]) => r === real).map(([a]) => a)].map(p => new RegExp(`(?<![\\w.])${p}\\.${rest}\\s*\\(`)); });
+  const makes = (text) => making.some(re => re.test(text));
   const direct = (fn, text) => makes(text) || /(?<![\w.])http\.Handle(?:Func)?\s*\(/.test(text);
-  const setsUp = /(?:New|Default|HandleFunc|Handle|NewRouter|NewMux|NewServeMux)\s*\(/;
+  const setsUp = /(?:Server|New|Default|HandleFunc|Handle|NewRouter|NewMux|NewServeMux)\s*\(/;
   const starts = everything.filter(fn => { const text = bodyText(fn); return setsUp.test(text) && direct(fn, text); });
   // r := router.New(): the file that puts it all together need not import the framework
-  let makers = starts.filter(fn => fn.result && makes(bodyText(fn)));
+  const accessors = everything.filter(fn => bodyText(fn) && !starts.includes(fn) && kindOf(fn.result) && !fn.params.some(p => kindOf(p.type))); // func V1() *gin.RouterGroup { return v1 }
+  let makers = [...starts.filter(fn => fn.result && makes(bodyText(fn))), ...accessors];
   const users = new Set();
   for (let round = 0; round < 3 && makers.length; round++) {
     const wanted = new Set(makers);
@@ -567,9 +767,13 @@ export function scanGo(files, ctx) {
     }
   }
   // Those that others call with their routers come through the callers
-  const first = [...users, ...starts].filter(fn => fn.name === 'main');
-  for (const fn of [...first, ...starts, ...users]) root(fn);
+  const first = [...users, ...accessors, ...starts].filter(fn => fn.name === 'main');
+  for (const fn of [...first, ...starts, ...accessors, ...users]) root(fn);
+  // func setup() { v1 := router.Group("/v1") }, with var router = gin.Default() of the package
+  const REGISTERS = /(?<![\w.])(\w+)\.(?:GET|POST|PUT|PATCH|DELETE|Any|Get|Post|Put|Patch|Delete|All|Handle|HandleFunc|Group|Route|Mount|PathPrefix|Party)\(/g;
+  for (const fn of everything) if (fn.body && !fn.params.some(p => kindOf(p.type)) && [...bodyText(fn).matchAll(REGISTERS)].some(([, name]) => !fn.params.some(p => p.name === name) && packageRouter(fn.dir, name))) root(fn);
   for (const fn of everything) if (fn.body && fn.params.some(p => p.type.includes('.') && kindOf(p.type)) && ROUTING.test(bodyText(fn))) root(fn);
+  for (const fn of everything) if (fn.body && fn.params.some(p => holderOf(p.type, fn.file)) && ROUTING.test(bodyText(fn))) root(fn);
   for (const fn of everything) if (fn.body && fn.type && HELD.test(bodyText(fn))) root(fn);
 
   // ── what covers a route ──
@@ -581,14 +785,15 @@ export function scanGo(files, ctx) {
   /** Every place a route is reachable at: [{ prefix, guards: [{ guard, when }] }] */
   const placesOf = (entry) => {
     const out = [];
-    const up = (r, taken, prefix, list, conds, known, depth) => {
+    const up = (r, taken, prefix, list, conds, known, depth, tops = [], before = entry.order) => {
       const full = joinUrl(r.prefix, prefix);
-      const own = r.uses.filter((u, n) => u.live || r.kind === 'gorilla' || (r.kind === 'echo' && !r.parent) || (r.kind === 'fiber' ? u.order < entry.order : n < taken));
+      const own = r.uses.filter((u, n) => u.live || r.kind === 'gorilla' || (r.kind === 'echo' && !r.parent) || (r.kind === 'gf' && !r.parent) || (r.kind === 'fiber' ? u.order < before : n < taken));
       const next = [...list, ...own.map(u => ({ ...u, base: r.kind === 'fiber' ? r : null, on: full }))];
       if (depth > 12) return;
-      if (r.parent) return up(r.parent, r.taken, full, next, conds, known && r.known, depth + 1);
-      if (r.mounts.length) for (const m of r.mounts) up(m.parent, m.taken, joinUrl(m.prefix, m.strips && full.startsWith(m.prefix) ? full.slice(m.prefix.length) : full), [...next, ...m.extra], [...conds, ...m.conds], true, depth + 1);
-      else out.push({ path: full, guards: next, conds, known: known && r.known });
+      if (r.parent) return up(r.parent, r.taken, full, next, conds, known && r.known, depth + 1, tops, before);
+      tops = [...tops, { top: r, before, path: full }]; // fiber: an application, and what has been said there so far
+      if (r.mounts.length) for (const m of r.mounts) up(m.parent, m.taken, joinUrl(m.prefix, m.strips && full.startsWith(m.prefix) ? full.slice(m.prefix.length) : full), [...next, ...m.extra], [...conds, ...m.conds], true, depth + 1, tops, m.order ?? before);
+      else out.push({ path: full, guards: next, conds, known: known && r.known, tops });
     };
     up(entry.router, entry.taken, entry.path, [...entry.extra], entry.conds, true, 0);
     return out;
@@ -598,7 +803,10 @@ export function scanGo(files, ctx) {
   // fiber: a group's middleware works by path, so it covers what other groups register there later
   const byPath = new Map();
   const collect = (r) => { if (r.kind === 'fiber') { const top = rootOf(r); if (!byPath.has(top)) byPath.set(top, new Set()); byPath.get(top).add(r); } };
-  for (const e of routes) for (let r = e.router; r; r = r.parent) collect(r);
+  for (const e of routes) for (let r = e.router; r; r = r.parent) {
+    collect(r);
+    for (const m of r.mounts) for (let p = m.parent; p; p = p.parent) collect(p);
+  }
 
   const scopeOf = (g, path, method, kind) => ({ file: g.scope.file, fn: g.scope.fn || null, env: envOf(g.scope, path, method, kind), path, method, kind, depth: 0 });
   const envOf = (scope, path, method, kind, depth = 0) => {
@@ -652,10 +860,11 @@ export function scanGo(files, ctx) {
     const handlerPiece = e.pieces[at];
     const between = e.pieces.filter((_, n) => n !== at).map(p => ({ ...p, conds: e.conds }));
     for (const place of all.filter(p => p.known || !seen.has(lineOf(e)))) {
-      let list = [...place.guards, ...between];
+      let list = [...place.guards.filter(u => !u.onlyFor || `${place.path}/`.startsWith(`${u.onlyFor}/`)), ...between];
       if (kind === 'fiber') {
-        const above = [...(byPath.get(rootOf(e.router)) || [])].flatMap(r => r.uses.filter(u => u.order < e.order).map(u => ({ ...u, on: joinUrl(prefixOf(r), u.under) })));
-        list = [...above.filter(u => u.on === '/' || (place.path + '/').startsWith(u.on.replace(/\/?$/, '/'))), ...between];
+        const above = [...place.tops].reverse().flatMap(({ top, before, path }) => [...(byPath.get(top) || [])].flatMap(r => r.uses.filter(u => u.order < before).map(u => ({ ...u, on: joinUrl(prefixOf(r), u.under) })))
+          .filter(u => u.on === '/' || (path + '/').startsWith(u.on.replace(/\/?$/, '/'))));
+        list = [...above, ...between];
       }
       const method = e.method;
       let state = null;
@@ -670,9 +879,10 @@ export function scanGo(files, ctx) {
         if (v.state !== 'open') other = other || { auth: 'unknown', evidence: `middleware ${label(g)}: ${v.state === 'checked' ? 'it is only added under some settings' : v.why || 'could not be shown to turn callers away'}` };
       }
       if (!state) {
-        const v = caller.handler(scopeOf(handlerPiece, place.path, method, kind), handlerPiece.from, handlerPiece.to, keys);
+        const v = e.handlerFn ? caller.method(e.handlerFn, { path: place.path, method, kind, depth: 0 }, keys) : caller.handler(scopeOf(handlerPiece, place.path, method, kind), handlerPiece.from, handlerPiece.to, keys);
         if (v.state === 'stop') state = { auth: 'protected', evidence: v.wrapper ? `auth middleware ${v.wrapper}` : 'auth check in handler' };
-        else if (v.state === 'unread') other = other || { auth: 'unknown', evidence: 'the handler is given by code that could not be read' };
+        // g.ServeHTTP, of a router of the project's own
+        else if (v.state === 'unread' || v.state === 'pass' && !e.handlerFn && /^\w+\.ServeHTTP$/.test(getSkeleton(handlerPiece.scope.file).slice(handlerPiece.from, handlerPiece.to).trim())) other = other || { auth: 'unknown', evidence: 'the handler is given by code that could not be read' };
         else if (v.state === 'late') state = { auth: 'unknown', evidence: 'the check in the handler comes after something was changed' };
         else if (v.state === 'maybe' || v.state === 'asked') other = other || { auth: 'unknown', evidence: v.wrapper ? `${v.wrapper} could not be shown to turn callers away` : 'the handler refuses some callers, but not under every condition' };
       }

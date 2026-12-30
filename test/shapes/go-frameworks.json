@@ -1,0 +1,1382 @@
+[
+  {
+    "name": "go: Hertz, a guard that turns away",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"context\"",
+        "\t\"github.com/cloudwego/hertz/pkg/app\"",
+        "\t\"github.com/cloudwego/hertz/pkg/app/server\"",
+        ")",
+        "",
+        "func main() {",
+        "\th := server.Default()",
+        "\tapi := h.Group(\"/api\", requireUser)",
+        "\tapi.POST(\"/orders\", createOrder)",
+        "\th.Spin()",
+        "}",
+        "",
+        "func createOrder(c context.Context, ctx *app.RequestContext) { store.Save(ctx.PostForm(\"item\")) }",
+        "",
+        "func requireUser(c context.Context, ctx *app.RequestContext) {",
+        "\tuser, err := users.FromToken(string(ctx.GetHeader(\"Authorization\")))",
+        "\tif err != nil || user == nil {",
+        "\t\tctx.AbortWithStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tctx.Next(c)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "go: Hertz, a guard that only looks",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"context\"",
+        "\t\"github.com/cloudwego/hertz/pkg/app\"",
+        "\t\"github.com/cloudwego/hertz/pkg/app/server\"",
+        ")",
+        "",
+        "func main() {",
+        "\th := server.Default()",
+        "\tapi := h.Group(\"/api\", requireUser)",
+        "\tapi.POST(\"/orders\", createOrder)",
+        "\th.Spin()",
+        "}",
+        "",
+        "func createOrder(c context.Context, ctx *app.RequestContext) { store.Save(ctx.PostForm(\"item\")) }",
+        "",
+        "func requireUser(c context.Context, ctx *app.RequestContext) {",
+        "\tuser, err := users.FromToken(string(ctx.GetHeader(\"Authorization\")))",
+        "\tif err == nil {",
+        "\t\tctx.Set(\"user\", user)",
+        "\t}",
+        "\tctx.Next(c)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Hertz, no guard",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"context\"",
+        "\t\"github.com/cloudwego/hertz/pkg/app\"",
+        "\t\"github.com/cloudwego/hertz/pkg/app/server\"",
+        ")",
+        "",
+        "func main() {",
+        "\th := server.Default()",
+        "\tapi := h.Group(\"/api\")",
+        "\tapi.POST(\"/orders\", createOrder)",
+        "\th.Spin()",
+        "}",
+        "",
+        "func createOrder(c context.Context, ctx *app.RequestContext) { store.Save(ctx.PostForm(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Hertz, a guard that answers and lets the chain go on",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"context\"",
+        "\t\"github.com/cloudwego/hertz/pkg/app\"",
+        "\t\"github.com/cloudwego/hertz/pkg/app/server\"",
+        ")",
+        "",
+        "func main() {",
+        "\th := server.Default()",
+        "\tapi := h.Group(\"/api\", requireUser)",
+        "\tapi.POST(\"/orders\", createOrder)",
+        "\th.Spin()",
+        "}",
+        "",
+        "func createOrder(c context.Context, ctx *app.RequestContext) { store.Save(ctx.PostForm(\"item\")) }",
+        "",
+        "func requireUser(c context.Context, ctx *app.RequestContext) {",
+        "\tuser, err := users.FromToken(string(ctx.GetHeader(\"Authorization\")))",
+        "\tif err != nil || user == nil {",
+        "\t\tctx.JSON(401, \"sign in\")",
+        "\t\treturn",
+        "\t}",
+        "\tctx.Next(c)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Iris, a guard that turns away",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/kataras/iris/v12\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := iris.New()",
+        "\tapi := app.Party(\"/api\", requireUser)",
+        "\tapi.Post(\"/orders\", createOrder)",
+        "\tapp.Listen(\":80\")",
+        "}",
+        "",
+        "func createOrder(ctx iris.Context) { store.Save(ctx.FormValue(\"item\")) }",
+        "",
+        "func requireUser(ctx iris.Context) {",
+        "\tuser, err := users.FromToken(ctx.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tctx.StopWithStatus(iris.StatusUnauthorized)",
+        "\t\treturn",
+        "\t}",
+        "\tctx.Next()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "go: Iris, a guard that only looks",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/kataras/iris/v12\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := iris.New()",
+        "\tapi := app.Party(\"/api\", requireUser)",
+        "\tapi.Post(\"/orders\", createOrder)",
+        "\tapp.Listen(\":80\")",
+        "}",
+        "",
+        "func createOrder(ctx iris.Context) { store.Save(ctx.FormValue(\"item\")) }",
+        "",
+        "func requireUser(ctx iris.Context) {",
+        "\tuser, err := users.FromToken(ctx.GetHeader(\"Authorization\"))",
+        "\tif err == nil {",
+        "\t\tctx.Values().Set(\"user\", user)",
+        "\t}",
+        "\tctx.Next()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Iris, no guard",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/kataras/iris/v12\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := iris.New()",
+        "\tapi := app.Party(\"/api\")",
+        "\tapi.Post(\"/orders\", createOrder)",
+        "\tapp.Listen(\":80\")",
+        "}",
+        "",
+        "func createOrder(ctx iris.Context) { store.Save(ctx.FormValue(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: GoFrame, a guard that turns away",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gogf/gf/v2/frame/g\"",
+        "\t\"github.com/gogf/gf/v2/net/ghttp\"",
+        ")",
+        "",
+        "func main() {",
+        "\ts := g.Server()",
+        "\ts.Group(\"/api\", func(group *ghttp.RouterGroup) {",
+        "\t\tgroup.Middleware(requireUser)",
+        "\t\tgroup.POST(\"/orders\", createOrder)",
+        "\t})",
+        "\ts.Run()",
+        "}",
+        "",
+        "func createOrder(r *ghttp.Request) { store.Save(r.Get(\"item\").String()) }",
+        "",
+        "func requireUser(r *ghttp.Request) {",
+        "\tuser, err := users.FromToken(r.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tr.Response.WriteStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tr.Middleware.Next()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "go: GoFrame, a guard that only looks",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gogf/gf/v2/frame/g\"",
+        "\t\"github.com/gogf/gf/v2/net/ghttp\"",
+        ")",
+        "",
+        "func main() {",
+        "\ts := g.Server()",
+        "\ts.Group(\"/api\", func(group *ghttp.RouterGroup) {",
+        "\t\tgroup.Middleware(requireUser)",
+        "\t\tgroup.POST(\"/orders\", createOrder)",
+        "\t})",
+        "\ts.Run()",
+        "}",
+        "",
+        "func createOrder(r *ghttp.Request) { store.Save(r.Get(\"item\").String()) }",
+        "",
+        "func requireUser(r *ghttp.Request) {",
+        "\tuser, err := users.FromToken(r.GetHeader(\"Authorization\"))",
+        "\tif err == nil {",
+        "\t\tr.SetCtxVar(\"user\", user)",
+        "\t}",
+        "\tr.Middleware.Next()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: GoFrame, no guard",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gogf/gf/v2/frame/g\"",
+        "\t\"github.com/gogf/gf/v2/net/ghttp\"",
+        ")",
+        "",
+        "func main() {",
+        "\ts := g.Server()",
+        "\ts.Group(\"/api\", func(group *ghttp.RouterGroup) {",
+        "\t\tgroup.POST(\"/orders\", createOrder)",
+        "\t})",
+        "\ts.Run()",
+        "}",
+        "",
+        "func createOrder(r *ghttp.Request) { store.Save(r.Get(\"item\").String()) }"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: httprouter, a guard that turns away",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/julienschmidt/httprouter\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := httprouter.New()",
+        "\tr.POST(\"/orders\", requireUser(createOrder))",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func createOrder(w http.ResponseWriter, r *http.Request, _ httprouter.Params) { store.Save(r.FormValue(\"item\")) }",
+        "",
+        "func requireUser(next httprouter.Handle) httprouter.Handle {",
+        "\treturn func(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {",
+        "\t\tuser, err := users.FromToken(r.Header.Get(\"Authorization\"))",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext(w, r, ps)",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: httprouter, a guard that only looks",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/julienschmidt/httprouter\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := httprouter.New()",
+        "\tr.POST(\"/orders\", requireUser(createOrder))",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func createOrder(w http.ResponseWriter, r *http.Request, _ httprouter.Params) { store.Save(r.FormValue(\"item\")) }",
+        "",
+        "func requireUser(next httprouter.Handle) httprouter.Handle {",
+        "\treturn func(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {",
+        "\t\tuser, err := users.FromToken(r.Header.Get(\"Authorization\"))",
+        "\t\tif err != nil {",
+        "\t\t\tlog.Println(user, err)",
+        "\t\t}",
+        "\t\tnext(w, r, ps)",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: httprouter, no guard",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/julienschmidt/httprouter\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := httprouter.New()",
+        "\tr.POST(\"/orders\", createOrder)",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func createOrder(w http.ResponseWriter, r *http.Request, _ httprouter.Params) { store.Save(r.FormValue(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Huma, a guard that turns away",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"context\"",
+        "\t\"net/http\"",
+        "\t\"github.com/danielgtaylor/huma/v2\"",
+        "\t\"github.com/danielgtaylor/huma/v2/adapters/humachi\"",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tapi := humachi.New(r, huma.DefaultConfig(\"shop\", \"1\"))",
+        "\tapi.UseMiddleware(requireUser)",
+        "\thuma.Post(api, \"/orders\", createOrder)",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func createOrder(ctx context.Context, in *OrderInput) (*struct{}, error) { return nil, store.Save(in.Body.Item) }",
+        "",
+        "func requireUser(ctx huma.Context, next func(huma.Context)) {",
+        "\tuser, err := users.FromToken(ctx.Header(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tctx.SetStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tnext(ctx)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: Huma, a guard that only looks",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"context\"",
+        "\t\"net/http\"",
+        "\t\"github.com/danielgtaylor/huma/v2\"",
+        "\t\"github.com/danielgtaylor/huma/v2/adapters/humachi\"",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tapi := humachi.New(r, huma.DefaultConfig(\"shop\", \"1\"))",
+        "\tapi.UseMiddleware(requireUser)",
+        "\thuma.Post(api, \"/orders\", createOrder)",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func createOrder(ctx context.Context, in *OrderInput) (*struct{}, error) { return nil, store.Save(in.Body.Item) }",
+        "",
+        "func requireUser(ctx huma.Context, next func(huma.Context)) {",
+        "\tuser, err := users.FromToken(ctx.Header(\"Authorization\"))",
+        "\tif err == nil {",
+        "\t\tctx = huma.WithValue(ctx, \"user\", user)",
+        "\t}",
+        "\tnext(ctx)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Huma, no guard",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"context\"",
+        "\t\"net/http\"",
+        "\t\"github.com/danielgtaylor/huma/v2\"",
+        "\t\"github.com/danielgtaylor/huma/v2/adapters/humachi\"",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tapi := humachi.New(r, huma.DefaultConfig(\"shop\", \"1\"))",
+        "\thuma.Post(api, \"/orders\", createOrder)",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func createOrder(ctx context.Context, in *OrderInput) (*struct{}, error) { return nil, store.Save(in.Body.Item) }"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: GoFrame, BindMiddleware over the path",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gogf/gf/v2/frame/g\"",
+        "\t\"github.com/gogf/gf/v2/net/ghttp\"",
+        ")",
+        "",
+        "func main() {",
+        "\ts := g.Server()",
+        "\ts.BindMiddleware(\"/api/*\", requireUser)",
+        "\ts.BindHandler(\"POST:/api/orders\", createOrder)",
+        "\ts.Run()",
+        "}",
+        "",
+        "func createOrder(r *ghttp.Request) { store.Save(r.Get(\"item\").String()) }",
+        "",
+        "func requireUser(r *ghttp.Request) {",
+        "\tuser, err := users.FromToken(r.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tr.Response.WriteStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tr.Middleware.Next()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "go: GoFrame, BindMiddleware over another path",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gogf/gf/v2/frame/g\"",
+        "\t\"github.com/gogf/gf/v2/net/ghttp\"",
+        ")",
+        "",
+        "func main() {",
+        "\ts := g.Server()",
+        "\ts.BindMiddleware(\"/admin/*\", requireUser)",
+        "\ts.BindHandler(\"POST:/api/orders\", createOrder)",
+        "\ts.Run()",
+        "}",
+        "",
+        "func createOrder(r *ghttp.Request) { store.Save(r.Get(\"item\").String()) }",
+        "",
+        "func requireUser(r *ghttp.Request) {",
+        "\tuser, err := users.FromToken(r.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tr.Response.WriteStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tr.Middleware.Next()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: GoFrame, a bound controller behind a guard",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gogf/gf/v2/frame/g\"",
+        "\t\"github.com/gogf/gf/v2/net/ghttp\"",
+        "\t\"example.com/shop/internal/order\"",
+        ")",
+        "",
+        "func main() {",
+        "\ts := g.Server()",
+        "\ts.Group(\"/api\", func(group *ghttp.RouterGroup) {",
+        "\t\tgroup.Middleware(requireUser)",
+        "\t\tgroup.Bind(order.New())",
+        "\t})",
+        "\ts.Run()",
+        "}",
+        "",
+        "func requireUser(r *ghttp.Request) {",
+        "\tuser, err := users.FromToken(r.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tr.Response.WriteStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tr.Middleware.Next()",
+        "}"
+      ],
+      "api/v1/order.go": [
+        "package v1",
+        "",
+        "import \"github.com/gogf/gf/v2/frame/g\"",
+        "",
+        "type CreateReq struct {",
+        "\tg.Meta `path:\"/orders\" method:\"post\"`",
+        "\tItem   string",
+        "}",
+        "",
+        "type CreateRes struct{}"
+      ],
+      "internal/order/order.go": [
+        "package order",
+        "",
+        "import (",
+        "\t\"context\"",
+        "",
+        "\t\"example.com/shop/api/v1\"",
+        ")",
+        "",
+        "type Controller struct{}",
+        "",
+        "func New() *Controller { return &Controller{} }",
+        "",
+        "func (c *Controller) Create(ctx context.Context, req *v1.CreateReq) (res *v1.CreateRes, err error) {",
+        "\terr = store.Save(req.Item)",
+        "\treturn",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "go: GoFrame, a bound controller without one",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gogf/gf/v2/frame/g\"",
+        "\t\"github.com/gogf/gf/v2/net/ghttp\"",
+        "\t\"example.com/shop/internal/order\"",
+        ")",
+        "",
+        "func main() {",
+        "\ts := g.Server()",
+        "\ts.Group(\"/api\", func(group *ghttp.RouterGroup) {",
+        "\t\tgroup.Bind(order.New())",
+        "\t})",
+        "\ts.Run()",
+        "}",
+        "",
+        "func requireUser(r *ghttp.Request) {",
+        "\tuser, err := users.FromToken(r.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tr.Response.WriteStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tr.Middleware.Next()",
+        "}"
+      ],
+      "api/v1/order.go": [
+        "package v1",
+        "",
+        "import \"github.com/gogf/gf/v2/frame/g\"",
+        "",
+        "type CreateReq struct {",
+        "\tg.Meta `path:\"/orders\" method:\"post\"`",
+        "\tItem   string",
+        "}",
+        "",
+        "type CreateRes struct{}"
+      ],
+      "internal/order/order.go": [
+        "package order",
+        "",
+        "import (",
+        "\t\"context\"",
+        "",
+        "\t\"example.com/shop/api/v1\"",
+        ")",
+        "",
+        "type Controller struct{}",
+        "",
+        "func New() *Controller { return &Controller{} }",
+        "",
+        "func (c *Controller) Create(ctx context.Context, req *v1.CreateReq) (res *v1.CreateRes, err error) {",
+        "\terr = store.Save(req.Item)",
+        "\treturn",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Huma, Security only documents",
+    "want": "unknown",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"context\"",
+        "\t\"net/http\"",
+        "\t\"github.com/danielgtaylor/huma/v2\"",
+        "\t\"github.com/danielgtaylor/huma/v2/adapters/humachi\"",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tapi := humachi.New(r, huma.DefaultConfig(\"shop\", \"1\"))",
+        "\thuma.Register(api, huma.Operation{Method: http.MethodPost, Path: \"/orders\", Security: []map[string][]string{{\"bearer\": {}}}}, createOrder)",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func createOrder(ctx context.Context, in *OrderInput) (*struct{}, error) { return nil, store.Save(in.Body.Item) }"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "go: Huma, on a chi router with a guard",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"context\"",
+        "\t\"net/http\"",
+        "\t\"github.com/danielgtaylor/huma/v2\"",
+        "\t\"github.com/danielgtaylor/huma/v2/adapters/humachi\"",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(requireUser)",
+        "\tapi := humachi.New(r, huma.DefaultConfig(\"shop\", \"1\"))",
+        "\thuma.Post(huma.NewGroup(api, \"/api\"), \"/orders\", createOrder)",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func createOrder(ctx context.Context, in *OrderInput) (*struct{}, error) { return nil, store.Save(in.Body.Item) }",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := users.FromToken(r.Header.Get(\"Authorization\"))",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "go: gin, a package router in setup() behind a guard",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "var router = gin.Default()",
+        "",
+        "func setup() {",
+        "\tapi := router.Group(\"/api\")",
+        "\tapi.Use(requireUser)",
+        "\taddOrders(api)",
+        "}",
+        "",
+        "func addOrders(g *gin.RouterGroup) { g.POST(\"/orders\", createOrder) }",
+        "",
+        "func requireUser(c *gin.Context) {",
+        "\tuser, err := users.FromToken(c.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tc.Next()",
+        "}",
+        "",
+        "func createOrder(c *gin.Context) { store.Save(c.PostForm(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "go: gin, a switch over the methods of a table behind a guard",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "type route struct {",
+        "\tMethod  string",
+        "\tPath    string",
+        "\tHandler gin.HandlerFunc",
+        "}",
+        "",
+        "func routes() []route { return []route{{\"POST\", \"/orders\", createOrder}} }",
+        "",
+        "func main() {",
+        "\tapi := gin.Default()",
+        "\tapi.Use(requireUser)",
+        "\tfor _, rt := range routes() {",
+        "\t\tswitch rt.Method {",
+        "\t\tcase \"GET\":",
+        "\t\t\tapi.GET(rt.Path, rt.Handler)",
+        "\t\tcase \"POST\":",
+        "\t\t\tapi.POST(rt.Path, rt.Handler)",
+        "\t\t}",
+        "\t}",
+        "\tapi.Run()",
+        "}",
+        "",
+        "func requireUser(c *gin.Context) {",
+        "\tuser, err := users.FromToken(c.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tc.Next()",
+        "}",
+        "",
+        "func createOrder(c *gin.Context) { store.Save(c.PostForm(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: gin, registrars that init() adds behind a guard",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "var registrars []func(*gin.RouterGroup)",
+        "",
+        "func init() { registrars = append(registrars, addOrders) }",
+        "",
+        "func addOrders(g *gin.RouterGroup) { g.POST(\"/orders\", createOrder) }",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tapi := r.Group(\"/api\")",
+        "\tapi.Use(requireUser)",
+        "\tfor _, add := range registrars {",
+        "\t\tadd(api)",
+        "\t}",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser(c *gin.Context) {",
+        "\tuser, err := users.FromToken(c.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tc.Next()",
+        "}",
+        "",
+        "func createOrder(c *gin.Context) { store.Save(c.PostForm(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "go: gin, a package router in setup() without one",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "var router = gin.Default()",
+        "",
+        "func setup() {",
+        "\tapi := router.Group(\"/api\")",
+        "\taddOrders(api)",
+        "}",
+        "",
+        "func addOrders(g *gin.RouterGroup) { g.POST(\"/orders\", createOrder) }",
+        "",
+        "func requireUser(c *gin.Context) {",
+        "\tuser, err := users.FromToken(c.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tc.Next()",
+        "}",
+        "",
+        "func createOrder(c *gin.Context) { store.Save(c.PostForm(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: gin, a switch over the methods of a table without one",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "type route struct {",
+        "\tMethod  string",
+        "\tPath    string",
+        "\tHandler gin.HandlerFunc",
+        "}",
+        "",
+        "func routes() []route { return []route{{\"POST\", \"/orders\", createOrder}} }",
+        "",
+        "func main() {",
+        "\tapi := gin.Default()",
+        "\tfor _, rt := range routes() {",
+        "\t\tswitch rt.Method {",
+        "\t\tcase \"GET\":",
+        "\t\t\tapi.GET(rt.Path, rt.Handler)",
+        "\t\tcase \"POST\":",
+        "\t\t\tapi.POST(rt.Path, rt.Handler)",
+        "\t\t}",
+        "\t}",
+        "\tapi.Run()",
+        "}",
+        "",
+        "func requireUser(c *gin.Context) {",
+        "\tuser, err := users.FromToken(c.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tc.Next()",
+        "}",
+        "",
+        "func createOrder(c *gin.Context) { store.Save(c.PostForm(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: gin, registrars that init() adds without one",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "var registrars []func(*gin.RouterGroup)",
+        "",
+        "func init() { registrars = append(registrars, addOrders) }",
+        "",
+        "func addOrders(g *gin.RouterGroup) { g.POST(\"/orders\", createOrder) }",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tapi := r.Group(\"/api\")",
+        "\tfor _, add := range registrars {",
+        "\t\tadd(api)",
+        "\t}",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser(c *gin.Context) {",
+        "\tuser, err := users.FromToken(c.GetHeader(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tc.Next()",
+        "}",
+        "",
+        "func createOrder(c *gin.Context) { store.Save(c.PostForm(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: fiber, an application mounted behind a guard",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tshop := fiber.New()",
+        "\tshop.Post(\"/orders\", createOrder)",
+        "\tapp.Use(\"/shop\", requireUser)",
+        "\tapp.Mount(\"/shop\", shop)",
+        "\tapp.Listen(\":80\")",
+        "}",
+        "",
+        "func requireUser(c *fiber.Ctx) error {",
+        "\tuser, err := users.FromToken(c.Get(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\treturn c.SendStatus(401)",
+        "\t}",
+        "\treturn c.Next()",
+        "}",
+        "",
+        "func createOrder(c *fiber.Ctx) error { return store.Save(c.FormValue(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /shop/orders protected"
+    ]
+  },
+  {
+    "name": "go: fiber, an application mounted with Use",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tshop := fiber.New()",
+        "\tshop.Post(\"/orders\", createOrder)",
+        "\tapp.Use(\"/shop\", shop)",
+        "\tapp.Listen(\":80\")",
+        "}",
+        "",
+        "func requireUser(c *fiber.Ctx) error {",
+        "\tuser, err := users.FromToken(c.Get(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\treturn c.SendStatus(401)",
+        "\t}",
+        "\treturn c.Next()",
+        "}",
+        "",
+        "func createOrder(c *fiber.Ctx) error { return store.Save(c.FormValue(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /shop/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: fiber, a group with a type of its own, Admin",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        "\t\"example.com/shop/svr\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tadmin, open := svr.Groups(app)",
+        "\tregister(admin)",
+        "\tapp.Listen(\":80\")",
+        "}",
+        "",
+        "func register(r *svr.Admin) { r.Post(\"/orders\", createOrder) }",
+        "",
+        "func createOrder(c *fiber.Ctx) error { return store.Save(c.FormValue(\"item\")) }"
+      ],
+      "svr/svr.go": [
+        "package svr",
+        "",
+        "import \"github.com/gofiber/fiber/v2\"",
+        "",
+        "type Admin struct {",
+        "\tfiber.Router",
+        "}",
+        "",
+        "type Open struct {",
+        "\tfiber.Router",
+        "}",
+        "",
+        "func Groups(app *fiber.App) (*Admin, *Open) {",
+        "\tadmin := app.Group(\"/admin\", requireUser)",
+        "\topen := app.Group(\"/open\")",
+        "\treturn &Admin{Router: admin}, &Open{Router: open}",
+        "}",
+        "",
+        "func requireUser(c *fiber.Ctx) error {",
+        "\tuser, err := users.FromToken(c.Get(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\treturn c.SendStatus(401)",
+        "\t}",
+        "\treturn c.Next()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/orders protected"
+    ]
+  },
+  {
+    "name": "go: fiber, a group with a type of its own, Open",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        "\t\"example.com/shop/svr\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tadmin, open := svr.Groups(app)",
+        "\tregister(open)",
+        "\tapp.Listen(\":80\")",
+        "}",
+        "",
+        "func register(r *svr.Open) { r.Post(\"/orders\", createOrder) }",
+        "",
+        "func createOrder(c *fiber.Ctx) error { return store.Save(c.FormValue(\"item\")) }"
+      ],
+      "svr/svr.go": [
+        "package svr",
+        "",
+        "import \"github.com/gofiber/fiber/v2\"",
+        "",
+        "type Admin struct {",
+        "\tfiber.Router",
+        "}",
+        "",
+        "type Open struct {",
+        "\tfiber.Router",
+        "}",
+        "",
+        "func Groups(app *fiber.App) (*Admin, *Open) {",
+        "\tadmin := app.Group(\"/admin\", requireUser)",
+        "\topen := app.Group(\"/open\")",
+        "\treturn &Admin{Router: admin}, &Open{Router: open}",
+        "}",
+        "",
+        "func requireUser(c *fiber.Ctx) error {",
+        "\tuser, err := users.FromToken(c.Get(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\treturn c.SendStatus(401)",
+        "\t}",
+        "\treturn c.Next()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /open/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

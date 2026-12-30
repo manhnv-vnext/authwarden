@@ -26,7 +26,7 @@ const PURE = /^(?:strings|bytes|strconv|fmt|base64|hex|sha\d*|md5|url|path|filep
 const FINDS = /get|find|validate|verify|parse|check|lookup|load|authenticate|authorize|fetch|first|scan|query|resolve|take|introspect|by/i;
 const NEGATIVE = /disabled|blocked|banned|expired|black|revoked|locked|limit|inactive|deleted/i;
 const ABSENT = /anonymous|guest|empty|zero|missing|invalid|unauth|not_?/i;
-export const CONTEXT_TYPE = /\b(?:gin\.Context|echo\.Context|fiber\.Ctx|http\.Request|http\.ResponseWriter|context\.Context|fasthttp\.RequestCtx)\b/;
+export const CONTEXT_TYPE = /\b(?:gin\.Context|echo\.Context|fiber\.Ctx|http\.Request|http\.ResponseWriter|context\.Context|fasthttp\.RequestCtx|app\.RequestContext|iris\.Context|ghttp\.Request|huma\.Context)\b/;
 export const HANDLER_TYPE = /\bhttp\.(?:Handler|HandlerFunc)\b|\becho\.HandlerFunc\b|\bgin\.HandlerFunc\b|\bfiber\.Handler\b|^\*?(?:\w+\.)?\w*[hH]andler?(?:Func|r)?$|^func\s*\(/;
 // A context type of the project's own around the one of the framework
 const OWN_CONTEXT = /^\*(?:\w+\.)?(?:\w*Context|Ctx)$/;
@@ -185,7 +185,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     if (own?.k === 'query') return [/\.(?:Get|Has)$/.test(dotted) && TOKEN_PARAM.test(key) ? RAW : DATA];
     if (context || /^r(?:eq(?:uest)?)?\.|^(?:chi|mux|jwtauth|c)\./.test(dotted)) {
       if (/\.BasicAuth$/.test(dotted)) return [RAW, RAW, { k: 'bool', ...A }];
-      if (/\.Header(?:s)?\.(?:Get|Values|Peek)$|\.(?:GetHeader|GetReqHeaders)$/.test(dotted) || (/^c\.Get$/.test(dotted) && /fiber/.test(scope.kind || ''))) return [CREDENTIAL.test(key) ? RAW : DATA];
+      if (/\.Header(?:s)?\.(?:Get|Values|Peek)$|\.(?:GetHeader|GetReqHeaders)$/.test(dotted) || (/\.Header$/.test(dotted) && last === at && at.args.length === 1) || (/^c\.Get$/.test(dotted) && /fiber/.test(scope.kind || ''))) return [CREDENTIAL.test(key) ? RAW : DATA];
       if (/\.(?:Cookie|Cookies|GetCookie)$/.test(dotted) || /\.Cookies\.Get$/.test(dotted)) return [COOKIE.test(key) || !/^"/.test(key) ? RAW : DATA, RAW_ERR];
       if (/\.(?:Query|DefaultQuery|GetQuery|QueryParam|QueryParams|FormValue|PostForm|PostFormValue|Param|Params|PathValue|URLParam|Vars|FormFile)$|(?:URL\.Query|Form|PostForm)\.Get$/.test(dotted)) return [TOKEN_PARAM.test(key) ? RAW : DATA, RAW_ERR];
       if (brought.size && /\.(?:Get|MustGet|Locals)$/.test(dotted) && at.args.length === 1 && brought.has(keyOf(scope, at.args[0]))) return last.kind === 'assert' ? asserted(scope, last) : last === at ? [LEFT, { k: 'bool', ...T }] : [OTHER];
@@ -326,8 +326,8 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     const empty = (x) => x.k === 'nil' || x.k === 'zero' || (x.k === 'text' && EMPTY.has(x.v));
     if (empty(l) && !empty(r)) return compared(r, { '<': '>', '>': '<', '<=': '>=', '>=': '<=' }[op] || op, l);
     if (l.k !== 'user' && r.k === 'user') return compared(r, { '<': '>', '>': '<', '<=': '>=', '>=': '<=' }[op] || op, l);
-    if (l.k !== 'raw' && r.k === 'raw') return compared(r, op, l);
-    if (l.k !== 'path' && r.k === 'path') return compared(r, op, l);
+    if (!['user', 'raw'].includes(l.k) && r.k === 'raw') return compared(r, op, l);
+    if (!['user', 'raw', 'path'].includes(l.k) && r.k === 'path') return compared(r, op, l);
     const equal = (yes) => op === '==' ? yes : op === '!=' ? not(yes) : U;
     switch (l.k) {
       case 'user': return empty(r) ? (op === '==' || op === '<=' ? YES : op === '!=' || op === '>' ? NO : U) : op === '==' || op === '>' || op === '>=' ? NO : YES;
@@ -727,6 +727,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     const own = env(scope, base);
     if (own?.k === 'next' && (segs[0]?.kind === 'call' || (segs[0]?.name === 'ServeHTTP'))) { passes(walk, st); return true; }
     if (segs[0]?.name === 'Next' && segs[1]?.kind === 'call' && own?.k === 'context') { passes(walk, st); return true; }
+    if (own?.k === 'context' && segs[0]?.name === 'Middleware' && segs[1]?.name === 'Next') { passes(walk, st); return true; } // GoFrame
     if (/^(?:middleware|chain)$/.test(base) && segs[0]?.name === 'Next') { passes(walk, st); return true; }
     const i = segs.findIndex(s => s.kind === 'call' && s.args.some(r => valueOf(scope, ...r).k === 'next'));
     if (i === -1) return segs.filter(s => s.kind === 'call').flatMap(s => s.args).some(r => onward(scope, walk, st, ...r));
@@ -758,7 +759,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
   };
 
   const ELSE = /csrf|rate|log|cors|session|optional|context|config/i;
-  const DIRECT = /^(?!func\s*\().*\b(?:gin\.Context|echo\.Context|fiber\.Ctx|http\.ResponseWriter|fasthttp\.RequestCtx)\b/;
+  const DIRECT = /^(?!func\s*\().*\b(?:gin\.Context|echo\.Context|fiber\.Ctx|http\.ResponseWriter|fasthttp\.RequestCtx|app\.RequestContext|iris\.Context|ghttp\.Request|huma\.Context)\b/;
   // return func(w, r) { http.Error(w, "no key is set", 401) }: nobody gets past it
   const SHUT = { state: 'shut' };
   const REFUSES = /\b(?:40[134]|50[013])\b|\bStatus(?:Unauthorized|Forbidden|NotFound|InternalServerError|NotImplemented|ServiceUnavailable)\b/;
@@ -838,7 +839,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     for (const [k, v] of bound) own.set(k, v);
     const inner = { ...scope, env: own };
     if (params.some(p => DIRECT.test(p.type) || OWN_CONTEXT.test(p.type))) {
-      const gin = params.some(p => /\bgin\.Context\b/.test(p.type));
+      const gin = params.some(p => /\b(?:gin\.Context|app\.RequestContext)\b/.test(p.type));
       // func(ctx *Context) in a router of the project's own: the request goes on, unless this has answered it
       const plain = !gin && params.length === 1 && OWN_CONTEXT.test(params[0].type) && ![...own.values()].some(v => v.k === 'next') && !/\.\s*Next\s*\(/.test(getSkeleton(inner.file).slice(...body));
       const w = newWalk('guard', { gin: gin || plain, plain });
@@ -955,6 +956,8 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
   return {
     guard: (key, scope, from, to, keys) => after(keys, () => once(key, scope, { state: 'other' }, () => judge(scope, from, to))),
     handler: (scope, from, to, keys) => after(keys, () => handler(scope, from, to)),
+    /** A method that is a handler by its type: func (c *Users) Get(ctx, req) */
+    method: (fn, scope, keys) => after(keys, () => ofHandler({ ...scope, file: fn.file, fn, env: new Map() }, fn.params, fn.body, 0)),
     valueOf
   };
 }

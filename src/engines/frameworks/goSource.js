@@ -230,8 +230,9 @@ export function createGo(files) {
     const out = new Map();
     const code = getCode(file) || '';
     const add = (alias, path) => {
-      const last = path.replace(/\/v\d+$/, '').split('/').pop().replace(/\.v\d+$/, '').replace(/^go-/, '');
       const dir = folderOf(path, file);
+      const said = dir === null || alias ? null : /^package[ \t]+(\w+)/m.exec(getCode((byDir.get(dir) || []).find(f => !/_test\.go$/.test(f.relative))) || '');
+      const last = said ? said[1] : path.replace(/\/v\d+$/, '').split('/').pop().replace(/\.v\d+$/, '').replace(/^go-/, '');
       out.set(alias && alias !== '.' ? alias : last, { path, dir });
       // github.com/labstack/echo-jwt is package echojwt
       if (!alias && last.includes('-') && !out.has(last.replace(/-/g, ''))) out.set(last.replace(/-/g, ''), { path, dir });
@@ -269,8 +270,11 @@ export function createGo(files) {
   const declaredType = (dir, name) => {
     for (const file of byDir.get(dir) || []) {
       if (!(readText(file) || '').includes(name)) continue;
-      const m = new RegExp(`^var[ \\t]+${name}[ \\t]+\\*?([\\w.]+)[ \\t]*$`, 'm').exec(getSkeleton(file));
+      const skel = getSkeleton(file);
+      const m = new RegExp(`^var[ \\t]+${name}[ \\t]+\\*?([\\w.]+)[ \\t]*$`, 'm').exec(skel);
       if (m) return m[1];
+      const inBlock = new RegExp(`^\\t${name}[ \\t]+\\*?([\\w.]+)[ \\t]*$`, 'm').exec(skel);
+      if (inBlock && /^var[ \t]*\($/.test(lastTopLine(skel, inBlock.index))) return inBlock[1];
     }
     return null;
   };
@@ -284,6 +288,40 @@ export function createGo(files) {
       return fieldsIn(skel, open, closeAt(skel, open));
     }
     return null;
+  };
+  /** The tag behind g.Meta in a request type of GoFrame, or null. */
+  const metaTag = (dir, name) => {
+    for (const file of byDir.get(dir) || []) {
+      const at = (readText(file) || '').search(new RegExp(`^(?:type[ \\t]+|\\t)${name}[ \\t]+struct[ \\t]*\\{`, 'm'));
+      const m = at === -1 ? null : /^[^}]*?\bg\.Meta[ \t]+`([^`]*)`/.exec(getCode(file).slice(at));
+      if (m) return m[1];
+    }
+    return null;
+  };
+  /** type Routes []Route: the type of the items, or null. */
+  const itemType = (dir, name) => {
+    for (const file of byDir.get(dir) || []) {
+      const m = (readText(file) || '').match(new RegExp(`^(?:type[ \\t]+|\\t)${name}[ \\t]+\\[\\]\\*?((?:\\w+\\.)?\\w+)`, 'm'));
+      if (m) return m[1];
+    }
+    return null;
+  };
+  const appendMemo = new Map();
+  /** list = append(list, a, b) in the functions of a package: [{ file, from, to }], in the order of its files. */
+  const appended = (dir, name) => {
+    const key = `${dir}#${name}`;
+    if (appendMemo.has(key)) return appendMemo.get(key);
+    const out = [];
+    appendMemo.set(key, out);
+    for (const file of byDir.get(dir) || []) {
+      if (!(readText(file) || '').includes(name)) continue;
+      const skel = getSkeleton(file);
+      for (const m of skel.matchAll(new RegExp(`(?<![\\w.])${name}\\s*=\\s*append\\(\\s*${name}\\s*,`, 'g'))) {
+        const open = m.index + m[0].indexOf('(');
+        for (const [from, to] of split(skel, open + 1, closeAt(skel, open), ',').slice(1)) out.push({ file, from, to });
+      }
+    }
+    return out;
   };
   const embedMemo = new Map();
   /** Folders of the structs that structs of a folder embed: type Orders struct { *core.Controller } */
@@ -416,7 +454,7 @@ export function createGo(files) {
   const all = () => [...functions.values()].flat();
   /** The folder that declares the type of a.b, as far as that can be told. */
   const typeFolder = (scope, dotted) => { const parts = dotted.split('.'); return typeOf(scope, parts, importsOf(scope.file).get(parts[0]))?.dir ?? null; };
-  return { files: own, byDir, dirOf, all, opened, importsOf, variable, lookup, functions, typeFolder, fieldType, declaredType, methodOfResult, structFields, embeds };
+  return { files: own, byDir, dirOf, all, opened, importsOf, variable, lookup, functions, typeFolder, fieldType, declaredType, methodOfResult, structFields, embeds, itemType, appended, resultType, metaTag, typeOf: (scope, dotted) => { const parts = dotted.split('.'); return typeOf(scope, parts, importsOf(scope.file).get(parts[0])); } };
 }
 
 /** The fields between the braces of a struct: `a, b string` gives two. */
@@ -452,7 +490,10 @@ export function textOf(go, file, from, to, depth = 0) {
   if (quoted) return quoted[1] ?? quoted[2];
   if (depth > 4) return null;
   const name = code.match(/^(?:(\w+)\.)?(\w+)$/);
+  const cased = /^strings\.To(Upper|Lower)\s*\(/.exec(code);
+  if (cased) { const inner = textOf(go, file, a + cased[0].length, b - 1, depth + 1); return inner && (cased[1] === 'Upper' ? inner.toUpperCase() : inner.toLowerCase()); }
   if (!name) return null;
+  if (name[1] === 'http' && /^Method[A-Z][a-z]+$/.test(name[2])) return name[2].slice(6).toUpperCase();
   const dir = name[1] ? go.importsOf(file).get(name[1])?.dir : go.dirOf(file);
   const at = dir === null || dir === undefined ? null : go.variable(dir, name[2]);
   return at ? textOf(go, at.file, at.from, at.to, depth + 1) : null;
