@@ -1267,6 +1267,7 @@ export function scanApiAuth(file, ctx = {}) {
     const pyRouteRegex = /@(\w+)\.(get|post|put|delete|patch|route)\s*\(/g;
     let pyMatch;
     while ((pyMatch = pyRouteRegex.exec(skeleton)) !== null) {
+      if (ctx.pyRead?.has(`${relPath}:${pyMatch.index}`)) continue; // frameworks/pyRoutes.js
       const routerName = pyMatch[1];
       let routerInfo = routerAt(routerName, pyMatch.index);
       if (!routerInfo) {
@@ -1394,6 +1395,7 @@ export function scanApiAuth(file, ctx = {}) {
     // Flask class-based views: app.add_url_rule('/users/<int:id>', view_func=UserAPI.as_view('user'))
     const AUTH_DECORATOR_NAME = /login_required|jwt_required|auth_required|roles?_required|roles_accepted|permissions?_required|permissions_accepted|admin_required|requires_auth/;
     for (const r of code.matchAll(/\b(\w+)\.add_url_rule\s*\(/g)) {
+      if (ctx.pyRead?.has(`${relPath}:${r.index}`)) continue;
       const [o, c] = balancedRange(skeleton, r.index + r[0].length - 1);
       const argsCode = code.slice(o + 1, c);
       const view = argsCode.match(/view_func\s*=\s*(\w+)\.as_view\s*\(/);

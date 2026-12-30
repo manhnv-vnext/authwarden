@@ -19,12 +19,15 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - Go: **Hertz**, **httprouter**, **Iris**, **GoFrame** (bound controllers with `g.Meta` too) and **Huma**. Security that a Huma operation only documents gives `unknown`.
 - Go: **Beego** (`web.Router`, namespaces, `@router` comments, filters by path, and `Prepare()` of the controller or its base) and **go-zero** (`WithJwt`, `WithPrefix`, middleware out of the service context).
 - Go: applications mounted in Fiber, groups with a type of their own, routers that accessors give back, registrars that `init()` adds to a list, tables with a `switch` over the method, and paths that a function builds.
+- Python: the code that sets a Flask, Quart, FastAPI or Starlette application up is followed step by step: factories, loops and tables of routes, routers and blueprints that are mounted twice, sub-applications, prefixes out of settings and `app.config`, class-based views with inherited `decorators`, **Flask-RESTful**, **Flask-RESTX**, helpers that register views, WebSocket routes, and hooks of the application.
 - Next.js: handlers that a route file re-exports or imports are read where they stand; `basePath`; handlers made by a call are listed as `unknown`.
 - NestJS: `RouterModule`, several versions of one controller, versions and prefixes from constants, `exclude` with a method.
 - Spring: functional routers, mappings inherited from interfaces and base classes, composed annotations, `configurePathMatch` prefixes, `${...}` of `application.yml`, the context path, WebFlux security, `HandlerInterceptor`s that refuse, Shiro and Sa-Token annotations, and the API that Spring Data REST makes from repositories.
 - The routes of Django REST Framework routers, one by one, with permission classes of the project and `get_permissions()`.
 
 ### Changed
+- Python: a router that is included twice is listed once for each place, each with the guards in front of that place. Decorators of the project that lead to a 401 or 403 give `unknown` instead of `unprotected`.
+- Faster: comments and strings are blanked five times as fast.
 - Express and Fastify: the paths of routers are followed through every file they are mounted in. A router that is mounted twice is listed once for each place, each with the guards in front of that place.
 - Spring: an application without a `SecurityFilterChain` of its own is judged by the one of a module it depends on. Permitted paths that come from `application.yml` are read.
 - Go: a function that makes a router gives another one each time, so prefixes no longer get lost; looking users up is not taken for a check of the caller.

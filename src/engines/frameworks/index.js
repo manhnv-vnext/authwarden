@@ -12,6 +12,7 @@ import { scanTrpc } from './trpc.js';
 import { scanGraphql } from './graphql.js';
 import { scanNitro } from './nitro.js';
 import { scanPhoenix } from './phoenix.js';
+import { scanPyRoutes } from './pyRoutes.js';
 import { scanRails } from './rails.js';
 import { scanRemix } from './remix.js';
 import { scanRust } from './rust.js';
@@ -23,7 +24,7 @@ import { scanSymfony } from './symfony.js';
  * its findings; see report.js. It adds every file whose routes it has read to ctx.routedFiles, so
  * that the readers in apiAuthScanner.js do not read them a second time.
  */
-const ENGINES = [scanHonoKoa, scanNest, scanTrpc, scanGraphql, scanSvelteKit, scanNitro, scanRemix, scanTanstackStart, scanDjangoNinja, scanGo, scanLaravel, scanSymfony, scanRails, scanRust, scanPhoenix, scanKtor, scanSpring, scanAspnet];
+const ENGINES = [scanHonoKoa, scanNest, scanTrpc, scanGraphql, scanSvelteKit, scanNitro, scanRemix, scanTanstackStart, scanDjangoNinja, scanPyRoutes, scanGo, scanLaravel, scanSymfony, scanRails, scanRust, scanPhoenix, scanKtor, scanSpring, scanAspnet];
 
 export function scanFrameworks(files, ctx) {
   ctx.routedFiles = ctx.routedFiles || new Set();

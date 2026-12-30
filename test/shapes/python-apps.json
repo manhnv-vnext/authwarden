@@ -1,0 +1,570 @@
+[
+  {
+    "name": "flask-restful: resources behind a decorator of the base class",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from flask_login import login_required",
+        "from flask_restful import Api, Resource",
+        "",
+        "class OrgApi(Api):",
+        "    def add_org_resource(self, resource, *urls, **kwargs):",
+        "        return self.add_resource(resource, *[\"/<org>\" + u for u in urls], **kwargs)",
+        "",
+        "app = Flask(__name__)",
+        "api = OrgApi(app)",
+        "",
+        "class Base(Resource):",
+        "    decorators = [login_required]",
+        "",
+        "class Orders(Base):",
+        "    decorators = Base.decorators + [limit]",
+        "    def get(self): ...",
+        "    def post(self): ...",
+        "",
+        "class Health(Resource):",
+        "    def get(self): ...",
+        "",
+        "api.add_org_resource(Orders, \"/orders\", \"/orders/all\")",
+        "api.add_resource(Health, \"/health\")",
+        ""
+      ]
+    },
+    "result": [
+      "GET /<org>/orders protected",
+      "GET /<org>/orders/all protected",
+      "GET /health unprotected",
+      "POST /<org>/orders protected",
+      "POST /<org>/orders/all protected"
+    ]
+  },
+  {
+    "name": "flask-restx: a namespace of an Api on a blueprint",
+    "want": "protected",
+    "files": {
+      "web/__init__.py": [
+        "from flask import Blueprint",
+        "from flask_restx import Api, Namespace",
+        "bp = Blueprint(\"console\", __name__, url_prefix=\"/console\")",
+        "api = Api(bp)",
+        "ns = Namespace(\"console\", path=\"/\")",
+        "from . import members",
+        "api.add_namespace(ns)",
+        ""
+      ],
+      "web/members.py": [
+        "from flask_restx import Resource",
+        "from flask_login import login_required",
+        "from . import ns",
+        "",
+        "@ns.route(\"/members\")",
+        "class Members(Resource):",
+        "    @ns.doc(\"list\")",
+        "    @login_required",
+        "    def post(self): ...",
+        ""
+      ],
+      "app.py": [
+        "from flask import Flask",
+        "from web import bp",
+        "app = Flask(__name__)",
+        "app.register_blueprint(bp)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /console/members protected"
+    ]
+  },
+  {
+    "name": "MethodView: only one method has the decorator",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from flask.views import MethodView",
+        "from flask_login import login_required",
+        "app = Flask(__name__)",
+        "class Orders(MethodView):",
+        "    @login_required",
+        "    def delete(self, id): ...",
+        "    def post(self, id): ...",
+        "app.add_url_rule(\"/orders/<id>\", view_func=Orders.as_view(\"orders\"))",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/<id> protected",
+      "POST /orders/<id> unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "MethodView: decorators inherited, the helper registers",
+    "want": "protected",
+    "files": {
+      "util.py": [
+        "def register_view(bp, routes, view_func, **kw):",
+        "    for route in routes:",
+        "        bp.add_url_rule(route, view_func=view_func, **kw)",
+        ""
+      ],
+      "app.py": [
+        "from flask import Blueprint, Flask",
+        "from flask.views import MethodView",
+        "from flask_login import login_required",
+        "from util import register_view",
+        "",
+        "class Signed(MethodView):",
+        "    decorators = [login_required]",
+        "",
+        "class Edit(Signed):",
+        "    def post(self, id): ...",
+        "",
+        "def create_app():",
+        "    app = Flask(__name__)",
+        "    app.config.from_object(\"config.Default\")",
+        "    forum = Blueprint(\"forum\", __name__)",
+        "    register_view(forum, routes=[\"/edit/<id>\"], view_func=Edit.as_view(\"edit\"))",
+        "    app.register_blueprint(forum, url_prefix=app.config[\"FORUM_PREFIX\"])",
+        "    return app",
+        ""
+      ],
+      "config.py": [
+        "class Default:",
+        "    FORUM_PREFIX = \"/forum\"",
+        ""
+      ]
+    },
+    "result": [
+      "POST /forum/edit/<id> protected"
+    ]
+  },
+  {
+    "name": "decorators that a class sets for itself replace the inherited ones",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from flask.views import MethodView",
+        "from flask_login import login_required",
+        "app = Flask(__name__)",
+        "class Signed(MethodView):",
+        "    decorators = [login_required]",
+        "class Open(Signed):",
+        "    decorators = []",
+        "    def post(self): ...",
+        "app.add_url_rule(\"/open\", view_func=Open.as_view(\"open\"))",
+        ""
+      ]
+    },
+    "result": [
+      "POST /open unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "before_request of the application covers its blueprints",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from flask import Flask, abort",
+        "from flask_login import current_user",
+        "from orders import bp",
+        "app = Flask(__name__)",
+        "app.register_blueprint(bp, url_prefix=\"/orders\")",
+        "@app.before_request",
+        "def signed_in():",
+        "    if not current_user.is_authenticated:",
+        "        abort(401)",
+        ""
+      ],
+      "orders.py": [
+        "from flask import Blueprint",
+        "bp = Blueprint(\"orders\", __name__)",
+        "@bp.post(\"/\")",
+        "def create(): ...",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "before_request that lets endpoints of a list through",
+    "want": "unknown",
+    "files": {
+      "app.py": [
+        "from flask import Flask, abort, request",
+        "from flask_login import current_user",
+        "app = Flask(__name__)",
+        "OPEN = {\"login\", \"create\"}",
+        "@app.before_request",
+        "def signed_in():",
+        "    if request.endpoint in OPEN:",
+        "        return",
+        "    if not current_user.is_authenticated:",
+        "        abort(401)",
+        "@app.post(\"/orders\")",
+        "def create(): ...",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "before_request of another blueprint",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from flask import Blueprint, Flask, abort",
+        "from flask_login import current_user",
+        "app = Flask(__name__)",
+        "a = Blueprint(\"a\", __name__)",
+        "b = Blueprint(\"b\", __name__)",
+        "@a.before_request",
+        "def signed_in():",
+        "    if not current_user.is_authenticated:",
+        "        abort(401)",
+        "@b.post(\"/orders\")",
+        "def create(): ...",
+        "app.register_blueprint(a)",
+        "app.register_blueprint(b)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "before_app_request of another blueprint",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from flask import Blueprint, Flask, abort",
+        "from flask_login import current_user",
+        "app = Flask(__name__)",
+        "a = Blueprint(\"a\", __name__)",
+        "b = Blueprint(\"b\", __name__)",
+        "@a.before_app_request",
+        "def signed_in():",
+        "    if not current_user.is_authenticated:",
+        "        abort(401)",
+        "@a.get(\"/me\")",
+        "def me(): ...",
+        "@b.post(\"/orders\")",
+        "def create(): ...",
+        "app.register_blueprint(a)",
+        "app.register_blueprint(b)",
+        ""
+      ]
+    },
+    "result": [
+      "GET /me protected",
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "one blueprint registered twice",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from flask import Blueprint, Flask",
+        "app = Flask(__name__)",
+        "bp = Blueprint(\"orders\", __name__, url_prefix=\"/orders\")",
+        "@bp.post(\"/new\")",
+        "def create(): ...",
+        "app.register_blueprint(bp)",
+        "app.register_blueprint(bp, url_prefix=\"/v2/orders\", name=\"v2\")",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/new unprotected",
+      "POST /v2/orders/new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "decorator below and above the route decorator",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from flask_login import login_required",
+        "app = Flask(__name__)",
+        "@app.get(\"/safe\")",
+        "@login_required",
+        "def safe(): ...",
+        "@login_required",
+        "@app.post(\"/open\")",
+        "def open_(): ...",
+        ""
+      ]
+    },
+    "result": [
+      "GET /safe protected",
+      "POST /open unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "decorator of a library that is told what to require",
+    "want": "unknown",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from flask_allows import Allows",
+        "allows = Allows()",
+        "app = Flask(__name__)",
+        "@app.post(\"/groups\")",
+        "@allows.requires(IsAdmin)",
+        "def add(): ...",
+        ""
+      ]
+    },
+    "result": [
+      "POST /groups unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "decorator with type parameters that wants the shared key",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from functools import wraps",
+        "from flask import Flask, abort, request",
+        "import hmac",
+        "app = Flask(__name__)",
+        "def internal[**P, R](view: Callable[P, R]) -> Callable[P, R]:",
+        "    @wraps(view)",
+        "    def inner(*args: P.args, **kwargs: P.kwargs) -> R:",
+        "        key = request.headers.get(\"X-Api-Key\", \"\")",
+        "        if not hmac.compare_digest(key, KEY):",
+        "            abort(401)",
+        "        return view(*args, **kwargs)",
+        "    return inner",
+        "@app.post(\"/mail\")",
+        "@internal",
+        "def mail(): ...",
+        ""
+      ]
+    },
+    "result": [
+      "POST /mail protected"
+    ]
+  },
+  {
+    "name": "FastAPI: router in a sub-application that is mounted",
+    "want": "unprotected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI",
+        "from auth import get_current_user",
+        "from admin import admin_app",
+        "app = FastAPI(dependencies=[Depends(get_current_user)])",
+        "app.mount(\"/admin\", admin_app)",
+        ""
+      ],
+      "auth.py": [
+        "from fastapi import HTTPException, Header",
+        "def get_current_user(authorization: str = Header()):",
+        "    user = verify_token(authorization)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        ""
+      ],
+      "admin.py": [
+        "from fastapi import APIRouter, FastAPI",
+        "admin_app = FastAPI()",
+        "r = APIRouter(prefix=\"/users\")",
+        "@r.post(\"/new\")",
+        "def create(): ...",
+        "admin_app.include_router(r)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/users/new unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "FastAPI: routes from a table, prefix out of settings",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import APIRouter, Depends, FastAPI",
+        "from auth import get_current_user",
+        "from settings import settings",
+        "app = FastAPI()",
+        "router = APIRouter()",
+        "async def create(user=Depends(get_current_user)): ...",
+        "async def health(user=Depends(get_current_user)): ...",
+        "for path, fn, methods in [(\"/orders\", create, [\"POST\"]), (\"/me\", health, [\"GET\"])]:",
+        "    router.add_api_route(path, fn, methods=methods)",
+        "app.include_router(router, prefix=f\"{settings.API}/v1\")",
+        ""
+      ],
+      "auth.py": [
+        "from fastapi import HTTPException, Header",
+        "def get_current_user(authorization: str = Header()):",
+        "    user = verify_token(authorization)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        ""
+      ],
+      "settings.py": [
+        "class Settings:",
+        "    API: str = \"/api\"",
+        "settings = Settings()",
+        ""
+      ]
+    },
+    "result": [
+      "GET /api/v1/me protected",
+      "POST /api/v1/orders protected"
+    ]
+  },
+  {
+    "name": "FastAPI: a router factory called for each version",
+    "want": "mixed",
+    "files": {
+      "main.py": [
+        "from fastapi import APIRouter, Depends, FastAPI",
+        "from auth import get_current_user",
+        "app = FastAPI()",
+        "def build(prefix, guards):",
+        "    router = APIRouter(prefix=prefix, dependencies=guards)",
+        "    @router.post(\"/orders\")",
+        "    def create(): ...",
+        "    return router",
+        "app.include_router(build(\"/v1\", []))",
+        "app.include_router(build(\"/v2\", []), dependencies=[Depends(get_current_user)])",
+        ""
+      ],
+      "auth.py": [
+        "from fastapi import HTTPException, Header",
+        "def get_current_user(authorization: str = Header()):",
+        "    user = verify_token(authorization)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        ""
+      ]
+    },
+    "result": [
+      "POST /v1/orders unknown",
+      "POST /v2/orders protected",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "FastAPI: http middleware that may refuse",
+    "want": "unknown",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, Request",
+        "from fastapi.responses import JSONResponse",
+        "app = FastAPI()",
+        "@app.middleware(\"http\")",
+        "async def check(request: Request, call_next):",
+        "    if request.url.path in OPEN:",
+        "        return await call_next(request)",
+        "    if not valid(request.headers.get(\"Authorization\")):",
+        "        return JSONResponse({}, status_code=401)",
+        "    return await call_next(request)",
+        "@app.post(\"/orders\")",
+        "def create(): ...",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "FastAPI: middleware that only measures",
+    "want": "unprotected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, Request",
+        "app = FastAPI()",
+        "@app.middleware(\"http\")",
+        "async def timing(request: Request, call_next):",
+        "    response = await call_next(request)",
+        "    response.headers[\"X-Time\"] = \"1\"",
+        "    return response",
+        "@app.post(\"/orders\")",
+        "def create(): ...",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Starlette: Mount with routes of another module",
+    "want": "unprotected",
+    "files": {
+      "main.py": [
+        "from starlette.applications import Starlette",
+        "from starlette.routing import Mount, Route",
+        "import orders",
+        "app = Starlette(routes=[Mount(\"/api\", routes=[*orders.routes, Route(\"/health\", orders.health)])])",
+        ""
+      ],
+      "orders.py": [
+        "from starlette.routing import Route",
+        "async def health(request): ...",
+        "async def create(request): ...",
+        "routes = [Route(\"/orders\", create, methods=[\"POST\"])]",
+        ""
+      ]
+    },
+    "result": [
+      "GET /api/health unprotected",
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "FastAPI: a socket with a check in its parameters",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, WebSocket",
+        "from auth import get_current_user",
+        "app = FastAPI()",
+        "@app.websocket(\"/ws/{room}\")",
+        "async def talk(ws: WebSocket, room: str, user=Depends(get_current_user)): ...",
+        ""
+      ],
+      "auth.py": [
+        "from fastapi import HTTPException, Header",
+        "def get_current_user(authorization: str = Header()):",
+        "    user = verify_token(authorization)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        ""
+      ]
+    },
+    "result": [
+      "WS /ws/{room} protected"
+    ]
+  }
+]

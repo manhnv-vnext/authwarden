@@ -1774,7 +1774,7 @@
   },
   {
     "name": "router included by a guarded and by an open router",
-    "want": "unprotected",
+    "want": "mixed",
     "files": {
       "app/__init__.py": [
         ""
@@ -1796,6 +1796,7 @@
       ]
     },
     "result": [
+      "POST /orders protected",
       "POST /orders unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
@@ -3143,6 +3144,7 @@
     },
     "result": [
       "POST /orders/ unprotected",
+      "POST /v2/orders/ unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
   },
@@ -5442,7 +5444,7 @@
   },
   {
     "name": "router made by a call, included twice, once open",
-    "want": "not protected",
+    "want": "mixed",
     "files": {
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
@@ -5459,7 +5461,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
+      "POST /open/orders unprotected",
+      "POST /orders protected",
       "AUTH-002 HIGH MEDIUM"
     ]
   },

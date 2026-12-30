@@ -511,6 +511,10 @@ export function createPyDependencies(files, extraAuth = null) {
     needsUser,
     mayNeedUser,
     decoratorGuard,
+    /** True when a name leads to a function or class of the project. */
+    /** The functions a name leads to: [{ file, index }]. */
+    functionsNamed: (file, name) => definitionsOf(file, name).filter(d => d?.index !== undefined),
+    isFunction: (file, name) => definitionsOf(file, name).some(d => d?.index !== undefined || d?.cls),
     viewGuard,
     madeRouter,
     viewNeedsUser,

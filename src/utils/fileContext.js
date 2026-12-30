@@ -132,11 +132,12 @@ export function maskSource(content, ext = '.js') {
   const elixir = e === '.ex' || e === '.exs';
 
   const n = content.length;
-  const code = content.split('');
-  const skel = content.split('');
-  const blank = (arr, from, to) => {
-    for (let k = from; k < to && k < n; k++) if (arr[k] !== '\n' && arr[k] !== '\r') arr[k] = ' ';
-  };
+  // Ranges to blank in each view, in the order of the text
+  const code = [];
+  const skel = [];
+  const blank = (ranges, from, to) => { if (to > from) ranges.push(from, Math.min(to, n)); };
+  // Outside of JS nothing between two of these matters
+  const special = jsLike ? null : rust ? /["'/r]/g : elixir ? /["'#?~]/g : /["'`/#]/g;
 
   // Context stack: 'code' frames track brace depth so a template's ${ } can be closed
   const stack = [{ type: 'code', depth: 0 }];
@@ -145,6 +146,12 @@ export function maskSource(content, ext = '.js') {
   let i = 0;
 
   while (i < n) {
+    if (special) {
+      special.lastIndex = i;
+      const found = special.exec(content);
+      if (!found) break;
+      i = found.index;
+    }
     const ctx = stack[stack.length - 1];
     const ch = content[i];
     const next = content[i + 1];
@@ -315,6 +322,15 @@ export function maskSource(content, ext = '.js') {
     }
 
     // ---- plain code ----
+    if (special) { i++; continue; }
+    if (isWordCode(content.charCodeAt(i))) {
+      let j = i + 1;
+      while (j < n && isWordCode(content.charCodeAt(j))) j++;
+      lastWord = content.slice(i, j);
+      lastSig = content[j - 1];
+      i = j;
+      continue;
+    }
     if (ch === '{') ctx.depth++;
     else if (ch === '}') {
       if (ctx.depth === 0 && stack.length > 1) {
@@ -327,10 +343,6 @@ export function maskSource(content, ext = '.js') {
 
     if (/\s/.test(ch)) {
       // whitespace does not change what precedes a possible regex
-    } else if (/[A-Za-z0-9_$]/.test(ch)) {
-      const prev = content[i - 1];
-      lastWord = /[A-Za-z0-9_$]/.test(prev || '') ? lastWord + ch : ch;
-      lastSig = ch;
     } else {
       lastSig = ch === '>' && content[i - 1] === '=' ? '=>' : ch;
       lastWord = '';
@@ -338,7 +350,31 @@ export function maskSource(content, ext = '.js') {
     i++;
   }
 
-  return { code: code.join(''), skeleton: skel.join('') };
+  const views = { code: blanked(content, code), skeleton: blanked(content, skel) };
+  return python ? withoutTypeParams(views) : views;
+}
+
+const isWordCode = (c) => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95 || c === 36;
+
+/** The text with the ranges [from, to, from, to, ...] replaced by spaces; line breaks stay. */
+function blanked(content, ranges) {
+  let out = '';
+  let last = 0;
+  for (let k = 0; k < ranges.length; k += 2) {
+    out += content.slice(last, ranges[k]) + content.slice(ranges[k], ranges[k + 1]).replace(/[^\n\r]/g, ' ');
+    last = ranges[k + 1];
+  }
+  return out + content.slice(last);
+}
+
+/** Python 3.12: def guard[**P, R](view): reads like def guard(view). */
+function withoutTypeParams({ code, skeleton }) {
+  const ranges = [];
+  for (const m of skeleton.matchAll(/^[ \t]*(?:(?:async[ \t]+)?def|class)[ \t]+\w+(?=\[)/gm)) {
+    const [open, close] = balancedRange(skeleton, m.index + m[0].length);
+    ranges.push(open, close + 1);
+  }
+  return ranges.length ? { code: blanked(code, ranges), skeleton: blanked(skeleton, ranges) } : { code, skeleton };
 }
 
 /** [start, end] of the bracket pair opening at openIdx, on a skeleton string. end is the closing bracket. */

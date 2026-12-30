@@ -64,7 +64,7 @@ export function pyClasses(skeleton) {
   const out = [];
   for (const m of skeleton.matchAll(/^class[ \t]+(\w+)/gm)) {
     let at = m.index + m[0].length;
-    if (skeleton[at] === '[') at = balancedRange(skeleton, at)[1] + 1; // class Page[T]:
+    while (skeleton[at] === ' ') at++; // class Page[T](Base): the [T] is blank here
     let bases = [];
     if (skeleton[at] === '(') {
       const [open, close] = balancedRange(skeleton, at);

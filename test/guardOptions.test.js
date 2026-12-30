@@ -147,7 +147,7 @@ test('include_router(build_router(...), dependencies=[...])', async () => {
   const found = (await scan(built(`app.include_router(build_router(db), prefix="/api", ${GUARD})`))).routes;
   assert.deepEqual(found.map(r => `${r.path} ${r.auth}`), ['/api/orders/new protected']);
   assert.equal(await label(built('app.include_router(build_router(db))')), 'unprotected');
-  assert.equal(await label(built(`app.include_router(build_router(db), ${GUARD})`, 'app.include_router(build_router(db), prefix="/open")')), 'unprotected');
+  assert.equal(await label(built(`app.include_router(build_router(db), ${GUARD})`, 'app.include_router(build_router(db), prefix="/open")')), 'protected,unprotected');
   assert.notEqual(await label(built(`app.include_router(build_router(db), ${GUARD})`, 'other = build_router(db)\napp.include_router(other)')), 'protected');
   assert.notEqual(await label(built(`app.include_router(build_router(db), ${GUARD})`, 'plugins.register(build_router)')), 'protected');
 });
