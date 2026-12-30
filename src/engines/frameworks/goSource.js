@@ -427,7 +427,7 @@ export function textOf(go, file, from, to, depth = 0) {
 
 /**
  * a.b(x).c[i].(T) -> { base: 'a', segs: [{ kind: 'field', name } | { kind: 'call', args: [range], open } | { kind: 'index', at: range }
- *   | { kind: 'assert' } | { kind: 'literal', open }], end }, or null for anything else.
+ *   | { kind: 'assert', at } | { kind: 'literal', open }], end }, or null for anything else.
  */
 export function chainOf(skel, from, to) {
   while (from < to && /[&*\s]/.test(skel[from])) from++;
@@ -452,7 +452,7 @@ export function chainOf(skel, from, to) {
     } else if (skel[i + gap] === '.' && i + gap < to) {
       i += gap + 1;
       i += /^\s*/.exec(skel.slice(i, i + 200))[0].length;
-      if (skel[i] === '(') { i = closeAt(skel, i, to) + 1; segs.push({ kind: 'assert' }); continue; }
+      if (skel[i] === '(') { const end = closeAt(skel, i, to); segs.push({ kind: 'assert', at: [i + 1, end] }); i = end + 1; continue; }
       const name = /^\w+/.exec(skel.slice(i, i + 80));
       if (!name) return null;
       segs.push({ kind: 'field', name: name[0] });

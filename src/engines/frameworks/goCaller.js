@@ -9,6 +9,8 @@ import { assignment, chainOf, closeAt, literalAt, split, statements, textOf, tri
  *   raw      a header, cookie or token as sent: the caller writes there what they like; rawErr alike
  *   session  the session itself, which everybody has, signed in or not
  *   data     a parameter, a body: says nothing about the caller
+ *   left     what an earlier middleware put in the context instead of the user: an error
+ *   verdict  the answer of another service that was asked about the token
  * A condition is then T, F, A (the caller picks) or U (has to do with something else), and the walk shows
  * whether the request gets through, is stopped because of who is calling, or depends on something else.
  */
@@ -18,6 +20,8 @@ const NOT_ASKING = /create|^new|generate|sign(?!ature|ed)|issue|login|sign_?in|s
 const USER_KEY = /user|auth|account|role|claims|session|token|admin|member|identity|principal|\buid\b|subject|viewer|actor|customer|operator|\bid\b|jwt|perm|login|caller|owner/i;
 const CREDENTIAL = /auth|token|key|secret|signature|\bsig\b|session|cookie|passw|hmac|jwt|bearer|credential/i;
 const COOKIE = /sess|auth|token|jwt|sid|user|login|remember|access|refresh/i;
+const STATUS = { 'http.StatusOK': '200', 'http.StatusCreated': '201', 'http.StatusAccepted': '202', 'http.StatusNoContent': '204' };
+const TOKEN_PARAM = /^"(?:access_?|api_?|auth_?)?(?:token|key|secret|signature|sig|hmac)"$/i;
 const PURE = /^(?:strings|bytes|strconv|fmt|base64|hex|sha\d*|md5|url|path|filepath|utf8|unicode|slices|html|binary)\.|^(?:string|len|int|int64|uint|byte|append|copy|min|max)$|hash|trim|decode|encode|normali[sz]e|sum\d*$|extract|split/i;
 const FINDS = /get|find|validate|verify|parse|check|lookup|load|authenticate|authorize|fetch|first|scan|query|resolve|take|introspect|by/i;
 const NEGATIVE = /disabled|blocked|banned|expired|black|revoked|locked|limit|inactive|deleted/i;
@@ -45,10 +49,15 @@ const YES = { v: 'T', user: true }, NO = { v: 'F', user: true };
 const USER = { k: 'user' }, USER_ERR = { k: 'userErr' }, RAW = { k: 'raw' }, RAW_ERR = { k: 'rawErr' }, DATA = { k: 'data' }, OTHER = { k: 'other' }, NIL = { k: 'nil' }, SESSION = { k: 'session' }, CONTEXT = { k: 'context' }, NEXT = { k: 'next' };
 const ASKED = { k: 'other', asks: true }; // says something about the caller, but not what
 const ZERO = { k: 'zero' }; // a field that a configuration leaves out
+const LEFT = { k: 'left' }, VERDICT = { k: 'verdict' }, OUTGOING = { k: 'outgoing' };
+const ERROR_TYPE = /^\*?(?:error|(?:\w+\.)?\w*(?:Err|Error))$/;
 const EMPTY = new Set(['', '0', 'false']);
+
+const NOTHING = new Set();
 
 export function createCaller(go, { extraAuth = null, known = () => null } = {}) {
   const memo = new Map();
+  let brought = NOTHING; // what the middleware before this one has put in the context for a caller without credentials
   let byRoute = false; // whether the verdict being worked out depends on the path or the method
 
   const env = (scope, name) => scope.env.get(name);
@@ -63,6 +72,14 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     });
     return out;
   };
+
+  /** The key of c.Set(key, value): its text, or the name of the constant, which may stand in another package. */
+  const keyOf = (scope, range) => {
+    const text = textOf(go, scope.file, ...range);
+    return text !== null ? `"${text}"` : getSkeleton(scope.file).slice(...range).trim().split('.').pop();
+  };
+  /** u.(*echo.HTTPError), u.(User), when u is the error that was left there: [value, ok] */
+  const asserted = (scope, seg) => ERROR_TYPE.test(getSkeleton(scope.file).slice(...seg.at).trim()) ? [LEFT, { k: 'bool', ...YES }] : [USER, { k: 'bool', ...NO }];
 
   const listAt = (file, from, to) => {
     const skel = getSkeleton(file);
@@ -132,6 +149,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     if (/^[\w.()]*(?:\bURL(?:\(\))?\.(?:Path|EscapedPath\(\))|\.(?:RequestURI|FullPath\(\))|^c\.Path\(\))$/.test(code) && context) { byRoute = true; return [{ k: 'path', v: scope.path }]; }
     if (/^[\w.()]+\.Method(?:\(\))?$/.test(code) && context) { byRoute = true; return [{ k: 'method', v: scope.method }]; }
     if (!last || !calls.length) {
+      if (Object.hasOwn(STATUS, code)) return [{ k: 'text', v: STATUS[code] }];
       if (/^http\.Method(\w+)$/.test(code)) return [{ k: 'text', v: code.slice(11).toUpperCase() }];
       if (own?.k === 'context' && segs.length === 1 && /^(?:Current)?(?:User|Session|Account|Claims|Auth|Viewer|Member|Principal|Identity)(?:I[dD])?$/.test(segs[0].name)) return [USER];
       if (own?.k === 'session') return [/Values$/.test(code) || last.kind === 'index' ? (last.kind === 'index' ? USER : SESSION) : /IsNew$/.test(code) ? { k: 'bool', ...YES } : USER];
@@ -142,6 +160,12 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
       }
       const set = own?.code && segs.length === 1 && last.kind === 'field' && !go.functions.has(last.name) ? fieldOf(own.code, last.name) : null;
       if (set) return [set];
+      if (own?.k === 'left') return last.kind === 'assert' ? asserted(scope, last) : [OTHER];
+      if (own?.k === 'verdict') return segs.length === 1 && last.name === 'StatusCode' ? [VERDICT] : [OTHER];
+      // user, ok := o.users[token]: there is none for a token that was made up
+      if (last.kind === 'index' && valueOf(scope, ...last.at).k === 'raw' && !/count|limit|rate|visit|hits|attempt|header|part|query|param/i.test(dotted)) return [USER, { k: 'bool', ...NO }];
+      // Token{Token: raw}
+      if (last.kind === 'literal' && split(skel, last.open + 1, closeAt(skel, last.open), ',').some(([a, b]) => { const m = /^\w+\s*:(?!=)\s*/.exec(skel.slice(a, b)); return valueOf(scope, a + (m ? m[0].length : 0), b).k === 'raw'; })) return [RAW];
       if (own && ['user', 'raw', 'data'].includes(own.k)) return last.kind === 'assert' || last.kind === 'index' ? [own, own] : [own];
       // c.Locals and the like are calls; h.user is nobody's session
       return go.importsOf(scope.file).get(base)?.dir ? [constantOf(scope, dotted)] : [OTHER];
@@ -152,11 +176,15 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     let key = at.args.length ? getCode(scope.file).slice(...at.args[at.args.length > 1 && /Cookies?$|Locals$/.test(dotted) ? 0 : at.args.length > 1 && /^(?:chi|mux)\./.test(dotted) ? 1 : 0]) : '';
     const named = at.args.length === 1 && env(scope, key)?.code;
     if (named) key = getCode(named.scope.file).slice(...named.at);
+    // keys := r.URL.Query(); keys.Get("token")
+    if (context && /\.URL\.Query$/.test(dotted) && last === at) return [{ k: 'query' }];
+    if (own?.k === 'query') return [/\.(?:Get|Has)$/.test(dotted) && TOKEN_PARAM.test(key) ? RAW : DATA];
     if (context || /^r(?:eq(?:uest)?)?\.|^(?:chi|mux|jwtauth|c)\./.test(dotted)) {
       if (/\.BasicAuth$/.test(dotted)) return [RAW, RAW, { k: 'bool', ...A }];
       if (/\.Header(?:s)?\.(?:Get|Values|Peek)$|\.(?:GetHeader|GetReqHeaders)$/.test(dotted) || (/^c\.Get$/.test(dotted) && /fiber/.test(scope.kind || ''))) return [CREDENTIAL.test(key) ? RAW : DATA];
       if (/\.(?:Cookie|Cookies|GetCookie)$/.test(dotted) || /\.Cookies\.Get$/.test(dotted)) return [COOKIE.test(key) || !/^"/.test(key) ? RAW : DATA, RAW_ERR];
-      if (/\.(?:Query|DefaultQuery|GetQuery|QueryParam|QueryParams|FormValue|PostForm|PostFormValue|Param|Params|PathValue|URLParam|Vars|FormFile)$|(?:URL\.Query|Form|PostForm)\.Get$/.test(dotted)) return [/^"(?:access_?|api_?|auth_?)?(?:token|key|secret|signature|sig|hmac)"$/i.test(key) ? RAW : DATA, RAW_ERR];
+      if (/\.(?:Query|DefaultQuery|GetQuery|QueryParam|QueryParams|FormValue|PostForm|PostFormValue|Param|Params|PathValue|URLParam|Vars|FormFile)$|(?:URL\.Query|Form|PostForm)\.Get$/.test(dotted)) return [TOKEN_PARAM.test(key) ? RAW : DATA, RAW_ERR];
+      if (brought.size && /\.(?:Get|MustGet|Locals)$/.test(dotted) && at.args.length === 1 && brought.has(keyOf(scope, at.args[0]))) return last.kind === 'assert' ? asserted(scope, last) : last === at ? [LEFT, { k: 'bool', ...T }] : [OTHER];
       if (/\.(?:Get|MustGet|Locals|Value|UserValue|Get(?:String|Int|Int64|Uint|Uint64|Bool))$/.test(dotted) && at.args.length === 1 && last.kind !== 'field') return USER_KEY.test(key) ? [USER, USER] : [OTHER, OTHER];
       if (/Locals$/.test(dotted) && at.args.length === 1) return USER_KEY.test(key) ? [USER] : [OTHER];
       if (/\.(?:Bind\w*|ShouldBind\w*|BodyParser|ParseForm|ParseMultipartForm)$/.test(dotted)) return [RAW_ERR];
@@ -167,7 +195,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     const name = [...segs].reverse().find(s => s.kind === 'field')?.name || base;
     const after = segs.slice(segs.indexOf(at) + 1);
 
-    if (own?.k === 'session' || /^sessions?\.(?:Default|Get|Start|New)$/.test(dotted) || /[sS]tore\w*\.(?:Get|New)$/.test(dotted)) {
+    if (own?.k === 'session' || /^sessions?\.(?:Default|Get|Start|New)$/.test(dotted) || /[sS]tore\w*\.(?:Get|New)$|\b[sS]ess\w*\.Acquire$/.test(dotted)) {
       if (own?.k === 'session') return /^(?:Get\w*|Values|Pop\w*|Exists)$/.test(name) ? [USER, USER] : [OTHER, OTHER];
       if (!go.lookup(scope, dotted).length && has('context')) return after.some(s => s.kind === 'field' && /^(?:Get|Values)/.test(s.name)) ? [USER] : [SESSION, RAW_ERR];
     }
@@ -187,9 +215,13 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     // Whoever has no valid token does not get as far as 'expired'
     if (/^errors\.Is$/.test(dotted) && args[0]?.k === 'userErr' && /Expired$/.test(skel.slice(...at.args[1]))) return [{ k: 'bool', ...NO }];
     if (/^errors\.(?:Is|As)$/.test(dotted)) return [{ k: 'bool', ...(args[0]?.k === 'rawErr' ? A : U) }];
-    if (/^(?:errors\.New|fmt\.Errorf|errors\.\w+)$/.test(dotted)) return [{ k: 'error' }];
+    if (/^(?:errors\.New|fmt\.Errorf|errors\.\w+|echo\.NewHTTPError|fiber\.NewError)$/.test(dotted)) return [{ k: 'error' }];
 
     if (extraAuth && extraAuth.test(dotted)) return [USER, USER_ERR];
+    // resp, err := http.Post(verifyURL, "application/json", token): no error does not mean that the token was accepted
+    if (/^json\.Marshal(?:Indent)?$/.test(dotted)) return [has('raw') ? RAW : has('data') ? DATA : OTHER, OTHER];
+    if (/^http\.NewRequest(?:WithContext)?$/.test(dotted)) return [has('raw') ? RAW : OUTGOING, OTHER];
+    if (/^http\.(?:Get|Post|PostForm)$/.test(dotted) || (/\.Do$/.test(dotted) && at.args.length === 1 && !go.lookup(scope, dotted).length)) return [has('raw') ? VERDICT : OTHER, OTHER];
     // request.ParseFromRequest(r, extractor, key) of golang-jwt
     if (/^Parse/.test(name) && has('context', 'raw') && /jwt/i.test(go.importsOf(scope.file).get(base)?.path || '')) return [USER, USER_ERR];
     // write := func(...) {...}; write(401, ...)
@@ -284,6 +316,9 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     switch (l.k) {
       case 'user': return empty(r) ? (op === '==' || op === '<=' ? YES : op === '!=' || op === '>' ? NO : U) : op === '==' || op === '>' || op === '>=' ? NO : YES;
       case 'userErr': return r.k === 'nil' ? equal(NO) : U;
+      case 'left': return r.k === 'nil' ? equal(F) : U;
+      // resp.StatusCode == 200: not for a token that is missing or made up
+      case 'verdict': return r.k === 'text' && /^2\d\d$/.test(r.v) ? equal(NO) : U;
       case 'error': return r.k === 'nil' ? equal(F) : U;
       case 'raw': return empty(r) || r.k === 'text' || r.k === 'raw' || r.k === 'data' || r.k === 'nil' ? A : equal(NO);
       case 'rawErr': return A;
@@ -318,6 +353,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
   };
   /** Works something out once for all routes, or once per path and method when it looks at those. */
   const once = (key, scope, meanwhile, work) => {
+    if (brought.size) key += `|${[...brought].join()}`;
     const own = `${key}:${scope.method} ${scope.path}`;
     if (memo.has(key)) return memo.get(key);
     if (memo.has(own)) { if (memo.get(own) !== undefined) byRoute = true; return memo.get(own) ?? meanwhile; }
@@ -361,11 +397,13 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     return out.every(x => x.k === 'other' || (x.k === 'bool' && x.v === 'U' && !x.asks)) ? null : out;
   };
 
-  const newWalk = (mode, more = {}) => ({ mode, stop: 0, pass: 0, maybe: 0, asked: 0, ended: 0, returns: [], steps: 0, ...more });
-  const start = () => ({ forced: false, unsure: false, gated: false, aborted: null, changed: false });
+  const newWalk = (mode, more = {}) => ({ mode, stop: 0, pass: 0, maybe: 0, asked: 0, refused: 0, ended: 0, returns: [], steps: 0, ...more });
+  const start = () => ({ forced: false, unsure: false, gated: false, aborted: null, changed: false, sets: NOTHING });
 
+  const shared = (a, b) => new Set([...a].filter(x => b.has(x)));
   const passes = (walk, st) => {
     if (st.aborted) return;
+    walk.leaves = walk.leaves ? shared(walk.leaves, st.sets) : st.sets;
     if (st.asked) walk.asked++; else if (st.unsure || st.gated) walk.maybe++; else walk.pass++;
   };
   /** The walk of a function or branch comes to its end. */
@@ -373,7 +411,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     if (walk.mode === 'value') return;
     if (walk.mode === 'guard') {
       if (walk.gin) { if (st.aborted) walk[st.aborted === 'user' ? 'stop' : 'ended']++; else if (st.helped) walk.ended++; else passes(walk, st); }
-      else walk[st.forced ? 'stop' : !st.picks && SIGN_IN.test(text) ? 'asked' : 'ended']++;
+      else walk[st.forced ? 'stop' : !st.picks && SIGN_IN.test(text) ? 'refused' : 'ended']++;
       return;
     }
     const refusal = st.helped || REFUSAL.test(text);
@@ -410,6 +448,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
   const adopt = (scope, st, b, keep = false) => {
     for (const k of scope.env.keys()) if (b.env.get(k) !== scope.env.get(k)) scope.env.set(k, keep ? joined(scope.env.get(k), b.env.get(k)) : b.env.get(k));
     st.changed = b.st.changed;
+    st.sets = keep ? shared(st.sets, b.st.sets) : b.st.sets;
     st.aborted = keep ? st.aborted : b.st.aborted;
     st.gated = st.gated || b.st.gated;
     st.asked = st.asked || b.st.asked;
@@ -473,6 +512,8 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     switch (s.type) {
       case 'block': return run(scope, walk, st, ...s.body);
       case 'if': {
+        const made = s.init && assignment(skel, ...s.init);
+        const outer = made?.declares ? made.names.map(([a, b]) => skel.slice(a, b)).map(name => [name, scope.env.get(name)]) : [];
         if (s.init) step(scope, walk, st, { type: 'simple', at: s.init }, since);
         const cond = { ...truth(scope, ...s.cond) };
         const text = skel.slice(...s.cond);
@@ -481,7 +522,10 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
         if (cond.v === 'U' && /^\s*!\s*[\w.]+\(\s*(?:c|ctx|context|r|req|w)\s*[,)]/.test(text) && refuses401(scope, s.then)) cond.asks = true;
         // if refused(c) { return }: the function has called Abort by itself
         if (walk.gin && !cond.helped) cond.helped = [s.init, s.cond].some(x => x && abortsInside(scope, ...x));
-        return either(scope, walk, st, cond, { type: 'block', body: s.then }, s.other, s.then[1]);
+        const falls = either(scope, walk, st, cond, { type: 'block', body: s.then }, s.other, s.then[1]);
+        // if c := r.Header.Get("Cookie"); c != "" {...}: outside, c is what it was before
+        for (const [name, value] of outer) if (value) scope.env.set(name, value); else scope.env.delete(name);
+        return falls;
       }
       case 'switch': {
         if (s.init) step(scope, walk, st, { type: 'simple', at: s.init }, since);
@@ -558,11 +602,24 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     return handler(deeper, from, last.open, 1);
   };
 
+  /** One line of var ( pair []string; sep = ":" ) */
+  const grouped = (scope, from, to) => {
+    const m = /^(\w+)/.exec(getSkeleton(scope.file).slice(from, to));
+    const eq = getSkeleton(scope.file).slice(from, to).search(/=(?!=)/);
+    if (!m) return;
+    if (eq === -1) { if (/^\w+\s+\S/.test(getSkeleton(scope.file).slice(from, to))) scope.env.set(m[1], NIL); } else scope.env.set(m[1], valueOf(scope, from + eq + 1, to));
+  };
+
   const simple = (scope, walk, st, [from, to], since) => {
     const skel = getSkeleton(scope.file);
     const text = skel.slice(from, to);
     if (/^(?:panic|log\.(?:Fatal|Panic)\w*|os\.Exit)\s*\(/.test(text)) { if (walk.mode !== 'value') walk.ended++; return false; }
     if (/^(?:break|continue|goto)\b/.test(text)) return true;
+    if (/^var\s*\(/.test(text)) {
+      const open = from + text.indexOf('(') + 1;
+      for (const m of skel.slice(open, to - 1).matchAll(/[^\n;]+/g)) if (m[0].trim()) grouped(scope, ...trim(skel, open + m.index, open + m.index + m[0].length));
+      return true;
+    }
     const declared = /^var\s+(\w+)\s+[^=]+$/.exec(text);
     if (declared) { scope.env.set(declared[1], NIL); return true; }
     const set = assignment(skel, /^var\s/.test(text) ? from + 4 : from, to);
@@ -587,6 +644,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
       filled(scope, set.value);
     } else filled(scope, [from, to]);
     if (walk.mode === 'handler' && CHANGES.test(text)) st.changed = true;
+    if (walk.mode === 'guard') keeps(scope, st, from, to);
     if (walk.mode === 'guard') onward(scope, walk, st, from, to);
     if (walk.gin && walk.mode === 'guard') {
       if (/\.\s*Abort(?:With\w+)?\s*\(/.test(text)) st.aborted = st.forced ? 'user' : st.aborted || 'other';
@@ -613,10 +671,28 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     return true;
   };
 
+  /** c.Set("user", echo.NewHTTPError(403)): nobody is turned away yet, but whoever reads it can */
+  const keeps = (scope, st, from, to) => {
+    const chain = chainOf(getSkeleton(scope.file), from, to);
+    const [field, call] = chain?.segs || [];
+    if (chain?.segs.length !== 2 || field.kind !== 'field' || !/^(?:Set|Locals)$/.test(field.name) || call.kind !== 'call' || call.args.length !== 2 || env(scope, chain.base)?.k !== 'context') return;
+    const key = keyOf(scope, call.args[0]);
+    const sets = new Set(st.sets);
+    if (valueOf(scope, ...call.args[1]).k === 'error') sets.add(key); else sets.delete(key);
+    st.sets = sets;
+  };
+
   /** db.Where("token = ?", token).First(&user) fills in user */
   const filled = (scope, [from, to]) => {
     const skel = getSkeleton(scope.file);
     const text = skel.slice(from, to);
+    // req.Header.Set("Authorization", token): what is sent carries the token
+    const sent = /^(\w+)\.(?:Header\.(?:Set|Add)|SetBasicAuth|AddCookie)\s*\(/.exec(text);
+    if (sent && env(scope, sent[1])?.k === 'outgoing') {
+      const call = chainOf(skel, from, to)?.segs.find(s => s.kind === 'call');
+      if (call?.args.some(r => valueOf(scope, ...r).k === 'raw')) scope.env.set(sent[1], RAW);
+      return;
+    }
     if (!text.includes('&')) return;
     const names = [...text.matchAll(/[(,]\s*&(\w+)/g)].map(m => m[1]).filter(n => scope.env.has(n));
     if (!names.length) return;
@@ -659,7 +735,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     if (run(scope, walk, st, ...body)) ends(walk, st, '');
     if (walk.late) return 'late';
     if (walk.pass) return 'pass';
-    if (walk.asked) return walk.stop ? 'maybe' : 'asked';
+    if (walk.asked || (walk.refused && (walk.maybe || !walk.stop))) return walk.stop ? 'maybe' : 'asked';
     if (walk.maybe) return walk.stop ? 'maybe' : 'pass';
     return walk.stop ? 'stop' : 'ended';
   };
@@ -672,6 +748,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
   const combine = (all) => {
     const list = all.filter(x => x !== SHUT);
     if (!list.length) return { state: 'open' };
+    if (list.length === 1) return list[0];
     if (list.every(x => x.state === 'checked')) return list[0];
     return list.some(x => x.state === 'checked' || x.state === 'other') ? { state: 'other', why: list.find(x => x.why)?.why || 'it only refuses under some settings' } : { state: 'open' };
   };
@@ -745,8 +822,10 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     const inner = { ...scope, env: own };
     if (params.some(p => DIRECT.test(p.type) || OWN_CONTEXT.test(p.type))) {
       const gin = params.some(p => /\bgin\.Context\b/.test(p.type));
-      const v = walked(newWalk('guard', { gin }), inner, body);
-      return v === 'stop' ? { state: 'checked' } : v === 'maybe' ? { state: 'other', why: 'it only refuses under some conditions' } : v === 'asked' ? { state: 'other', why: 'what it asks could not be read' } : v === 'ended' && shuts(inner.file, body) ? SHUT : { state: 'open' };
+      const w = newWalk('guard', { gin });
+      const v = walked(w, inner, body);
+      const leaves = w.leaves?.size ? { leaves: w.leaves } : {};
+      return v === 'stop' ? { state: 'checked' } : v === 'maybe' ? { state: 'other', why: 'it only refuses under some conditions', ...leaves } : v === 'asked' ? { state: 'other', why: 'what it asks could not be read', ...leaves } : v === 'ended' && shuts(inner.file, body) ? SHUT : { state: 'open', ...leaves };
     }
     const walk = newWalk('factory');
     run(inner, walk, start(), ...body);
@@ -848,5 +927,15 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
   };
 
   const judge = (scope, from, to) => { const g = guard(scope, from, to); return g === SHUT ? { state: 'open' } : g; };
-  return { guard: (key, scope, from, to) => once(key, scope, { state: 'other' }, () => judge(scope, from, to)), handler, valueOf };
+  /** Runs `work` for a request that comes through middleware which has left `keys` in its context. */
+  const after = (keys, work) => {
+    const outer = brought;
+    brought = keys || NOTHING;
+    try { return work(); } finally { brought = outer; }
+  };
+  return {
+    guard: (key, scope, from, to, keys) => after(keys, () => once(key, scope, { state: 'other' }, () => judge(scope, from, to))),
+    handler: (scope, from, to, keys) => after(keys, () => handler(scope, from, to)),
+    valueOf
+  };
 }

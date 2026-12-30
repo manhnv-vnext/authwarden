@@ -1180,9 +1180,48 @@ function collectPyIncludes(files, pyDependencies) {
       constants.set(m[1], constants.has(m[1]) && constants.get(m[1]) !== m[2] ? null : m[2]);
     }
   }
+  const byRel = new Map(pyFiles.map(f => [rel(f), f]));
+  const importsMemo = new Map();
+  /** name -> { module, orig } for `from module import (a, b as c)`, also over several lines */
+  const fromImports = (file) => {
+    if (!importsMemo.has(file)) {
+      const out = new Map();
+      for (const m of (getCode(file) || '').matchAll(/^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^\n]+))/gm)) {
+        for (const part of (m[2] ?? m[3]).split(',')) {
+          const [orig, alias] = part.trim().split(/\s+as\s+/);
+          if (/^\w+$/.test(orig)) out.set((alias || orig).trim(), { module: m[1], orig });
+        }
+      }
+      importsMemo.set(file, out);
+    }
+    return importsMemo.get(file);
+  };
+  const declarationOf = (file, name) => new RegExp(`^[ \\t]*${name}\\s*(?::[^=\\n]+)?=\\s*(?:\\w+\\.)?(?:Blueprint|(?:[A-Z]\\w*)?Router)\\s*\\(`, 'm').exec(getSkeleton(file) || '');
+  /** Where a router that a file imports is declared, also when a package hands it on in its __init__.py. */
+  const declaredAt = (file, name, depth = 0) => {
+    if (declarationOf(file, name)) return { target: rel(file), routerVar: name };
+    const from = depth < 5 ? fromImports(file).get(name) : null;
+    const next = from ? byRel.get(resolvePyModule(pyRels, from.module, rel(file))) : null;
+    return next ? declaredAt(next, from.orig, depth + 1) : null;
+  };
+  /** The prefix in x = APIRouter(prefix="/v1") */
+  const prefixAt = (key) => {
+    const [target, name] = key.split('#');
+    const file = byRel.get(target);
+    const m = file && /^\w+$/.test(name) ? declarationOf(file, name) : null;
+    if (!m) return '';
+    const [o, c] = balancedRange(getSkeleton(file), m.index + m[0].length - 1);
+    return prefixIn(getCode(file).slice(o + 1, c)) || '';
+  };
+  const prefixIn = (args) => {
+    const text = (args.match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] ?? null;
+    if (text !== null) return text;
+    const named = (args.match(/\b(?:url_)?prefix\s*=\s*([\w.]+)/) || [])[1];
+    return (named && constants.get(named.split('.').pop())) || null;
+  };
   for (const file of pyFiles) {
     const code = getCode(file);
-    if (!code || !/include_router|register_blueprint/.test(code)) continue;
+    if (!code || !/include_router|register_blueprint/.test(code) || isTestSource(rel(file))) continue; // a test mounts a router its own way
     const skeleton = getSkeleton(file);
     const modules = new Map(); // local name -> module path (dotted)
     const importedNames = new Map(); // local alias -> router variable name in its module
@@ -1228,13 +1267,13 @@ function collectPyIncludes(files, pyDependencies) {
         target = rel(file);
         routerVar = first;
       }
-      if (!target) continue;
-      let prefix = (argsCode.match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] ?? null;
-      if (prefix === null) {
-        const named = (argsCode.match(/\b(?:url_)?prefix\s*=\s*([\w.]+)/) || [])[1];
-        const value = named ? constants.get(named.split('.').pop()) : null;
-        if (value) prefix = value;
+      // from app.api.v1 import files_router, which app/api/v1/__init__.py takes from files.py
+      if (!made && (!target || (byRel.has(target) && !declarationOf(byRel.get(target), routerVar)))) {
+        const at = /^\w+$/.test(first) ? declaredAt(file, first) : null;
+        if (at) ({ target, routerVar } = at);
       }
+      if (!target) continue;
+      const prefix = prefixIn(argsCode);
       const key = `${target}#${routerVar}`;
       if (!sites.has(key)) sites.set(key, []);
       const list = pyDependencyList(argsSkel);
@@ -1269,7 +1308,7 @@ function collectPyIncludes(files, pyDependencies) {
     const parent = sameParent ? resolveInclude(list[0].parent, seen) : null;
     const same = list.every(x => x.prefix === list[0].prefix);
     const own = same ? list[0].prefix : null;
-    const prefix = same ? ((parent?.prefix || '') + (own || '')) || null : null;
+    const prefix = same ? ((parent?.prefix || '') + (sameParent ? prefixAt(list[0].parent) : '') + (own || '')) || null : null;
     const ownGuard = list.every(x => x.guarded);
     const value = { ownPrefix: own, guarded: ownGuard || Boolean(parent?.guarded), doubt: list.every(x => x.guarded || x.doubt) ? list.find(x => x.doubt)?.doubt || null : parent?.doubt || null, prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
     out.set(key, value);

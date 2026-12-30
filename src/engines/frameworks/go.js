@@ -196,7 +196,8 @@ export function scanGo(files, ctx) {
       const path = args.length ? pathOf(scope, ...args[0]) : null;
       const rest = args.slice(1);
       if (/^(?:Group|Route|SubGroup|Party)$/.test(verb)) {
-        const lit = args.map(a => literalAt(skel, ...a)).findIndex(Boolean);
+        // a function that is given the group, not one that wraps a handler: e.Group("", auth, func(next echo.HandlerFunc) ...)
+        const lit = args.map(a => literalAt(skel, ...a)).findIndex(l => l && !l.params.some(p => CONTEXT_TYPE.test(p.type) || HANDLER_TYPE.test(p.type)));
         const last = args[args.length - 1];
         const child = childOf(r, path || '', scope.conds, extra);
         // chi: r.Route("/x", func(r chi.Router) {...}), also with a function by name
@@ -489,7 +490,7 @@ export function scanGo(files, ctx) {
   const places = new WeakMap(); // the same line of code sees other things each time its function is called
   let calls = 0;
   const placeOf = (names) => { if (!places.has(names)) places.set(names, ++calls); return places.get(names); };
-  const judged = (g, path, method, kind) => caller.guard(`${placeOf(g.scope.names)}:${g.scope.file.relative}:${g.from}:${g.to}`, scopeOf(g, path, method, kind), g.from, g.to);
+  const judged = (g, path, method, kind, keys) => caller.guard(`${placeOf(g.scope.names)}:${g.scope.file.relative}:${g.from}:${g.to}`, scopeOf(g, path, method, kind), g.from, g.to, keys);
   const label = (g) => getCode(g.scope.file).slice(g.from, g.to).replace(/\s+/g, ' ').slice(0, 60);
 
   const reached = routes.map(e => ({ e, places: placesOf(e) }));
@@ -511,15 +512,17 @@ export function scanGo(files, ctx) {
       const method = e.method;
       let state = null;
       let other = null;
+      let keys = new Set(); // what the middleware so far has left in the context for those who are not signed in
       for (const g of list.flatMap(listed)) {
         const when = holdsFor(g, place.conds);
         if (when === 'no') continue;
-        const v = judged(g, place.path, method, kind);
+        const v = judged(g, place.path, method, kind, keys);
+        if (v.leaves && when === 'yes') keys = new Set([...keys, ...v.leaves]);
         if (v.state === 'checked' && when === 'yes') { state = { auth: 'protected', evidence: `auth middleware ${label(g)}` }; break; }
         if (v.state !== 'open') other = other || { auth: 'unknown', evidence: `middleware ${label(g)}: ${v.state === 'checked' ? 'it is only added under some settings' : v.why || 'could not be shown to turn callers away'}` };
       }
       if (!state) {
-        const v = caller.handler(scopeOf(handlerPiece, place.path, method, kind), handlerPiece.from, handlerPiece.to);
+        const v = caller.handler(scopeOf(handlerPiece, place.path, method, kind), handlerPiece.from, handlerPiece.to, keys);
         if (v.state === 'stop') state = { auth: 'protected', evidence: v.wrapper ? `auth middleware ${v.wrapper}` : 'auth check in handler' };
         else if (v.state === 'unread') other = other || { auth: 'unknown', evidence: 'the handler is given by code that could not be read' };
         else if (v.state === 'late') state = { auth: 'unknown', evidence: 'the check in the handler comes after something was changed' };

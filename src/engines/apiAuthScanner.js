@@ -671,7 +671,8 @@ export function scanApiAuth(file, ctx = {}) {
         const b = paren !== -1 && paren < stmtEnd ? bodyAfterParams(paren) : null;
         return b ? bodyHasAuth(b[0], b[1], routeUrl) : false;
       }
-      const name = (init.match(/^\s*([A-Za-z_$][\w$]*)\s*$/) || [])[1];
+      // listUsers, or withErrors(listUsers, "/users"): the function is read, as one written in place would be
+      const name = (init.match(/^\s*([A-Za-z_$][\w$]*)\s*$/) || init.match(/^\s*[A-Za-z_$][\w$.]*\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/) || [])[1];
       const body = name ? namedFunctionBody(name) : null;
       return body ? bodyHasAuth(body[0], body[1], routeUrl) : false;
     };

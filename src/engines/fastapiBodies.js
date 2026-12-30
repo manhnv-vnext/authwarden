@@ -42,11 +42,15 @@ const EMPTY_DEFAULT = /\bor\b|\bget(?:env)?\s*\([^(),]*,(?!\s*None\b)/;
 const REQUEST_TYPE = /(?:^|[\s.[])(?:Request|HTTPConnection|WebSocket)\b/;
 // Flask: authed(), is_admin(), current_user.is_authenticated, get_current_user()
 const SIGNED_IN = /^(?:[\w.]+\.)?(?:(?:is_|user_is_|is_user_)?(?:user_)?(?:authed|authenticated|logged_?in|signed_?in|admin|superuser|staff|moderator)(?:_user)?|(?:get_|load_|fetch_)?(?:current|logged_?in|session|authenticated)_(?:user|admin|account|member)|get_jwt_identity)\s*\(\s*(?:request|session|g\.user|current_user)?\s*\)$|^(?:flask_login\.)?current_user\.(?:is_)?(?:authenticated|admin|superuser|staff|moderator)$|^(?:flask\.)?g\.(?:current_)?(?:user|account|member|admin|identity|user_id|uid)$/;
-const FLASK_REFUSAL = /\b40[13]\b|\bredirect\s*\(|\bunauthori[sz]ed\b|\bforbidden\b/i;
+const FLASK_REFUSAL = /\b40[13]\b|\bHTTP_40[13]_|^raise\s+[\w.]*(?:PermissionDenied|NotAuthenticated|AuthenticationFailed)\b|\bredirect\s*\(|\bunauthori[sz]ed\b|\bforbidden\b/i;
 const RETURNS_REFUSAL = /^return\b(?=[\s\S]*(?:\b40[13]\b|\bHTTP_40[13]_))/; // return JSONResponse(..., status_code=401)
 // Work done before the caller is checked: it happens for everybody
 const CHANGES_DATA = /\.(?:add|commit|delete|save|create|insert|update_one|execute|publish|enqueue|send)\w*\s*\(/;
 const READS = /^_*(?:get|find|load|fetch|read|select|query|parse|json|loads|dumps|decode|encode|b64|hex|digest|sha\d|new|body|form|stream|auth|is|has|check|validate|verify|require|ensure|from|to|str|int|len|bool|bytes|dict|list|set|tuple|hash|hmac|strip|split|join|lower|upper|startswith|endswith|removeprefix|format|time|now|utcnow|first|one|all|filter|where|log|debug|info|warn|error|exception|print|url_for|redirect|bearer|request|page|browser|session|current|cast|getattr|isinstance)(?![a-z])|^_*(?:get|find|load|fetch|read|is|has|check|verify|validate)[a-z]*(?:_|$)|_from_|(?:digest|identity|headers?|signature)$/;
+// Django: the headers that say who is calling, in request.META
+const META_CREDENTIAL = /^(?:HTTP_(?:\w+_)?(?:AUTHORIZATION|TOKEN|API_?KEY|SIGNATURE|COOKIE|SECRET)|HTTP_X_\w*AUTH\w*)$/;
+const ASKS_REMOTE = /^(?:requests|httpx)\.(?:get|post|put|request)$/;
+const OK_STATUS = String.raw`(?:200|(?:\w+\.)*(?:HTTP_200_OK|OK)|requests\.codes\.(?:ok|OK))`;
 const FLASK_LEAVES = /^(?:return\b|raise\b|(?:flask\.)?abort\s*\()/;
 const MAX_DEPTH = 6;
 const MAX_BODY = 50_000;
@@ -149,11 +153,17 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
     return result;
   };
 
+  /** True when all that a piece of code takes from request.META is what the caller proves himself with. */
+  const metaNamesCaller = (code) => {
+    const keys = [...code.matchAll(/\.META\s*(?:\.\s*get\s*\(|\[)\s*(?:['"]([^'"]*)['"])?/g)].map(m => m[1] || '');
+    return keys.length > 0 && keys.every(k => META_CREDENTIAL.test(k));
+  };
+
   /**
-   * { checked, doubt } for a decorator of a Flask view: does its wrapper call the view only for a
+   * { checked, doubt } for a decorator of a Flask or Django view: does its wrapper call the view only for a
    * caller who is signed in? configured: it is used with brackets, @role_required("staff").
    */
-  const judgeDecorator = (file, fn, configured, functions, depth = 0) => {
+  const judgeDecorator = (file, fn, configured, functions, django = false, depth = 0) => {
     const no = { checked: false, doubt: false };
     if (!fn || fn.body[1] - fn.body[0] > MAX_BODY) return no;
     const skeleton = getSkeleton(file);
@@ -163,17 +173,20 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
       .filter(m => !direct.some(f => f.index <= fn.body[0] + m.index && fn.body[0] + m.index < f.body[1])).map(m => m[1]);
     const given = direct.filter(f => returned.some(r => new RegExp(`\\b${f.name}\\b`).test(r)));
     if (given.length !== 1) return no;
-    if (configured) return depth ? no : judgeDecorator(file, given[0], false, functions, 1);
+    if (configured) return depth ? no : judgeDecorator(file, given[0], false, functions, django, 1);
     const view = parametersOf(skeleton, fn)[0]?.name;
     if (!view) return no;
     const wrapper = given[0];
     const code = getCode(file).slice(...wrapper.body);
     const st = {
       file, depth: 0, at: wrapper.index, cred: new Set(), id: new Set(), who: new Set(), req: new Set(['request']), bad: new Set(),
-      sessionUser: sessionNamesUser(code), open: false, refuses: false, doubt: false, seen: false,
+      sessionUser: django ? keepsUser(code) : sessionNamesUser(code), django, users: new Set(), answers: new Map(),
+      meta: django && metaNamesCaller(code), open: false, refuses: false, doubt: false, seen: false,
       // def call(): return view() inside the wrapper: calling it runs the view as well
       view: new RegExp(`(?<![\\w.])(?:${[view, ...inside.filter(f => wrapper.body[0] <= f.index && f.index < wrapper.body[1]).map(f => f.name)].join('|')})\\b`)
     };
+    // def wrapper(self, request, ...), def wrapper(view, info): the request goes by its place there
+    if (django) for (const p of parametersOf(skeleton, wrapper).slice(0, 2)) if (/^_?(?:req|request)$/.test(p.name)) st.req.add(p.name);
     run(statements(skeleton, ...wrapper.body), st);
     const always = returned.every(r => new RegExp(`\\b${wrapper.name}\\b`).test(r)); // not `if DEBUG: return view`
     const checked = always && !st.open && st.refuses;
@@ -379,7 +392,15 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
     }
   };
 
+  /** Django: request.user is there for everybody, and says itself whether it stands for somebody. */
+  const isDjangoUser = (text, st) => st.users.has(text) || (/^\w+\.user$/.test(text) && st.req.has(text.split('.')[0]));
+
   const isId = (text, st) => {
+    if (st.django) {
+      const u = text.match(/^(\w+(?:\.user)?)\.(?:is_authenticated|is_staff|is_superuser|pk|id)$/);
+      if (u && isDjangoUser(u[1], st)) return true;
+      if (/^\w+\.user\b/.test(text) || st.users.has(text.split('.')[0])) return false;
+    }
     if (st.view && (SIGNED_IN.test(text) || (st.sessionUser && /^(?:flask\.)?session\s*(?:\[[^\]]*\]|\.get\s*\([^()]*\))$/.test(text)))) return true;
     const m = text.match(/^(\w+)((?:\.\w+|\[[^\]]*\]|\.get\s*\([^()]*\))*)$/);
     if (m && st.id.has(m[1]) && !st.bad.has(m[1])) return true;
@@ -393,7 +414,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
     const asked = bare(text).match(/^(?:\w+\.)*is_(?:anonymous|guest)\s*\(\s*(\w+)\s*\)$/); // is_anonymous(caller)
     if (asked) return (st.who.has(asked[1]) || st.id.has(asked[1])) && !st.bad.has(asked[1]);
     const m = bare(text).match(/^(\w+(?:\.\w+)*)\.(?:is_)?(?:anonymous|guest)(?:\s*\(\s*\))?$/);
-    return Boolean(m && isId(m[1], st));
+    return Boolean(m && (st.django ? isDjangoUser(m[1], st) : isId(m[1], st)));
   };
 
   /** 'lookup' for find_user(token), 'verify' for verify_key(token); null for anything else, also bearer(header). */
@@ -427,7 +448,19 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
     return hasWord(name, LOOKUP) || hasWord(name, IDENTITY) ? 'lookup' : null;
   };
   const isAsync = (callee, st) => callee !== ')' && resolve(st.file, callee, st.at).some(d => d?.index !== undefined && functionAt(d.file, d.index)?.async);
-  const headerOf = (text, st) => [...st.req].some(r => new RegExp(`(?<![\\w.])${r}\\s*\\.\\s*(?:headers|cookies)\\b`).test(text));
+  const headerOf = (text, st) => [...st.req].some(r => new RegExp(`(?<![\\w.])${r}\\s*\\.\\s*(?:headers|cookies${st.django ? '|COOKIES' : ''}${st.meta ? '|META' : ''})\\b`).test(text));
+
+  /**
+   * What a service that was sent the caller's credential has answered: 'yes' for a condition that holds
+   * only when it said 200, 'no' for one that holds whenever it did not. answers: name -> 'reply' | 'status'
+   */
+  const answered = (text, st) => {
+    if (!st.answers?.size) return null;
+    const ok = text.match(/^(not\s+)?(\w+)\.ok$/);
+    if (ok) return st.answers.get(ok[2]) === 'reply' ? (ok[1] ? 'no' : 'yes') : null;
+    const m = text.match(new RegExp(`^(\\w+)(\\.status_code)?\\s*(==|!=)\\s*${OK_STATUS}$`));
+    return m && st.answers.get(m[1]) === (m[2] ? 'reply' : 'status') ? (m[3] === '==' ? 'yes' : 'no') : null;
+  };
 
   /** Notes that a handler looks at who is calling. */
   const asked = (st, verdict) => {
@@ -439,6 +472,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
   const known = (cond, st) => asked(st, isKnown(cond, st));
   const isKnown = (cond, st) => splitWord(bare(cond), 'or').every(alt => splitWord(alt, 'and').some(part => {
     const p = bare(part);
+    if (answered(p, st)) return answered(p, st) === 'yes';
     if (/^not\b/.test(p)) return isAnonymous(p.slice(3), st);
     if (isAnonymous(p, st)) return false;
     if (st.view && st.sessionUser && /^(['"])\s*\1\s+in\s+(?:flask\.)?session$/.test(p)) return true;
@@ -455,6 +489,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
       if (splitWord(alt, 'and').length > 1) continue;
       const p = bare(alt);
       if (isAnonymous(p, st)) return 'found';
+      if (answered(p, st) === 'no') return 'checked';
       if (st.view && st.sessionUser && /^(['"])\s*\1\s+not\s+in\s+(?:flask\.)?session$/.test(p)) return 'found';
       if (/^not\b/.test(p)) {
         const inner = bare(p.slice(3));
@@ -552,6 +587,17 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
     const value = bare(m[2]).replace(/^await\s+/, '');
     const mixed = splitWord(value, 'or').length > 1 || splitWord(value, 'if').length > 1;
     if (/^None$/.test(value)) return;
+    if (st.answers) names.forEach(n => { st.answers.delete(n); st.users.delete(n); });
+    if (st.django && names.length === 1 && !mixed) {
+      if (/^args\[[01]\]$/.test(value)) { st.req.add(names[0]); return; }
+      if (isDjangoUser(value, st)) { st.users.add(names[0]); return; }
+    }
+    if (st.answers && names.length === 1 && !mixed) {
+      const call = callsIn(value)[0];
+      const status = value.match(/^(\w+)\.status_code$/);
+      if (call?.at === 0 && call.end === value.length - 1 && ASKS_REMOTE.test(call.callee) && (mentions(call.args, st.cred) || headerOf(call.args, st))) st.answers.set(names[0], 'reply');
+      else if (status && st.answers.get(status[1]) === 'reply') st.answers.set(names[0], 'status');
+    }
     if (st.unsafe === st.at) { names.forEach(n => st.bad.add(n)); return; }
     if (!mixed && (asks(m[2], st) || isId(value, st))) names.forEach(n => st.id.add(n));
     else if ((headerOf(value, st) || mentions(value, st.cred)) && !(mixed && asks(splitWord(value, 'or')[0], st))) names.forEach(n => st.cred.add(n));

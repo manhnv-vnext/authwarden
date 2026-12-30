@@ -372,7 +372,12 @@ export function scanNest(files, ctx) {
       const args = argsOf(skel, prefix.index + prefix[0].length - 1);
       app.prefix = (args[0] && names.textOf(file, ...args[0])) || app.prefix;
       const exclude = args[1] && skel[args[1][0]] === '{' ? property(skel, code, args[1][0], 'exclude') : null;
-      if (exclude) app.excluded = [...code.slice(exclude.from, exclude.to).matchAll(/['"`]([^'"`]*)['"`]/g)].map(m => m[1]);
+      if (exclude) {
+        // exclude: ['health'], or a list that has a name: exclude: excludePaths
+        const id = skel.slice(exclude.from, exclude.to).match(/^\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)?)\s*$/);
+        const list = (id && names.valueOf(file, id[1], exclude.from)) || { file, from: exclude.from, to: exclude.to };
+        app.excluded = [...getCode(list.file).slice(list.from, list.to).matchAll(/['"`]([^'"`]*)['"`]/g)].map(m => m[1]);
+      }
     }
     const versioning = skel.match(/\.\s*enableVersioning\s*\(/);
     if (versioning) {
@@ -388,6 +393,11 @@ export function scanNest(files, ctx) {
     for (const m of skel.matchAll(/\.\s*useGlobalGuards\s*\(/g)) for (const arg of argsOf(skel, m.index + m[0].length - 1)) app.guards.push(guardAt(file, arg, 'for the whole app'));
   };
 
+  // A file that only sets the app up may import nothing but its type, from @nestjs/platform-express
+  for (const file of sources) if (!own.includes(file) && /\.\s*(?:setGlobalPrefix|useGlobalGuards|enableVersioning)\s*\(/.test(getSkeleton(file) || '')) {
+    const app = appOf(file);
+    if (app) readSettings(file, getSkeleton(file), getCode(file), app);
+  }
   for (const file of own) {
     const skel = getSkeleton(file);
     const code = getCode(file);

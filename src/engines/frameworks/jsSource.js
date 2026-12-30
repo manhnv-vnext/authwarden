@@ -351,6 +351,15 @@ export function jsNames(project) {
     return null;
   };
 
+  /** enum RouteKey { Asset = 'assets' }: the place of its members, or null. */
+  const enumOf = (file, name) => {
+    const bound = read(file).bindings.get(name);
+    const at = bound && bound.exported && bound.exported !== '*' ? bound : { file, exported: name };
+    const skel = getSkeleton(at.file);
+    const m = new RegExp(`\\benum\\s+${escapeRe(at.exported)}\\s*\\{`).exec(skel);
+    return m ? { file: at.file, from: m.index + m[0].length - 1, isEnum: true } : null;
+  };
+
   /** The value of `name` or `object.member` seen from a file: a namespace import, an imported object, or an object of the file. */
   const valueOf = (file, dotted, before = Infinity) => {
     const [name, member] = dotted.replace(/\s+/g, '').split('.');
@@ -360,12 +369,20 @@ export function jsNames(project) {
       const direct = declaration(bound.file, member);
       if (direct) return direct;
     }
-    const owner = declaration(file, name, before);
+    const owner = declaration(file, name, before) || enumOf(file, name);
     if (!owner) return null;
     const skel = getSkeleton(owner.file);
     const made = skel.slice(owner.from).match(/^new\s+([A-Za-z_$][\w$]*)/) || skel.slice(owner.from).match(/^class\s+([A-Za-z_$][\w$]*)/);
     if (made) return classMember(owner.file, made[1], member);
     if (skel[owner.from] !== '{') return null;
+    if (owner.isEnum) {
+      const end = closeOf(skel, owner.from);
+      const m = new RegExp(`(?<![\\w$.])${escapeRe(member)}\\s*=\\s*`).exec(skel.slice(owner.from, end));
+      if (!m) return null;
+      const from = owner.from + m.index + m[0].length;
+      const comma = skel.slice(from, end).search(/[,\n]/);
+      return { file: owner.file, from, to: comma === -1 ? end : from + comma, name: member };
+    }
     const prop = property(skel, getCode(owner.file), owner.from, member);
     if (!prop) return null;
     const id = !prop.method && skel.slice(prop.from, prop.to).match(/^[A-Za-z_$][\w$]*$/);

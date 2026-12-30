@@ -242,7 +242,7 @@ export function scanDjango(files, ctx = {}) {
   };
 
   // ── Settings: DRF default permissions, LoginRequiredMiddleware, ROOT_URLCONF ──
-  const settings = { permissionDefaults: [], loginMiddleware: [], rootUrlconf: null };
+  const settings = { permissionDefaults: [], withoutPermissions: [], loginMiddleware: [], rootUrlconf: null };
   for (const rel of pyRels) {
     const info = infoOf(rel);
     const rf = /\bREST_FRAMEWORK\s*=\s*\{/.exec(info.skeleton);
@@ -271,6 +271,10 @@ export function scanDjango(files, ctx = {}) {
         } else {
           settings.permissionDefaults.push({ rel, names: null, dynamic: true });
         }
+      } else {
+        // Without the key DRF lets everyone in; it may also be set further on, or come from another dict
+        const own = info.skeleton.slice(open, close + 1);
+        settings.withoutPermissions.push({ rel, sure: !/\*\*/.test(own) && !/\bREST_FRAMEWORK\s*(?:\[|\.|\|=)/.test(info.skeleton) });
       }
     }
     const mw = /\bMIDDLEWARE\s*=\s*([[(])/.exec(info.skeleton);
@@ -290,10 +294,13 @@ export function scanDjango(files, ctx = {}) {
     ? settings.loginMiddleware[0] : null;
   const permissionDefault = (() => {
     const found = settings.permissionDefaults;
-    if (!found.length) return null;
+    const without = settings.withoutPermissions;
+    if (!found.length) return without.length && without.every(s => s.sure) ? { rel: without[0].rel, names: ['AllowAny'], implied: true } : null;
     const key = (s) => s.dynamic || !s.names ? 'dynamic' : [...s.names].sort().join(',');
     return found.every(s => key(s) === key(found[0])) ? found[0] : { rel: found[0].rel, names: null, dynamic: true };
   })();
+
+  const defaultSource = () => permissionDefault.implied ? `${permissionDefault.rel}, DRF's default without DEFAULT_PERMISSION_CLASSES` : `DEFAULT_PERMISSION_CLASSES in ${permissionDefault.rel}`;
 
   /** Verdict for a DRF permission list: protected / unprotected / unknown / partial (read-only anonymous). */
   const judgePermissions = (names, source) => {
@@ -685,9 +692,30 @@ export function scanDjango(files, ctx = {}) {
     return names.find(n => /^[\w.]+$/.test(n) && extraAuth.test(n)) || null;
   };
 
+  /** The name of a decorator written by the project whose wrapper turns away everyone who is not signed in, or null. */
+  const projectGuards = new Map();
+  const projectGuard = (dec, info, applied = null) => {
+    const last = dec.name.split('.').pop();
+    const file = ctx.project?.pyDependencies && byRel.get(info.rel);
+    if (!file || !dec.name) return null;
+    let name = applied || dec.name;
+    let call = applied ? '' : /^[\w.]+\s*\(/.test(dec.expr || '') ? '(' : '';
+    if (!applied && last === 'method_decorator') {
+      const inner = dec.argsSkel.match(/^\s*([\w.]+)\s*(\()?/);
+      if (!inner) return null;
+      name = inner[1];
+      call = inner[2] || '';
+    }
+    if (resolveChain(name.split('.'), info).kind !== 'function') return null;
+    const key = `${info.rel}:${name}${call}`;
+    if (!projectGuards.has(key)) projectGuards.set(key, ctx.project.pyDependencies.decoratorGuard(file, `@${name}${call}`, true)?.checked || null);
+    return projectGuards.get(key);
+  };
+
   /** The guard a decorator declares, or null. `onClass` for class decorators. */
   const decoratorGuard = (dec, info, methods) => {
-    const listed = listedGuard(dec);
+    const own = projectGuard(dec, info);
+    const listed = listedGuard(dec) || own;
     const parts = dec.name.split('.');
     const resolved = resolveChain(parts, info);
     const last = resolved.kind === 'external' ? resolved.dotted.split('.').pop() : parts[parts.length - 1];
@@ -793,7 +821,7 @@ export function scanDjango(files, ctx = {}) {
     }
     if (isApiView) {
       if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings' };
-      return settlePartial(judgePermissions(permissionDefault.names, `DEFAULT_PERMISSION_CLASSES in ${permissionDefault.rel}`), methods);
+      return settlePartial(judgePermissions(permissionDefault.names, defaultSource()), methods);
     }
     return { auth: 'unprotected', evidence: `no auth decorator on ${fn.name} (${fn.rel})` };
   };
@@ -1036,6 +1064,8 @@ export function scanDjango(files, ctx = {}) {
         continue;
       }
       if (base.last === 'object') continue;
+      // DRF's pagination classes and its mixins for list(), create() and the like have no dispatch()
+      if (/^rest_framework\.(?:pagination|mixins)\./.test(base.resolved.dotted || '')) continue;
       // An external base we cannot read may guard, or may shadow a later mixin.
       unknown = unknown || { auth: 'unknown', evidence: `base class ${base.expr} of ${cls.name} could not be resolved` };
       if (!blockedBy) blockedBy = 'unknown';
@@ -1056,7 +1086,7 @@ export function scanDjango(files, ctx = {}) {
     }
     if (isDrf) {
       if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings' };
-      const verdict = settlePartial(judgePermissions(permissionDefault.names, `DEFAULT_PERMISSION_CLASSES in ${permissionDefault.rel}`), methods);
+      const verdict = settlePartial(judgePermissions(permissionDefault.names, defaultSource()), methods);
       return dispatchOverride && verdict.auth === 'protected' ? overrideUnknown : verdict;
     }
     return { auth: 'unprotected', evidence: `no auth mixin or decorator on ${cls.name} (${cls.rel})` };
@@ -1081,9 +1111,9 @@ export function scanDjango(files, ctx = {}) {
       const lines = classMethodDecorators(cls, handler);
       const decs = lines.map(line => {
         const m = line.match(/^@([\w.]+)\s*(\()?/);
-        return m ? { name: m[1], argsSkel: m[2] ? line.slice(line.indexOf('(') + 1, line.lastIndexOf(')')) : '', argsCode: '' } : null;
+        return m ? { name: m[1], expr: line.slice(1), argsSkel: m[2] ? line.slice(line.indexOf('(') + 1, line.lastIndexOf(')')) : '', argsCode: '' } : null;
       }).filter(Boolean);
-      if (lines.some(line => /\b(?:login_required|permission_required|staff_member_required)\b/.test(line)) || decs.some(listedGuard)) {
+      if (lines.some(line => /\b(?:login_required|permission_required|staff_member_required)\b/.test(line)) || decs.some(d => listedGuard(d) || projectGuard(d, info))) {
         if (handler === 'dispatch') return { ...verdict, auth: 'protected', perMethod: undefined, evidence: `auth decorator on ${cls.name}.dispatch (${cls.rel})` };
         guarded.add(handler.toUpperCase());
         continue;
@@ -1229,7 +1259,7 @@ export function scanDjango(files, ctx = {}) {
           const methods = dictKeys;
           if (DRF_BASES.has(last)) {
             if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings', methods, viewName: last, middlewareExempt: true };
-            const verdict = settlePartial(judgePermissions(permissionDefault.names, `DEFAULT_PERMISSION_CLASSES in ${permissionDefault.rel}`), methods);
+            const verdict = settlePartial(judgePermissions(permissionDefault.names, defaultSource()), methods);
             return { ...verdict, methods, viewName: last, middlewareExempt: true };
           }
           return { auth: 'unprotected', evidence: `Django generic view ${last} without an auth mixin`, methods, viewName: last };

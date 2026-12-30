@@ -6612,5 +6612,671 @@
       "POST /orders/ unknown",
       "AUTH-002 MEDIUM LOW"
     ]
+  },
+  {
+    "name": "django: a decorator on the method asks another service about the token",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", OrderView.as_view()),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.pagination import LimitOffsetPagination",
+        "from shop.guards import signed_in",
+        "",
+        "class OrderView(APIView, LimitOffsetPagination):",
+        "    @signed_in",
+        "    def post(self, request, user=None):",
+        "        Order.objects.create(owner=user)",
+        "        return Response({}, status=201)",
+        ""
+      ],
+      "shop/guards.py": [
+        "import requests",
+        "from functools import wraps",
+        "from rest_framework import status",
+        "",
+        "def signed_in(func):",
+        "    @wraps(func)",
+        "    def inner(*args, **kwargs):",
+        "        try:",
+        "            request = args[1]",
+        "            if \"HTTP_AUTHORIZATION\" in request.META and request.META.get(\"HTTP_AUTHORIZATION\")[0:7] == \"Bearer \":",
+        "                token = request.META.get(\"HTTP_AUTHORIZATION\")[7:]",
+        "                payload = {\"token\": token}",
+        "                reply = requests.post(settings.VERIFY_URL, json=payload)",
+        "                code = reply.status_code",
+        "                if code == status.HTTP_200_OK:",
+        "                    kwargs[\"user\"] = User.objects.get(email=jwt.decode(token, options={\"verify_signature\": False})[\"sub\"])",
+        "                    return func(*args, **kwargs)",
+        "            return Response({}, status=status.HTTP_401_UNAUTHORIZED)",
+        "        except (DecodeError, User.DoesNotExist):",
+        "            return Response({}, status=status.HTTP_401_UNAUTHORIZED)",
+        "    return inner",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "django: the same decorator, the answer of the service is not looked at",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", OrderView.as_view()),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.pagination import LimitOffsetPagination",
+        "from shop.guards import signed_in",
+        "",
+        "class OrderView(APIView, LimitOffsetPagination):",
+        "    @signed_in",
+        "    def post(self, request, user=None):",
+        "        Order.objects.create(owner=user)",
+        "        return Response({}, status=201)",
+        ""
+      ],
+      "shop/guards.py": [
+        "import requests",
+        "from functools import wraps",
+        "from rest_framework import status",
+        "",
+        "def signed_in(func):",
+        "    @wraps(func)",
+        "    def inner(*args, **kwargs):",
+        "        try:",
+        "            request = args[1]",
+        "            if \"HTTP_AUTHORIZATION\" in request.META and request.META.get(\"HTTP_AUTHORIZATION\")[0:7] == \"Bearer \":",
+        "                token = request.META.get(\"HTTP_AUTHORIZATION\")[7:]",
+        "                payload = {\"token\": token}",
+        "                reply = requests.post(settings.VERIFY_URL, json=payload)",
+        "                code = reply.status_code",
+        "                if reply is not None:",
+        "                    kwargs[\"user\"] = User.objects.get(email=jwt.decode(token, options={\"verify_signature\": False})[\"sub\"])",
+        "                    return func(*args, **kwargs)",
+        "            return Response({}, status=status.HTTP_401_UNAUTHORIZED)",
+        "        except (DecodeError, User.DoesNotExist):",
+        "            return Response({}, status=status.HTTP_401_UNAUTHORIZED)",
+        "    return inner",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "django: the same decorator goes on when the service said no",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", OrderView.as_view()),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.pagination import LimitOffsetPagination",
+        "from shop.guards import signed_in",
+        "",
+        "class OrderView(APIView, LimitOffsetPagination):",
+        "    @signed_in",
+        "    def post(self, request, user=None):",
+        "        Order.objects.create(owner=user)",
+        "        return Response({}, status=201)",
+        ""
+      ],
+      "shop/guards.py": [
+        "import requests",
+        "from functools import wraps",
+        "from rest_framework import status",
+        "",
+        "def signed_in(func):",
+        "    @wraps(func)",
+        "    def inner(*args, **kwargs):",
+        "        try:",
+        "            request = args[1]",
+        "            if \"HTTP_AUTHORIZATION\" in request.META and request.META.get(\"HTTP_AUTHORIZATION\")[0:7] == \"Bearer \":",
+        "                token = request.META.get(\"HTTP_AUTHORIZATION\")[7:]",
+        "                payload = {\"token\": token}",
+        "                reply = requests.post(settings.VERIFY_URL, json=payload)",
+        "                code = reply.status_code",
+        "                if code != status.HTTP_200_OK:",
+        "                    kwargs[\"user\"] = User.objects.get(email=jwt.decode(token, options={\"verify_signature\": False})[\"sub\"])",
+        "                    return func(*args, **kwargs)",
+        "            return Response({}, status=status.HTTP_401_UNAUTHORIZED)",
+        "        except (DecodeError, User.DoesNotExist):",
+        "            return Response({}, status=status.HTTP_401_UNAUTHORIZED)",
+        "    return inner",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "django: the same decorator runs the view at the end after all",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", OrderView.as_view()),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.pagination import LimitOffsetPagination",
+        "from shop.guards import signed_in",
+        "",
+        "class OrderView(APIView, LimitOffsetPagination):",
+        "    @signed_in",
+        "    def post(self, request, user=None):",
+        "        Order.objects.create(owner=user)",
+        "        return Response({}, status=201)",
+        ""
+      ],
+      "shop/guards.py": [
+        "import requests",
+        "from functools import wraps",
+        "from rest_framework import status",
+        "",
+        "def signed_in(func):",
+        "    @wraps(func)",
+        "    def inner(*args, **kwargs):",
+        "        try:",
+        "            request = args[1]",
+        "            if \"HTTP_AUTHORIZATION\" in request.META and request.META.get(\"HTTP_AUTHORIZATION\")[0:7] == \"Bearer \":",
+        "                token = request.META.get(\"HTTP_AUTHORIZATION\")[7:]",
+        "                payload = {\"token\": token}",
+        "                reply = requests.post(settings.VERIFY_URL, json=payload)",
+        "                code = reply.status_code",
+        "                if code == 200:",
+        "                    kwargs[\"user\"] = User.objects.get(email=jwt.decode(token, options={\"verify_signature\": False})[\"sub\"])",
+        "                    return func(*args, **kwargs)",
+        "            return func(*args, **kwargs)",
+        "        except (DecodeError, User.DoesNotExist):",
+        "            return Response({}, status=status.HTTP_401_UNAUTHORIZED)",
+        "    return inner",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "django: the service is sent the client address, not a credential",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", OrderView.as_view()),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.pagination import LimitOffsetPagination",
+        "from shop.guards import signed_in",
+        "",
+        "class OrderView(APIView, LimitOffsetPagination):",
+        "    @signed_in",
+        "    def post(self, request, user=None):",
+        "        Order.objects.create(owner=user)",
+        "        return Response({}, status=201)",
+        ""
+      ],
+      "shop/guards.py": [
+        "import requests",
+        "from functools import wraps",
+        "from rest_framework import status",
+        "",
+        "def signed_in(func):",
+        "    @wraps(func)",
+        "    def inner(*args, **kwargs):",
+        "        try:",
+        "            request = args[1]",
+        "            if \"REMOTE_ADDR\" in request.META and request.META.get(\"REMOTE_ADDR\")[0:7] == \"Bearer \":",
+        "                token = request.META.get(\"REMOTE_ADDR\")[7:]",
+        "                payload = {\"token\": token}",
+        "                reply = requests.post(settings.VERIFY_URL, json=payload)",
+        "                code = reply.status_code",
+        "                if code == 200:",
+        "                    kwargs[\"user\"] = User.objects.get(email=jwt.decode(token, options={\"verify_signature\": False})[\"sub\"])",
+        "                    return func(*args, **kwargs)",
+        "            return Response({}, status=status.HTTP_401_UNAUTHORIZED)",
+        "        except (DecodeError, User.DoesNotExist):",
+        "            return Response({}, status=status.HTTP_401_UNAUTHORIZED)",
+        "    return inner",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "django: DRF view, settings without permission classes: open to everyone",
+    "want": "unprotected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", OrderView.as_view()),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.pagination import LimitOffsetPagination",
+        "from shop.guards import signed_in",
+        "",
+        "class OrderView(APIView, LimitOffsetPagination):",
+        "    def post(self, request, user=None):",
+        "        Order.objects.create(owner=user)",
+        "        return Response({}, status=201)",
+        ""
+      ],
+      "shop/guards.py": [
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "django: DRF view, the permission classes may be added to the settings later",
+    "want": "unknown",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        "REST_FRAMEWORK[\"DEFAULT_PERMISSION_CLASSES\"] = load()"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import OrderView",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", OrderView.as_view()),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.pagination import LimitOffsetPagination",
+        "from shop.guards import signed_in",
+        "",
+        "class OrderView(APIView, LimitOffsetPagination):",
+        "    def post(self, request, user=None):",
+        "        Order.objects.create(owner=user)",
+        "        return Response({}, status=201)",
+        ""
+      ],
+      "shop/guards.py": [
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "django: own decorator asks request.user.is_authenticated",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import orders",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", orders),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from shop.guards import signed_in",
+        "",
+        "@signed_in",
+        "def orders(request):",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return JsonResponse({})",
+        ""
+      ],
+      "shop/guards.py": [
+        "from functools import wraps",
+        "",
+        "def signed_in(func):",
+        "    @wraps(func)",
+        "    def inner(request, *args, **kwargs):",
+        "        if not request.user.is_authenticated:",
+        "            return JsonResponse({}, status=401)",
+        "        return func(request, *args, **kwargs)",
+        "    return inner",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /orders protected"
+    ]
+  },
+  {
+    "name": "django: own decorator raises PermissionDenied for a user who is not staff",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import orders",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", orders),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from shop.guards import signed_in",
+        "",
+        "@signed_in",
+        "def orders(request):",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return JsonResponse({})",
+        ""
+      ],
+      "shop/guards.py": [
+        "from functools import wraps",
+        "",
+        "def signed_in(func):",
+        "    @wraps(func)",
+        "    def inner(request, *args, **kwargs):",
+        "        user = request.user",
+        "        if user.is_staff:",
+        "            return func(request, *args, **kwargs)",
+        "        raise PermissionDenied",
+        "    return inner",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /orders protected"
+    ]
+  },
+  {
+    "name": "django: own decorator tests request.user, which is always there",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import orders",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", orders),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from shop.guards import signed_in",
+        "",
+        "@signed_in",
+        "def orders(request):",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return JsonResponse({})",
+        ""
+      ],
+      "shop/guards.py": [
+        "from functools import wraps",
+        "",
+        "def signed_in(func):",
+        "    @wraps(func)",
+        "    def inner(request, *args, **kwargs):",
+        "        if not request.user:",
+        "            return JsonResponse({}, status=401)",
+        "        return func(request, *args, **kwargs)",
+        "    return inner",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /orders unknown"
+    ]
+  },
+  {
+    "name": "django: own decorator tests user, taken from request.user",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import orders",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", orders),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from shop.guards import signed_in",
+        "",
+        "@signed_in",
+        "def orders(request):",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return JsonResponse({})",
+        ""
+      ],
+      "shop/guards.py": [
+        "from functools import wraps",
+        "",
+        "def signed_in(func):",
+        "    @wraps(func)",
+        "    def inner(request, *args, **kwargs):",
+        "        user = request.user",
+        "        if user is None:",
+        "            return JsonResponse({}, status=401)",
+        "        return func(request, *args, **kwargs)",
+        "    return inner",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /orders unknown"
+    ]
+  },
+  {
+    "name": "django: own decorator only refuses signed-in users without a plan",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import orders",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", orders),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from shop.guards import signed_in",
+        "",
+        "@signed_in",
+        "def orders(request):",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return JsonResponse({})",
+        ""
+      ],
+      "shop/guards.py": [
+        "from functools import wraps",
+        "",
+        "def signed_in(func):",
+        "    @wraps(func)",
+        "    def inner(request, *args, **kwargs):",
+        "        if request.user.is_authenticated and not request.user.plan:",
+        "            return JsonResponse({}, status=403)",
+        "        return func(request, *args, **kwargs)",
+        "    return inner",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /orders unknown"
+    ]
+  },
+  {
+    "name": "django: own decorator only logs the caller",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from shop.views import orders",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", orders),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from shop.guards import signed_in",
+        "",
+        "@signed_in",
+        "def orders(request):",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return JsonResponse({})",
+        ""
+      ],
+      "shop/guards.py": [
+        "from functools import wraps",
+        "",
+        "def signed_in(func):",
+        "    @wraps(func)",
+        "    def inner(request, *args, **kwargs):",
+        "        logger.info(request.user.is_authenticated)",
+        "        return func(request, *args, **kwargs)",
+        "    return inner",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /orders unknown"
+    ]
   }
 ]

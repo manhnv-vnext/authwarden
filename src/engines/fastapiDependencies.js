@@ -454,12 +454,12 @@ export function createPyDependencies(files, extraAuth = null) {
    * project wrote itself: { checked: name } when one always turns such a caller away, { doubt: name }
    * when one may, null otherwise. text: the lines between @bp.route(...) and the def.
    */
-  const decoratorGuard = (file, text) => {
+  const decoratorGuard = (file, text, django = false) => {
     let doubt = null;
     for (const m of text.matchAll(/^[ \t]*@([A-Za-z_][\w.]*)[ \t]*(\()?/gm)) {
       const defs = definitionsOf(file, m[1]);
       if (!defs.length || defs.some(d => d?.index === undefined)) continue;
-      const verdicts = defs.map(d => bodies.judgeDecorator(d.file, scopes.functionAt(d.file, d.index), Boolean(m[2]), scopes.functionsOf(d.file)));
+      const verdicts = defs.map(d => bodies.judgeDecorator(d.file, scopes.functionAt(d.file, d.index), Boolean(m[2]), scopes.functionsOf(d.file), django));
       if (verdicts.every(v => v.checked)) return { checked: m[1] };
       if (verdicts.some(v => v.checked || v.doubt)) doubt = doubt || m[1];
     }
