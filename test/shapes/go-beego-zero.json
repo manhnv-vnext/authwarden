@@ -1,0 +1,783 @@
+[
+  {
+    "name": "go: Beego, an action with no check",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        ")",
+        "",
+        "func main() {",
+        "\tweb.Router(\"/orders\", &OrderController{}, \"post:Create\")",
+        "\tweb.Run()",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Beego, an action that aborts without a session",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        ")",
+        "",
+        "func main() {",
+        "\tweb.Router(\"/orders\", &OrderController{}, \"post:Create\")",
+        "\tweb.Run()",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tif c.GetSession(\"user_id\") == nil {",
+        "\t\tc.Abort(\"401\")",
+        "\t}",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: Beego, an action that only logs a missing session",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        ")",
+        "",
+        "func main() {",
+        "\tweb.Router(\"/orders\", &OrderController{}, \"post:Create\")",
+        "\tweb.Run()",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tif c.GetSession(\"user_id\") == nil {",
+        "\t\tlogs.Info(\"anonymous\")",
+        "\t}",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Beego, a parameter called user_id is not a session",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        ")",
+        "",
+        "func main() {",
+        "\tweb.Router(\"/orders\", &OrderController{}, \"post:Create\")",
+        "\tweb.Run()",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tif c.GetString(\"user_id\") == \"\" {",
+        "\t\tc.Abort(\"401\")",
+        "\t}",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Beego, Prepare() of the base redirects and stops",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        ")",
+        "",
+        "func main() {",
+        "\tweb.Router(\"/orders\", &OrderController{}, \"post:Create\")",
+        "\tweb.Run()",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tBaseController",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}",
+        "",
+        "type BaseController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *BaseController) Prepare() {",
+        "\tif c.GetSession(\"user_id\") == nil {",
+        "\t\tc.Redirect(\"/login\", 302)",
+        "\t\tc.StopRun()",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: Beego, Prepare() of the base only reads the user",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        ")",
+        "",
+        "func main() {",
+        "\tweb.Router(\"/orders\", &OrderController{}, \"post:Create\")",
+        "\tweb.Run()",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tBaseController",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}",
+        "",
+        "type BaseController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *BaseController) Prepare() {",
+        "\tc.Data[\"user\"] = c.GetSession(\"user_id\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Beego, a filter over everything",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        "\t\"github.com/beego/beego/v2/server/web/context\"",
+        ")",
+        "",
+        "func main() {",
+        "\tweb.InsertFilter(\"/*\", web.BeforeRouter, requireUser)",
+        "\tweb.Router(\"/orders\", &OrderController{}, \"post:Create\")",
+        "\tweb.Run()",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}",
+        "",
+        "func requireUser(ctx *context.Context) {",
+        "\tuser, err := users.FromToken(ctx.Input.Header(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tctx.Abort(401, \"sign in\")",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: Beego, a filter over another path",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        "\t\"github.com/beego/beego/v2/server/web/context\"",
+        ")",
+        "",
+        "func main() {",
+        "\tweb.InsertFilter(\"/admin/*\", web.BeforeRouter, requireUser)",
+        "\tweb.Router(\"/orders\", &OrderController{}, \"post:Create\")",
+        "\tweb.Run()",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}",
+        "",
+        "func requireUser(ctx *context.Context) {",
+        "\tuser, err := users.FromToken(ctx.Input.Header(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tctx.Abort(401, \"sign in\")",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Beego, a filter that runs after the action",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        "\t\"github.com/beego/beego/v2/server/web/context\"",
+        ")",
+        "",
+        "func main() {",
+        "\tweb.InsertFilter(\"/*\", web.FinishRouter, requireUser)",
+        "\tweb.Router(\"/orders\", &OrderController{}, \"post:Create\")",
+        "\tweb.Run()",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}",
+        "",
+        "func requireUser(ctx *context.Context) {",
+        "\tuser, err := users.FromToken(ctx.Input.Header(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tctx.Abort(401, \"sign in\")",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Beego, a filter that only sets a status",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        "\t\"github.com/beego/beego/v2/server/web/context\"",
+        ")",
+        "",
+        "func main() {",
+        "\tweb.InsertFilter(\"/*\", web.BeforeRouter, requireUser)",
+        "\tweb.Router(\"/orders\", &OrderController{}, \"post:Create\")",
+        "\tweb.Run()",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}",
+        "",
+        "func requireUser(ctx *context.Context) {",
+        "\tuser, err := users.FromToken(ctx.Input.Header(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tctx.Output.SetStatus(401)",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Beego, a namespace with NSBefore",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        "\t\"github.com/beego/beego/v2/server/web/context\"",
+        ")",
+        "",
+        "func init() {",
+        "\tns := web.NewNamespace(\"/v1\",",
+        "\t\tweb.NSBefore(requireUser),",
+        "\t\tweb.NSNamespace(\"/shop\", web.NSRouter(\"/orders\", &OrderController{}, \"post:Create\")),",
+        "\t)",
+        "\tweb.AddNamespace(ns)",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}",
+        "",
+        "func requireUser(ctx *context.Context) {",
+        "\tuser, err := users.FromToken(ctx.Input.Header(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tctx.Abort(401, \"sign in\")",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /v1/shop/orders protected"
+    ]
+  },
+  {
+    "name": "go: Beego, a namespace without a filter",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        "\t\"github.com/beego/beego/v2/server/web/context\"",
+        ")",
+        "",
+        "func init() {",
+        "\tns := web.NewNamespace(\"/v1\",",
+        "\t\tweb.NSNamespace(\"/shop\", web.NSRouter(\"/orders\", &OrderController{}, \"post:Create\")),",
+        "\t)",
+        "\tweb.AddNamespace(ns)",
+        "}",
+        "",
+        "type OrderController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "func (c *OrderController) Create() {",
+        "\tstore.Save(c.GetString(\"item\"))",
+        "\tc.ServeJSON()",
+        "}",
+        "",
+        "func requireUser(ctx *context.Context) {",
+        "\tuser, err := users.FromToken(ctx.Input.Header(\"Authorization\"))",
+        "\tif err != nil || user == nil {",
+        "\t\tctx.Abort(401, \"sign in\")",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /v1/shop/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: Beego, @router comments",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/beego/beego/v2/server/web\"",
+        ")",
+        "",
+        "func init() { web.AddNamespace(web.NewNamespace(\"/v1\", web.NSInclude(&OrderController{}))) }",
+        "",
+        "type OrderController struct {",
+        "\tweb.Controller",
+        "}",
+        "",
+        "// Create an order",
+        "// @router /orders [post]",
+        "func (c *OrderController) Create() { store.Save(c.GetString(\"item\")) }"
+      ]
+    },
+    "result": [
+      "POST /v1/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: go-zero, routes without anything",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/zeromicro/go-zero/rest\"",
+        "\t\"example.com/shop/middleware\"",
+        ")",
+        "",
+        "func main() {",
+        "\tserver := rest.MustNewServer(conf)",
+        "\tctx := NewServiceContext()",
+        "\tserver.AddRoutes([]rest.Route{{Method: http.MethodPost, Path: \"/orders\", Handler: createOrder(ctx)}}, rest.WithPrefix(\"/v1\"))",
+        "\tserver.Start()",
+        "}",
+        "",
+        "type ServiceContext struct {",
+        "\tAdminCheck rest.Middleware",
+        "}",
+        "",
+        "func NewServiceContext() *ServiceContext {",
+        "\treturn &ServiceContext{AdminCheck: middleware.NewAdminCheck().Handle}",
+        "}",
+        "",
+        "func createOrder(ctx *ServiceContext) http.HandlerFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request) { store.Save(r.FormValue(\"item\")) }",
+        "}"
+      ],
+      "middleware/admin.go": [
+        "package middleware",
+        "",
+        "import \"net/http\"",
+        "",
+        "type AdminCheck struct{}",
+        "",
+        "func NewAdminCheck() *AdminCheck { return &AdminCheck{} }",
+        "",
+        "func (m *AdminCheck) Handle(next http.HandlerFunc) http.HandlerFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := users.FromToken(r.Header.Get(\"Authorization\"))",
+        "\t\tif err != nil {",
+        "\t\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tlog.Println(user)",
+        "\t\tnext(w, r)",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /v1/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: go-zero, WithJwt",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/zeromicro/go-zero/rest\"",
+        "\t\"example.com/shop/middleware\"",
+        ")",
+        "",
+        "func main() {",
+        "\tserver := rest.MustNewServer(conf)",
+        "\tctx := NewServiceContext()",
+        "\tserver.AddRoutes([]rest.Route{{Method: http.MethodPost, Path: \"/orders\", Handler: createOrder(ctx)}}, rest.WithJwt(conf.Auth.AccessSecret), rest.WithPrefix(\"/v1\"))",
+        "\tserver.Start()",
+        "}",
+        "",
+        "type ServiceContext struct {",
+        "\tAdminCheck rest.Middleware",
+        "}",
+        "",
+        "func NewServiceContext() *ServiceContext {",
+        "\treturn &ServiceContext{AdminCheck: middleware.NewAdminCheck().Handle}",
+        "}",
+        "",
+        "func createOrder(ctx *ServiceContext) http.HandlerFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request) { store.Save(r.FormValue(\"item\")) }",
+        "}"
+      ],
+      "middleware/admin.go": [
+        "package middleware",
+        "",
+        "import \"net/http\"",
+        "",
+        "type AdminCheck struct{}",
+        "",
+        "func NewAdminCheck() *AdminCheck { return &AdminCheck{} }",
+        "",
+        "func (m *AdminCheck) Handle(next http.HandlerFunc) http.HandlerFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := users.FromToken(r.Header.Get(\"Authorization\"))",
+        "\t\tif err != nil {",
+        "\t\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tlog.Println(user)",
+        "\t\tnext(w, r)",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /v1/orders protected"
+    ]
+  },
+  {
+    "name": "go: go-zero, a middleware out of the service context that turns away",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/zeromicro/go-zero/rest\"",
+        "\t\"example.com/shop/middleware\"",
+        ")",
+        "",
+        "func main() {",
+        "\tserver := rest.MustNewServer(conf)",
+        "\tctx := NewServiceContext()",
+        "\tserver.AddRoutes(rest.WithMiddlewares([]rest.Middleware{ctx.AdminCheck}, []rest.Route{{Method: http.MethodPost, Path: \"/orders\", Handler: createOrder(ctx)}}...))",
+        "\tserver.Start()",
+        "}",
+        "",
+        "type ServiceContext struct {",
+        "\tAdminCheck rest.Middleware",
+        "}",
+        "",
+        "func NewServiceContext() *ServiceContext {",
+        "\treturn &ServiceContext{AdminCheck: middleware.NewAdminCheck().Handle}",
+        "}",
+        "",
+        "func createOrder(ctx *ServiceContext) http.HandlerFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request) { store.Save(r.FormValue(\"item\")) }",
+        "}"
+      ],
+      "middleware/admin.go": [
+        "package middleware",
+        "",
+        "import \"net/http\"",
+        "",
+        "type AdminCheck struct{}",
+        "",
+        "func NewAdminCheck() *AdminCheck { return &AdminCheck{} }",
+        "",
+        "func (m *AdminCheck) Handle(next http.HandlerFunc) http.HandlerFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := users.FromToken(r.Header.Get(\"Authorization\"))",
+        "\t\tif err != nil {",
+        "\t\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tlog.Println(user)",
+        "\t\tnext(w, r)",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: go-zero, a middleware out of the service context that only logs",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/zeromicro/go-zero/rest\"",
+        "\t\"example.com/shop/middleware\"",
+        ")",
+        "",
+        "func main() {",
+        "\tserver := rest.MustNewServer(conf)",
+        "\tctx := NewServiceContext()",
+        "\tserver.AddRoutes(rest.WithMiddlewares([]rest.Middleware{ctx.AdminCheck}, []rest.Route{{Method: http.MethodPost, Path: \"/orders\", Handler: createOrder(ctx)}}...))",
+        "\tserver.Start()",
+        "}",
+        "",
+        "type ServiceContext struct {",
+        "\tAdminCheck rest.Middleware",
+        "}",
+        "",
+        "func NewServiceContext() *ServiceContext {",
+        "\treturn &ServiceContext{AdminCheck: middleware.NewAdminCheck().Handle}",
+        "}",
+        "",
+        "func createOrder(ctx *ServiceContext) http.HandlerFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request) { store.Save(r.FormValue(\"item\")) }",
+        "}"
+      ],
+      "middleware/admin.go": [
+        "package middleware",
+        "",
+        "import \"net/http\"",
+        "",
+        "type AdminCheck struct{}",
+        "",
+        "func NewAdminCheck() *AdminCheck { return &AdminCheck{} }",
+        "",
+        "func (m *AdminCheck) Handle(next http.HandlerFunc) http.HandlerFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := users.FromToken(r.Header.Get(\"Authorization\"))",
+        "\t\tif err != nil {",
+        "\t\t\tlog.Println(\"anonymous\")",
+        "\t\t}",
+        "\t\tlog.Println(user)",
+        "\t\tnext(w, r)",
+        "\t}",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

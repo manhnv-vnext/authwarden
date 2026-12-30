@@ -17,6 +17,7 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - ASP.NET: filters, endpoint filters and attributes derived from `[Authorize]` are judged by what they do. Controllers of a library are judged by the applications that host them.
 - Go: routes set up behind a `main` that does not import the framework, `Resource{}.Routes()`, tables of routes, `fmt.Sprintf` and `path.Join` paths, and routers of the project's own around chi (Gitea's, with groups, `Combo` and guards on a context type of its own).
 - Go: **Hertz**, **httprouter**, **Iris**, **GoFrame** (bound controllers with `g.Meta` too) and **Huma**. Security that a Huma operation only documents gives `unknown`.
+- Go: **Beego** (`web.Router`, namespaces, `@router` comments, filters by path, and `Prepare()` of the controller or its base) and **go-zero** (`WithJwt`, `WithPrefix`, middleware out of the service context).
 - Go: applications mounted in Fiber, groups with a type of their own, routers that accessors give back, registrars that `init()` adds to a list, tables with a `switch` over the method, and paths that a function builds.
 - Next.js: handlers that a route file re-exports or imports are read where they stand; `basePath`; handlers made by a call are listed as `unknown`.
 - NestJS: `RouterModule`, several versions of one controller, versions and prefixes from constants, `exclude` with a method.

@@ -78,7 +78,7 @@ This compares the working tree with the commit where the branch began, or with a
 |:---|:---|
 | **JavaScript, TypeScript** | Next.js (App Router, Pages Router, Server Actions), Express, Fastify, NestJS, Hono, Koa, SvelteKit, Nuxt / Nitro, React Router / Remix, TanStack Start, tRPC, GraphQL (Apollo Server, GraphQL Yoga, Mercurius, Pothos, Nexus, TypeGraphQL) |
 | **Python** | FastAPI, Flask, Django, Django REST Framework, Django Ninja, Connexion |
-| **Go** | net/http, Gin, Echo, Fiber, chi, gorilla/mux, httprouter, Hertz, Iris, GoFrame, Huma |
+| **Go** | net/http, Gin, Echo, Fiber, chi, gorilla/mux, httprouter, Hertz, Iris, GoFrame, Beego, go-zero, Huma |
 | **PHP** | Laravel, Lumen, Symfony |
 | **Ruby** | Ruby on Rails |
 | **Java, Kotlin, C#** | Spring Boot, Ktor, ASP.NET Core (controllers, Minimal APIs, SignalR), ASP.NET MVC and Web API |

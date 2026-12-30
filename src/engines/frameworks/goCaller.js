@@ -37,7 +37,7 @@ const REFUSAL = /\b[45]\d\d\b|Unauthori[sz]ed|Forbidden|NotFound|Redirect|\b[eE]
 const SIGN_IN = /\b401\b|Unauthori[sz]ed|Unauthenticated|NotAuthenticated|[aA]uthErr|NoAuth/;
 const COMPARES = /(?:&&|\|\||[=!<>]=|(?<!<)<(?![-<])|(?<![->])>(?!>))/;
 const ANSWERS = /\.\s*(?:I?JSON|XML|HTML|String|Blob|Data|File|Render|Execute(?:Template)?|Encode|Write|WriteString|SendString|Stream)\s*\(/;
-const WRITES = /\bhttp\.(?:Error|Redirect|NotFound)\s*\(|\b(?:c|ctx|context)\s*\.\s*(?:\w*(?:Error|NotFound|Redirect|Forbidden|Unauthori[sz]ed|Denied)\w*|Status|(?:I?JSON|XML|HTML|String|Blob|PlainText|Render|WriteHeader|Write))\s*\(/;
+const WRITES = /\bhttp\.(?:Error|Redirect|NotFound)\s*\(|\b(?:c|ctx|context)\s*\.\s*(?:\w*(?:Error|NotFound|Redirect|Forbidden|Unauthori[sz]ed|Denied)\w*|Status|(?:I?JSON|XML|HTML|String|Blob|PlainText|Render|WriteHeader|Write)|Output\s*\.\s*(?:Body|JSON|Context\.\w+)|ResponseWriter\s*\.\s*Write\w*|(?:Ctx\s*\.\s*)?(?:Redirect|WriteString)|ServeJSON|Response(?:Error|Unauthorized))\s*\(/;
 const REFUSED = /\b40[13]\b|Unauthori[sz]ed|Forbidden|NoAuth|[dD]enied/;
 const CHANGES = /(?<!\b(?:session|sess|log|logger|c|ctx|w|audit|cookie|cache|metrics|span)\s*)\.\s*(?:Delete|Destroy|Remove|Insert|Create|Update|Exec|Save)\w*\s*\(/;
 
@@ -183,6 +183,12 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     // keys := r.URL.Query(); keys.Get("token")
     if (context && /\.URL\.Query$/.test(dotted) && last === at) return [{ k: 'query' }];
     if (own?.k === 'query') return [/\.(?:Get|Has)$/.test(dotted) && TOKEN_PARAM.test(key) ? RAW : DATA];
+    if (context && scope.kind === 'beego') {
+      // c.GetString("user_id") is a parameter; c.GetSession("user_id") is not
+      if (/\.(?:Get(?:String|Strings|Int\d*|Uint\d*|Bool|Float)|Input\.(?:Query|Param))$/.test(dotted)) return [TOKEN_PARAM.test(key) ? RAW : DATA, RAW_ERR];
+      if (/\.(?:GetSession|Input\.(?:Session|GetData|CruSession\.Get)|Session\.Get)$/.test(dotted)) return USER_KEY.test(getCode(scope.file).slice(...at.args[at.args.length - 1] || [0, 0])) ? [USER, USER] : [OTHER, OTHER];
+      if (/\.GetSecureCookie$/.test(dotted)) return [USER, { k: 'bool', ...NO }];
+    }
     if (context || /^r(?:eq(?:uest)?)?\.|^(?:chi|mux|jwtauth|c)\./.test(dotted)) {
       if (/\.BasicAuth$/.test(dotted)) return [RAW, RAW, { k: 'bool', ...A }];
       if (/\.Header(?:s)?\.(?:Get|Values|Peek)$|\.(?:GetHeader|GetReqHeaders)$/.test(dotted) || (/\.Header$/.test(dotted) && last === at && at.args.length === 1) || (/^c\.Get$/.test(dotted) && /fiber/.test(scope.kind || ''))) return [CREDENTIAL.test(key) ? RAW : DATA];
@@ -632,6 +638,13 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     const text = skel.slice(from, to);
     if (/^(?:panic|log\.(?:Fatal|Panic)\w*|os\.Exit)\s*\(/.test(text)) { if (walk.mode !== 'value') walk.ended++; return false; }
     if (/^(?:break|continue|goto)\b/.test(text)) return true;
+    // Beego: these panic, and nothing after them runs
+    const halts = scope.kind === 'beego' && /^(\w+)(?:\.Ctx)?\.(?:Abort|CustomAbort|StopRun|ServeJSONWithStop)\s*\(/.exec(text);
+    if (halts && env(scope, halts[1])?.k === 'context') {
+      if (walk.mode === 'value') return false;
+      if (walk.mode === 'guard') walk[st.forced ? 'stop' : 'ended']++; else ends(walk, st, getCode(scope.file).slice(Math.max(st.since ?? 0, since ?? 0), to) + ' Abort');
+      return false;
+    }
     if (/^var\s*\(/.test(text)) {
       const open = from + text.indexOf('(') + 1;
       for (const m of skel.slice(open, to - 1).matchAll(/[^\n;]+/g)) if (m[0].trim()) grouped(scope, ...trim(skel, open + m.index, open + m.index + m[0].length));
@@ -795,7 +808,17 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     // http.HandlerFunc(fn), echo.WrapMiddleware(mw)
     if (called && last.args.length === 1 && /^(?:http\.HandlerFunc|gin\.Wrap[HF]|gin\.HandlerFunc|echo\.(?:WrapMiddleware|WrapHandler|MiddlewareFunc|HandlerFunc)|adaptor\.\w+|\w*\.?(?:MiddlewareFunc|HandlerFunc))$/.test(dotted) && !go.lookup(scope, dotted).length) return guard(scope, ...last.args[0], depth + 1);
     const text = getCode(scope.file).slice(from, to);
-    const list = own && !segs.some(s => s.kind === 'field') && own.code ? [] : go.lookup(scope, dotted);
+    let list = own && !segs.some(s => s.kind === 'field') && own.code ? [] : go.lookup(scope, dotted);
+    if (!called && last?.kind === 'field' && segs[segs.length - 2]?.kind === 'call') {
+      // middleware.NewAdminCheck(c).Handle
+      const made = go.methodOfResult(scope, dotted.slice(0, dotted.lastIndexOf('.')), last.name).map(go.opened);
+      if (made.length) list = made;
+    }
+    if (!list.length && !called && segs.length && segs.every(s => s.kind === 'field')) {
+      // svcCtx.AdminCheck: a field that is filled in where the struct is made
+      const at = go.fieldValue(scope, dotted);
+      if (at) return guard({ file: at.file, env: new Map(), path: scope.path, method: scope.method, kind: scope.kind, depth: 0 }, at.from, at.to, depth + 1);
+    }
     // bearer(key)(next): the function by that name gets the key
     const before = segs[segs.length - 2];
     const given = called && before?.kind === 'call' ? before.args : last?.args;
@@ -957,7 +980,13 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     guard: (key, scope, from, to, keys) => after(keys, () => once(key, scope, { state: 'other' }, () => judge(scope, from, to))),
     handler: (scope, from, to, keys) => after(keys, () => handler(scope, from, to)),
     /** A method that is a handler by its type: func (c *Users) Get(ctx, req) */
-    method: (fn, scope, keys) => after(keys, () => ofHandler({ ...scope, file: fn.file, fn, env: new Map() }, fn.params, fn.body, 0)),
+    method: (fn, scope, keys, self = false) => after(keys, () => ofHandler({ ...scope, file: fn.file, fn, env: new Map(self ? [[fn.self, CONTEXT]] : []) }, fn.params, fn.body, 0)),
+    /** func (c *Base) Prepare(), which Beego runs before each action: once it has answered, there is no action */
+    prepare: (fn, scope, keys) => after(keys, () => {
+      const inner = { ...scope, file: fn.file, fn, env: new Map([[fn.self, CONTEXT]]) };
+      const v = walked(newWalk('guard', { gin: true, plain: true }), inner, fn.body);
+      return v === 'stop' ? { state: 'checked' } : v === 'maybe' || v === 'asked' ? { state: 'other', why: v === 'maybe' ? 'it only refuses under some conditions' : 'what it asks could not be read' } : { state: 'open' };
+    }),
     valueOf
   };
 }

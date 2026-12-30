@@ -16,8 +16,29 @@ export function trim(skel, from, to) {
   return [from, to];
 }
 
+/**
+ * The same ranges are read again for each route that comes by. What a range holds only depends on the text, so
+ * it is kept; nobody changes the arrays that come out of here.
+ */
+const keptFor = (read) => {
+  let texts = new Map();
+  return (skel, from, to, sep = '') => {
+    let kept = texts.get(skel);
+    if (!kept) {
+      if (texts.size > 500) texts = new Map();
+      texts.set(skel, kept = new Map());
+    }
+    let own = kept.get(sep);
+    if (!own) kept.set(sep, own = new Map());
+    const key = from * 0x4000000 + to;
+    if (!own.has(key)) own.set(key, read(skel, from, to, sep));
+    return own.get(key);
+  };
+};
+
 /** Splits a range at top-level separators: `sep` is a string such as ',' or '&&'. */
-export function split(skel, from, to, sep) {
+export const split = keptFor(splitAt);
+function splitAt(skel, from, to, sep) {
   const out = [];
   let start = from;
   for (let i = from; i < to; i++) {
@@ -52,7 +73,8 @@ function lineEnd(skel, i, to) {
  *   { type: 'switch', init, tag, cases: [{ exprs: [range] | null for default, body }] }
  *   { type: 'for', head, body } | { type: 'block', body } | { type: 'return', value } | { type: 'simple', at }
  */
-export function statements(skel, from, to) {
+export const statements = keptFor(statementsIn);
+function statementsIn(skel, from, to) {
   const out = [];
   let i = from;
   const readIf = (at) => {
@@ -323,6 +345,46 @@ export function createGo(files) {
     }
     return out;
   };
+  const valueMemo = new Map();
+  /** ctx.AdminCheck, where some function makes &ServiceContext{AdminCheck: ...}: what it is, when it is only made once. */
+  const fieldValue = (scope, dotted) => {
+    const parts = dotted.split('.');
+    const name = parts.pop();
+    const type = typeOf(scope, parts, importsOf(scope.file).get(parts[0]));
+    if (!type || type.dir === null) return null;
+    const key = `${type.dir}:${type.name}.${name}`;
+    if (valueMemo.has(key)) return valueMemo.get(key);
+    const found = [];
+    for (const file of byDir.get(type.dir) || []) {
+      if (/_test\.go$/.test(file.relative) || !(readText(file) || '').includes(name)) continue;
+      const skel = getSkeleton(file);
+      for (const m of skel.matchAll(new RegExp(`(?<![\\w.\\]])${type.name}\\{`, 'g'))) {
+        const open = m.index + m[0].length - 1;
+        for (const [a, b] of split(skel, open + 1, closeAt(skel, open), ',')) { const f = new RegExp(`^${name}\\s*:\\s*`).exec(skel.slice(a, b)); if (f) found.push({ file, from: a + f[0].length, to: b }); }
+      }
+    }
+    valueMemo.set(key, found.length === 1 ? found[0] : null);
+    return valueMemo.get(key);
+  };
+  /** The comments right above a function. */
+  const commentsOf = (fn) => { const lines = (readText(fn.file) || '').slice(0, fn.at).split('\n').slice(0, -1); let n = lines.length; while (n && /^\/\//.test(lines[n - 1])) n--; return lines.slice(n); };
+  /** The method of a type, or of one that it embeds. */
+  const methodIn = (dir, type, name, depth = 0) => {
+    const own = (functions.get(name) || []).find(f => f.type === type && f.dir === dir);
+    if (own) return opened(own);
+    if (depth < 5) for (const file of byDir.get(dir) || []) {
+      const skel = getSkeleton(file);
+      const at = new RegExp(`^(?:type[ \\t]+|\\t)${type}[ \\t]+struct[ \\t]*\\{`, 'm').exec(skel);
+      if (!at) continue;
+      const open = at.index + at[0].length - 1;
+      for (const m of skel.slice(open, closeAt(skel, open)).matchAll(/^\s*\*?(?:(\w+)\.)?([A-Z]\w*)[ \t]*$/gm)) {
+        const there = m[1] ? importsOf(file).get(m[1])?.dir : dir;
+        const found = there === null || there === undefined ? null : methodIn(there, m[2], name, depth + 1);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
   const embedMemo = new Map();
   /** Folders of the structs that structs of a folder embed: type Orders struct { *core.Controller } */
   const embeds = (dir) => {
@@ -454,7 +516,7 @@ export function createGo(files) {
   const all = () => [...functions.values()].flat();
   /** The folder that declares the type of a.b, as far as that can be told. */
   const typeFolder = (scope, dotted) => { const parts = dotted.split('.'); return typeOf(scope, parts, importsOf(scope.file).get(parts[0]))?.dir ?? null; };
-  return { files: own, byDir, dirOf, all, opened, importsOf, variable, lookup, functions, typeFolder, fieldType, declaredType, methodOfResult, structFields, embeds, itemType, appended, resultType, metaTag, typeOf: (scope, dotted) => { const parts = dotted.split('.'); return typeOf(scope, parts, importsOf(scope.file).get(parts[0])); } };
+  return { files: own, byDir, dirOf, all, opened, importsOf, variable, lookup, functions, typeFolder, fieldType, declaredType, methodOfResult, structFields, embeds, fieldValue, commentsOf, methodIn, itemType, appended, resultType, metaTag, typeOf: (scope, dotted) => { const parts = dotted.split('.'); return typeOf(scope, parts, importsOf(scope.file).get(parts[0])); } };
 }
 
 /** The fields between the braces of a struct: `a, b string` gives two. */
@@ -503,7 +565,8 @@ export function textOf(go, file, from, to, depth = 0) {
  * a.b(x).c[i].(T) -> { base: 'a', segs: [{ kind: 'field', name } | { kind: 'call', args: [range], open } | { kind: 'index', at: range }
  *   | { kind: 'assert', at } | { kind: 'literal', open }], end }, or null for anything else.
  */
-export function chainOf(skel, from, to) {
+export const chainOf = keptFor(chainIn);
+function chainIn(skel, from, to) {
   while (from < to && /[&*\s]/.test(skel[from])) from++;
   // (&Orders{}).Register(g)
   if (skel[from] === '(') {
