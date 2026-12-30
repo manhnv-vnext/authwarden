@@ -404,7 +404,7 @@ export async function runScan(targetPath = '.', options = {}) {
     coverageScorecard.push({
       target: 'Ruby',
       status: 'LIMITED',
-      detail: 'Auth (Rails), secrets & IaC (SAST in roadmap)'
+      detail: 'Auth (Rails, Sinatra, Grape, Roda, Hanami), secrets & IaC (SAST in roadmap)'
     });
   }
 

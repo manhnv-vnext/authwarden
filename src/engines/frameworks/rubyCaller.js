@@ -34,7 +34,7 @@ const MAY_STOP = /^(?:authori[sz]e|authenticate|deny|guard|restrict)|^(?:ensure|
 const WRITES = /^(?:save!?|update!?|update_attributes?!?|update_columns?|update_all|destroy!?|destroy_all|destroy_by|delete_all|delete_by|create!?|create_or_find_by!?|insert!?|insert_all!?|upsert|upsert_all|increment!|decrement!|toggle!|touch|find_or_create_by!?|first_or_create!?|perform_later|perform_async|deliver_later|deliver_now|purge|purge_later|enqueue|soft_delete!?|discard!?)$/;
 const FIRST = /^(?:find|find!|find_by|find_by!|find_by_\w+|find_sole_by|first|first!|last|take|take!|sole|exists\?|any\?|none\?|empty\?|count|size|pluck|pick|all|to_a|ids|find_each|each|map)$/;
 const ONCE = /^(?:transaction|with_lock|synchronize|tap|then|yield_self|with_locale|use_zone|instrument|measure|benchmark|with_scope|connected_to|silence|with_options|unscoped|ignored|with|with_tenant|cache_if|execute|span|in_span|with_indifferent_access|skip_bullet|uncached|not_to_exceed)$/;
-const SETTINGS = /^(?:ENV|Settings?|Config|AppConfig|Figaro|Chamber|GlobalConfig\w*|\w*SiteSettings?|\w*Settings?|\w*Config(?:uration|Service)?)$/;
+const SETTINGS = /^(?:ENV|SETTINGS|CONFIG|Settings?|Config|AppConfig|Figaro|Chamber|GlobalConfig\w*|\w*SiteSettings?|\w*Settings?|\w*Config(?:uration|Service)?)$/;
 const SIGNED = /^(?:verified\?|valid_signature\?|signature_valid\?|signature_verified\?|verify_signature\??)$/;
 const STATUS = { bad_request: 400, unauthorized: 401, payment_required: 402, forbidden: 403, not_found: 404, method_not_allowed: 405, not_acceptable: 406, conflict: 409, gone: 410, unprocessable_entity: 422, unprocessable_content: 422, locked: 423, too_many_requests: 429, internal_server_error: 500, not_implemented: 501, bad_gateway: 502, service_unavailable: 503 };
 const WORTH_READING = /auth|user|raise|render|redirect|head\b|permission|token|session|cookie|allow|current|role|guard|signature|secret|key|login|admin|staff|member|account|policy|warden|ensure|require|verify|yield|super|can_|deny|forbid|access/i;
@@ -76,11 +76,12 @@ export const nameIn = (v) => (v?.known && typeof v.v === 'string' ? v.v : null);
 /** A path ended here. Its outcome is { kind: 'stop' | 'return' | 'next' | 'break' | 'halted' | 'pass', value, st }. */
 class Leave { constructor(outcome) { this.outcome = outcome; } }
 
-export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), scopes = new Set() } = {}) {
+export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), scopes = new Set(), rack = false } = {}) {
   // st = { file, cls, owner, self, vars, iv, req, doubt, asked, decided, wrote, after, performed, signedIn, set,
   //        depth, route, budget, out, method, given, block, macro }
   // How often a request has ended, or may have: ways that all lead back without that have nothing to tell apart
   let ended = 0;
+  let turnedAway = 0; // answers with 401, and 403 in a filter: whoever writes that is asking who the caller is
   const child = (st) => ({ ...st, mark: ended, vars: new Map(st.vars), iv: new Map(st.iv), req: new Map(st.req), set: new Set(st.set) });
   const fresh = (file, cls, route, more = {}) => ({ file, cls, owner: cls, self: null, vars: new Map(), iv: new Map(), req: new Map(), doubt: null, asked: false, decided: false, wrote: null, after: null, performed: null, signedIn: false, set: new Set(), depth: 0, route, budget: { n: 0 }, out: [], method: null, given: null, block: null, macro: null, ...more });
   const leave = (kind, st, value = NIL, more = {}) => { if (kind === 'stop') ended++; throw new Leave({ kind, value, st: { ...st }, ...more }); };
@@ -110,6 +111,8 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     add(cls, 0);
     return line;
   };
+  /** The class above this one; what is prepended to a class comes before it in the list */
+  const parentOf = (cls) => { const { list } = ancestors(cls); return list.slice(list.indexOf(cls) + 1).find(c => c.kind === 'class') || null; };
   const methodOf = (cls, name, after = null) => {
     let { list } = ancestors(cls);
     if (after) list = list.slice(list.indexOf(after) + 1);
@@ -234,7 +237,13 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     // The comparison only fails to refuse while the secret is not set
     if (c.weak) { const [right, wrong] = c.truth ? [yes, no] : [no, yes]; wrong.doubt = under(st.doubt, doubt, condKey(cond)[0], true); right.decided = true; } else if (doubt) { const [key, held] = condKey(cond); yes.doubt = under(st.doubt, doubt, key, held); no.doubt = under(st.doubt, doubt, key, !held); }
     // What is set for a caller that may have been recognised is not simply what the caller sent
-    return merge(st, [branch(then || [], yes), branch(other || [], no)], undefined, c.why === 'unsure' ? UNSURE : undefined);
+    const before = turnedAway;
+    const ways = [branch(then || [], yes)];
+    const first = turnedAway > before;
+    ways.push(branch(other || [], no));
+    const second = turnedAway > before && !first;
+    if (rack && !doubt && !c.weak && (first || second)) { const [key, held] = condKey(cond); const past = ways[first ? 1 : 0].st; past.asked = true; past.doubt = under(past.doubt, 'unsure', key, first ? !held : held); }
+    return merge(st, ways, undefined, c.why === 'unsure' ? UNSURE : undefined);
   };
   /** Runs the block of a call: for sure, or perhaps not at all (each, if there is nothing to go through) */
   const runBlock = (fn, args, st, surely = true) => {
@@ -316,6 +325,7 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
         if (!target.obj) { st.vars.set(target.name, v); st.set.delete(keyOf(target)); return; }
         {
           const o = value(target.obj, st);
+          if (rack && o.type === 'response' && target.name === 'status') { const s = statusOf(v); st.req.set('status', v); if (s >= 400) perform(st, s, {}, target.at); return; }
           if (o.nul && o.why === 'caller' && !target.safe) stop(st, 'NoMethodError');
           const setter = !o.current && o.klass && classMethodOf(o.klass, `${target.name}=`);
           if (o.current) st.req.set(`Current.${target.name}`, v);
@@ -618,6 +628,7 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     ended++;
     // return show_draft if user.admin?; redirect_to order: where everybody else goes, not a refusal
     const elsewhere = away && st.decided === 'after' && st.acting && /^(?:GET|HEAD)$/.test(st.route?.method) && !/log_?in|sign_?in|session/i.test(text);
+    if (status === 401 || (status === 403 && !st.acting)) turnedAway++;
     if (!st.performed) st.performed = { refused: status === 401 || status === 403 || (st.decided && !elsewhere && (away || vague || status >= 400 || /log_?in|sign_?in|unauth|forbidden|denied|session/i.test(text))), missing: status >= 400 || away, away, vague, at };
     return THING;
   };
@@ -635,6 +646,9 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     if (all.some(a => a.nul && a.why === 'caller') && ABOUT_CALLER.test(name)) return UNSURE;
     return ABOUT_CALLER.test(name) ? UNSURE : all.some(a => a.sent) ? SENT : CHOICE;
   };
+  /** A strategy of Warden that signs in whoever comes as User.anonymous */
+  let strangers = null;
+  const letsStrangersIn = () => (strangers ??= ruby.files.some(f => /\bWarden::Strategies\b/.test(readText(f)) && /anonymous|guest/i.test(readText(f))));
   const signedOut = (st) => (st.signedIn ? THING : NOBODY);
 
   /** Methods Rails and its best-known gems give to a controller */
@@ -816,6 +830,34 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     return outside(name, args, st);
   };
 
+  /** halt 401; error!('Forbidden', 403); redirect '/login': the answer, and the end of the request */
+  const answer = (st, status, how, at) => {
+    ended++;
+    if (st.performed && !st.performed.refused) st.performed = null;
+    if (st.decided && (how.away || status >= 400)) st.asked = true;
+    perform(st, status, how, at);
+    return leave('halted', st);
+  };
+  /** The status among the arguments of halt: 401, [401, {}, ''], :unauthorized */
+  const statusAmong = (pos) => { for (const p of pos) { const s = p.items ? statusAmong(p.items) : p.known && (typeof p.v === 'number' || STATUS[p.v]) ? statusOf(p) : null; if (s) return s; } return null; };
+  const ofRack = (e, name, st, values) => {
+    if (name === 'env') return { truth: true, type: 'env' };
+    if (name === 'headers') { values(); return e.args.length ? THING : { ...SENT, truth: true }; }
+    if (name === 'settings') return { truth: true, type: 'settings' };
+    if (name === 'declared') { values(); return { truth: true, type: 'params', sent: true }; }
+    if (name === 'rodauth') return { truth: true, type: 'rodauth' };
+    if (name === 'response') return { truth: true, type: 'response' };
+    if (name === 'pass') { ended++; throw new Leave(null); }
+    if (/^(?:erb|haml|slim)$/.test(name)) { const { pos } = values(); const text = nameIn(pos[0]) || ''; if (st.decided && /log_?in|sign_?in|denied|unauth|forbidden/i.test(text)) perform(st, 200, { text }, e.at); return THING; }
+    const { pos } = values();
+    const status = statusAmong(name === 'error!' ? pos.slice(1) : pos);
+    const said = st.req.get('status')?.v;
+    if (name === 'status') { if (!e.args.length) return CHOICE; if (status) st.req.set('status', { truth: true, known: true, v: status }); if (status >= 400) perform(st, status, {}, e.at); return THING; }
+    if (name === 'redirect') return answer(st, 302, { away: true, text: nameIn(pos[0]) || '' }, e.at);
+    if (name === 'error' && !e.args.length) return CHOICE;
+    return answer(st, status ?? (name === 'not_found' ? 404 : /^error/.test(name) ? 500 : typeof said === 'number' ? said : 200), {}, e.at);
+  };
+
   const kernel = (e, name, st) => {
     const values = () => argsOf(e, st);
     switch (name) {
@@ -823,6 +865,7 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
         const [a] = e.args;
         const cls = a?.e.k === 'const' ? a.e.v : a?.e.k === 'call' && a.e.obj?.k === 'const' ? a.e.obj.v : null;
         e.args.forEach(x => value(x.e, st));
+        if (rack && e.args.some(x => x.e.k === 'call' && x.e.args.some(y => y.e.k === 'num' && y.e.v === 401)) || /Unauthori[sz]ed|Unauthenticated|NotAuthenticated/.test(cls || '')) turnedAway++;
         if (st.decided) st.asked = true;
         return leave('stop', st, NIL, { how: cls || 'RuntimeError' });
       }
@@ -846,11 +889,15 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
         const v = run(e.block.body, inner);
         return ways.length ? merge(st, ways) : merge(st, [{ st: inner, v }]);
       }
+      case 'halt': case 'error!': case 'error': case 'not_found': case 'redirect': case 'status': case 'env': case 'headers': case 'settings': case 'declared': case 'rodauth': case 'response': case 'erb': case 'haml': case 'slim': case 'pass':
+        if (rack && !methodOf(st.cls, name)) return ofRack(e, name, st, values);
+        if (name === 'headers' || name === 'response') return THING;
+        return null;
       case 'params': return { truth: true, type: 'params', sent: true };
       case 'request': return REQUEST;
       case 'session': return { truth: true, type: 'session' };
       case 'cookies': return { truth: true, type: 'cookies' };
-      case 'flash': case 'response': case 'logger': case 'headers': return THING;
+      case 'flash': case 'logger': return THING;
       case 'action_name': return st.route?.action ? { truth: true, known: true, v: st.route.action } : CHOICE;
       case 'controller_name': return st.route?.controller ? { truth: true, known: true, v: st.route.controller.split('/').pop() } : CHOICE;
       case 'controller_path': return st.route?.controller ? { truth: true, known: true, v: st.route.controller } : CHOICE;
@@ -935,12 +982,25 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
       default:
     }
     switch (o.type) {
-      case 'request': return requestCall(name, args, st);
+      case 'request':
+        // r.halt(401), r.redirect('/login'), r.rodauth: the request is the router of Roda
+        if (rack && name === 'halt' && !e.args.length && !st.req.get('status')) return answer(st, 404, {}, e.at); // an empty answer of Roda
+        if (rack && /^(?:halt|redirect|pass)$/.test(name)) return ofRack({ ...e, obj: null }, name, st, () => args);
+        return requestCall(name, args, st);
+      case 'response':
+        if (/^redirect(?:_to)?$/.test(name)) return answer(st, 302, { away: true, text: nameIn(a) || '' }, e.at);
+        if (name === 'finish') return answer(st, st.req.get('status')?.v ?? 200, {}, e.at);
+        return THING;
+      case 'rodauth':
+        if (/^require_|^(?:check_session_expiration|check_active_session)$/.test(name)) return /^require_(?:authentication|login|account|two_factor\w*|http_basic_auth|password_authentication|bearer\w*)/.test(name) ? stop(st, 'throw') : UNSURE;
+        return /^(?:logged_in\?|authenticated\?|valid_jwt\?)$/.test(name) ? NO : /^(?:session_value|account_id|account|account_from_session|rails_account|jwt_payload)$/.test(name) ? NOBODY : CHOICE;
+      case 'basic':
+        return /\?$/.test(name) ? NO : NOBODY;
       case 'params': return /^(?:permit!?|require|slice|except|expect|to_unsafe_h|permitted\?|values_at|merge|delete|key\?)$/.test(name) ? { ...SENT, type: name === 'delete' || name === 'require' ? undefined : 'params' } : SENT;
       case 'session': if (name === 'delete' || name === 'fetch') return at(o, a, st); return name === 'id' ? THING : CHOICE;
       case 'cookies': return /^(?:signed|encrypted|signed_or_encrypted)$/.test(name) ? { ...o, signed: true } : name === 'permanent' ? o : o.signed ? NOBODY : SENT;
       case 'env': return SENT;
-      case 'warden': if (/^authenticate!$/.test(name)) return st.signedIn ? THING : stop(st, 'throw'); if (/^(?:authenticate|user)$/.test(name)) return signedOut(st); if (name === 'authenticated?') return NO; if (name === 'set_user') { st.signedIn = true; return THING; } return UNSURE;
+      case 'warden': if (/^authenticate!$/.test(name)) { if (!st.signedIn && letsStrangersIn()) { st.asked = true; perhaps(st, 'unsure', `passes ${name}@${e.at}`); return UNSURE; } return st.signedIn ? THING : stop(st, 'throw'); } if (/^(?:authenticate|user)$/.test(name)) return signedOut(st); if (name === 'authenticated?') return NO; if (name === 'set_user') { st.signedIn = true; return THING; } return UNSURE;
       case 'format': {
         if (st.formats) {
           const b = child(st);
@@ -1069,6 +1129,7 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
       }
       if (o.name === 'OpenSSL::HMAC' || /^(?:Digest|OpenSSL::Digest)/.test(o.name)) return pos.some(p => p.secret) || /HMAC/.test(o.name) ? { truth: true, secret: true, fixed: true } : { truth: true, sent };
       if (/^(?:Base64|CGI|URI|JSON|ERB::Util)$/.test(o.name)) return pos[0]?.secret ? pos[0] : sent ? SENT : THING;
+      if (o.name === 'Rack::Auth::Basic::Request' && name === 'new') return { truth: true, type: 'basic' };
       if (o.name === 'BCrypt::Password') return { truth: true, secret: true, fixed: true };
       if (/Webhook$/.test(o.name) && /construct_event|verify/.test(name)) return stop(st, 'SignatureVerificationError');
       if (/^(?:verify|authenticate|validate)(?:_signature|_token)?!$/.test(name) && (sent || pos.some(p => p.type))) return stop(st, '?');
@@ -1109,7 +1170,7 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     return name ? ownCall({ k: 'call', obj: null, name, args: [], at: 0 }, name, st) : c;
   };
   const step = (cb, st) => {
-    if (cb.fn) return cb.around ? enter({ name: null, params: cb.fn.params || [], body: cb.fn.body, cls: cb.env?.owner, file: cb.env?.file }, { pos: [{ truth: true, cls: st.cls, me: true }, { truth: true, type: 'pass' }], kw: new Map() }, st) : enter({ name: null, params: cb.fn.params || [], body: cb.fn.body, cls: cb.env?.owner, file: cb.env?.file }, { pos: [{ truth: true, cls: st.cls, me: true }], kw: new Map() }, st);
+    if (cb.fn) return cb.around ? enter({ name: null, params: cb.fn.params || [], body: cb.fn.body, cls: cb.env?.owner, file: cb.env?.file }, { pos: [{ truth: true, cls: st.cls, me: true }, { truth: true, type: 'pass' }], kw: new Map() }, st) : enter({ name: null, params: cb.fn.params || [], body: cb.fn.body, cls: cb.env?.owner, file: cb.env?.file }, { pos: [{ truth: true, cls: st.cls, me: true }], kw: new Map() }, st, cb.on ? { cls: cb.on } : {});
     if (cb.stops) return stop(st, 'throw');
     if (cb.cancan) return permission('authorize!', { pos: [{ known: true, v: st.route.action, truth: true }, { truth: true, name: cb.cancan }], kw: new Map() }, st);
     if (cb.klass) { const m = classMethodOf(cb.klass, cb.around ? 'around' : 'before'); return m ? enter(m, { pos: [{ truth: true, cls: st.cls, me: true }], kw: new Map() }, st, { cls: cb.klass, self: { truth: true, klass: cb.klass }, same: false }) : CHOICE; }
@@ -1203,7 +1264,9 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
       const inner = Object.assign(child(st), { out: [], asked: false, acting: true, budget: { n: 0 }, whole: action?.body.length === 1 ? action.body[0] : null }, action ? { file: action.cls.file, owner: action.cls, method: action.name, given: none() } : {});
       const v = action ? run(action.body, inner) : NIL;
       if (v !== undefined) inner.out.push({ kind: 'return', value: v, st: inner });
-      for (const o of inner.out) ends.push({ kind: o.kind === 'stop' ? 'stop' : 'end', left: (o.kind === 'return' && o.st !== inner) || o.st.whole, st: { ...o.st, checked: o.st.asked, asked: o.st.asked || st.asked, by: st.by }, by: null });
+      // next 401, [403, {}, []]: the value of the block is the answer
+      if (rack) for (const o of inner.out) if (/^(?:return|next)$/.test(o.kind) && !o.st.performed) { const s = o.value?.items ? statusAmong(o.value.items.slice(0, 1)) : typeof o.value?.v === 'number' ? o.value.v : null; if (s >= 400 && s < 600) { const w = o.st.wrote; o.st = { ...o.st }; perform(o.st, s, {}, 0); o.st.after = w ? w : null; o.left = true; } }
+      for (const o of inner.out) ends.push({ kind: o.kind === 'stop' ? 'stop' : 'end', left: o.left || (o.kind === 'return' && o.st !== inner) || o.st.whole, st: { ...o.st, checked: o.st.asked, asked: o.st.asked || st.asked, by: st.by }, by: null });
     }
 
     // return unless current_user, before anything is changed
@@ -1219,6 +1282,8 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     const by = inAction ? null : [...ends].reverse().find(o => o.st.asked && o.by && refused(o))?.by || null;
     if (!through.length) {
       if (!asked) return { state: 'open' };
+      // The route always ends in an error, for whoever asks; a callback in front of it may have asked, but did not refuse
+      if (rack && !ends.some(o => refused(o) && (o.by ? o.st.asked : o.st.checked))) return { state: 'open' };
       const late = ends.find(o => o.kind !== 'ended' && o.st.wrote && o.st.asked && !by);
       return late ? { state: 'late', at: late.st.wrote, file: action.cls.file } : { state: 'stop', by };
     }
@@ -1228,11 +1293,14 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     const doubt = anyOf(through.map(o => o.st.doubt));
     const kind = doubt && kindOf([doubt]);
     if (doubt && (asked || kind !== 'setting')) return { state: 'maybe', why: DOUBT[kind], by: through[0].st.by || by };
+    if (rack && checks && through.every(o => o.st.performed?.away && !o.st.wrote)) return { state: 'maybe', why: 'the action can be left before its check', by: null };
     return { state: 'open', away: through.every(o => o.st.performed?.away && !o.st.wrote) };
   };
 
   return {
-    request, ancestors, methodOf, classMethodOf, ivOf,
+    /** After a class was given more to include */
+    changed: () => lines.clear(),
+    request, ancestors, parentOf, methodOf, classMethodOf, ivOf,
     /** The arguments of a macro in a class body, and what a class method of the project does with them */
     macro: (cls, e, hook) => {
       const st = fresh(cls.file, cls, null, { self: { truth: true, klass: cls }, macro: hook });

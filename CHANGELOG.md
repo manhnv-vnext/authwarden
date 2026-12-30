@@ -20,6 +20,7 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - Go: **Beego** (`web.Router`, namespaces, `@router` comments, filters by path, and `Prepare()` of the controller or its base) and **go-zero** (`WithJwt`, `WithPrefix`, middleware out of the service context).
 - Go: applications mounted in Fiber, groups with a type of their own, routers that accessors give back, registrars that `init()` adds to a list, tables with a `switch` over the method, and paths that a function builds.
 - Python: the code that sets a Flask, Quart, FastAPI or Starlette application up is followed step by step: factories, loops and tables of routes, routers and blueprints that are mounted twice, sub-applications, prefixes out of settings and `app.config`, class-based views with inherited `decorators`, **Flask-RESTful**, **Flask-RESTX**, helpers that register views, WebSocket routes, and hooks of the application.
+- Ruby: **Sinatra**, **Padrino**, **Grape**, **Roda** and **Hanami**, on their own, in `config.ru` or mounted in Rails. Filters, namespaces, extensions, middleware and the order of the routing tree are followed.
 - Next.js: handlers that a route file re-exports or imports are read where they stand; `basePath`; handlers made by a call are listed as `unknown`.
 - NestJS: `RouterModule`, several versions of one controller, versions and prefixes from constants, `exclude` with a method.
 - Spring: functional routers, mappings inherited from interfaces and base classes, composed annotations, `configurePathMatch` prefixes, `${...}` of `application.yml`, the context path, WebFlux security, `HandlerInterceptor`s that refuse, Shiro and Sa-Token annotations, and the API that Spring Data REST makes from repositories.
@@ -77,6 +78,7 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- Rails: the routes of a whole project were missing when a class had a prepended module.
 - JavaScript and TypeScript: false alarms.
   - A key that is looked up by the credential of the request and refused when there is none (`if (!key) throw new HttpError(401)`) is a check.
   - Helpers are found through the package names of a monorepo, SvelteKit's `$lib`, Nuxt's `~~`, `#server` and `#shared`, and `await import('./auth.server')`.

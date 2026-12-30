@@ -193,6 +193,7 @@ export function scanRails(files, ctx) {
     const inner = { ...c, base: joinUrl(c.base, at), module: '', controller: null, resource: null, with: null };
     const engine = [...drawCalls].flatMap(([f, calls]) => calls.map(x => [f, x])).filter(([, x]) => x.obj.obj?.k === 'const' && (x.obj.obj.v === name || x.obj.obj.v.endsWith(`::${name}`)));
     if (engine.length) { for (const [f, x] of engine) if (!drawn.has(x)) { drawn.add(x); walk(x.block.body, { ...inner, file: f, module: moduleOf(name, f) }); } return; }
+    (ctx.rackMounts ||= []).push({ name, base: joinUrl(c.base, at), file: c.file, guards: c.guards });
     if (DASHBOARD.test(name) || DASHBOARD.test(base?.v || '')) emit({ ...c, base: '' }, n, 'ANY', joinUrl(c.base, at), { dashboard: name });
   };
   /** isolate_namespace Shop: the controllers of the engine are in Shop:: */
@@ -385,7 +386,7 @@ export function scanRails(files, ctx) {
   const callbacks = new Map();
   const callbacksOf = (cls) => {
     if (!callbacks.has(cls)) {
-      const parent = caller.ancestors(cls).list.slice(1).find(c => c.kind === 'class');
+      const parent = caller.parentOf(cls);
       const above = parent ? callbacksOf(parent) : [];
       const list = above.slice();
       list.limits = above.limits;
@@ -437,6 +438,7 @@ export function scanRails(files, ctx) {
       else if (run.state === 'maybe') v = { auth: 'unknown', evidence: `${by ? `${by}:` : run.why.startsWith('the action') ? '' : 'the action asks about the caller, but'} ${run.why}`.trim() };
       else if (!m && parents.some(x => /^Devise|DeviseTokenAuth/.test(x))) v = /registrations?$/.test(r.controller) && /^(?:edit|update|destroy)$/.test(r.action) ? { auth: 'protected', evidence: 'authenticate_scope! of Devise' } : { auth: 'unprotected', evidence: 'comes with Devise', open: true };
       else if (!m && parents.length) v = { auth: 'unknown', evidence: `the code of ${parents[0]} is not in this project` };
+      else if (parents.length && !parents.some(x => /^Devise|DeviseTokenAuth/.test(x)) && run.state === 'open') v = { auth: 'unknown', evidence: `it inherits from ${parents[0]}, which is not in this project and may check the caller` };
       else v = { auth: 'unprotected', evidence: 'no auth check found', harmless: !m || (run.away && r.method === 'GET') };
       const limits = callbacksOf(cls).limits || [];
       v.limited = limits.some(o => covers(o, r.action) !== false);

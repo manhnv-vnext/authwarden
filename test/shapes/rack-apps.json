@@ -1,0 +1,1014 @@
+[
+  {
+    "name": "Sinatra: before filter halts",
+    "want": "protected",
+    "files": {
+      "app.rb": [
+        "require 'sinatra'",
+        "helpers do",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end",
+        "before { halt 401 unless current_user }",
+        "post '/orders' do",
+        "  Order.create(params)",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Sinatra: nothing in front",
+    "want": "unprotected",
+    "files": {
+      "app.rb": [
+        "require 'sinatra'",
+        "before { content_type :json }",
+        "post '/orders' do",
+        "  Order.create(params)",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: filter for some paths",
+    "want": "mixed",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "class App < Sinatra::Base",
+        "  before '/admin/*' do",
+        "    redirect '/login' unless session[:user_id]",
+        "  end",
+        "  post('/admin/users') { User.create(params) }",
+        "  post('/orders') { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/users protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: filter that leaves a path out",
+    "want": "mixed",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "class App < Sinatra::Base",
+        "  before do",
+        "    halt 401 unless session[:user_id]",
+        "  end",
+        "  post('/users') { User.create(params) }",
+        "end",
+        "class Open < Sinatra::Base",
+        "  post('/orders') { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "POST /users protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: filter in a namespace is for the namespace",
+    "want": "mixed",
+    "files": {
+      "app.rb": [
+        "require 'sinatra'",
+        "require 'sinatra/namespace'",
+        "namespace '/api' do",
+        "  before { halt 403 unless env['HTTP_X_API_KEY'] == ENV.fetch('API_KEY') }",
+        "  post('/orders') { Order.create(params) }",
+        "end",
+        "post('/orders') { Order.create(params) }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: the result of the check is not used",
+    "want": "unprotected",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "class App < Sinatra::Base",
+        "  before { @user = User.find_by(id: session[:user_id]) }",
+        "  post('/orders') { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: halt in one branch only for a request without a name",
+    "want": "unprotected",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "class App < Sinatra::Base",
+        "  post '/orders' do",
+        "    halt 422, 'name is missing' unless params[:name]",
+        "    Order.create(params)",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: status without halt goes on",
+    "want": "unknown",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "class App < Sinatra::Base",
+        "  post '/orders' do",
+        "    status 401 unless session[:user_id]",
+        "    Order.create(params)",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Sinatra: condition on a route",
+    "want": "mixed",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "class App < Sinatra::Base",
+        "  set(:auth) do |*roles|",
+        "    condition do",
+        "      redirect '/login', 303 unless logged_in? && roles.any? { |r| current_user.in_role?(r) }",
+        "    end",
+        "  end",
+        "  helpers do",
+        "    def logged_in?",
+        "      !current_user.nil?",
+        "    end",
+        "    def current_user",
+        "      User.find_by(id: session[:user_id])",
+        "    end",
+        "  end",
+        "  post('/users', auth: :admin) { User.create(params) }",
+        "  post('/orders') { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "POST /users protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: protected! of the documentation",
+    "want": "protected",
+    "files": {
+      "app.rb": [
+        "require 'sinatra'",
+        "helpers do",
+        "  def protected!",
+        "    return if authorized?",
+        "    headers['WWW-Authenticate'] = 'Basic realm=\"Restricted Area\"'",
+        "    halt 401, \"Not authorized\"",
+        "  end",
+        "  def authorized?",
+        "    @auth ||= Rack::Auth::Basic::Request.new(request.env)",
+        "    @auth.provided? and @auth.basic? and @auth.credentials and @auth.credentials == ['admin', ENV['PW']]",
+        "  end",
+        "end",
+        "post '/orders' do",
+        "  protected!",
+        "  Order.create(params)",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Sinatra: Rack::Auth::Basic in front of the application",
+    "want": "protected",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "class App < Sinatra::Base",
+        "  use Rack::Auth::Basic, 'Restricted' do |u, p|",
+        "    u == 'admin' && p == ENV['PW']",
+        "  end",
+        "  post('/orders') { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Sinatra: a middleware of the project that may refuse",
+    "want": "unknown",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "class ApiKeys",
+        "  def initialize(app) = @app = app",
+        "  def call(env)",
+        "    return [401, {}, []] unless Key.valid?(env['HTTP_X_KEY'])",
+        "    @app.call(env)",
+        "  end",
+        "end",
+        "class App < Sinatra::Base",
+        "  use ApiKeys",
+        "  post('/orders') { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Sinatra: sessions and logging are not a check",
+    "want": "unprotected",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "class App < Sinatra::Base",
+        "  use Rack::Session::Cookie, secret: ENV['SECRET']",
+        "  use Rack::Protection::AuthenticityToken",
+        "  use Rack::CommonLogger",
+        "  post('/orders') { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: the filter of the base class",
+    "want": "protected",
+    "files": {
+      "base.rb": [
+        "require 'sinatra/base'",
+        "class Base < Sinatra::Base",
+        "  before { halt 401 unless env['warden'].authenticated? }",
+        "end",
+        ""
+      ],
+      "orders.rb": [
+        "class Orders < Base",
+        "  post('/new') { Order.create(params) }",
+        "end",
+        ""
+      ],
+      "config.ru": [
+        "map('/orders') { run Orders }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/new protected"
+    ]
+  },
+  {
+    "name": "Sinatra: the filter of the application next to it",
+    "want": "unprotected",
+    "files": {
+      "a.rb": [
+        "require 'sinatra/base'",
+        "class Users < Sinatra::Base",
+        "  before { halt 401 unless env['warden'].authenticated? }",
+        "end",
+        "class Orders < Sinatra::Base",
+        "  post('/new') { Order.create(params) }",
+        "end",
+        ""
+      ],
+      "config.ru": [
+        "map('/users') { run Users }",
+        "map('/orders') { run Orders }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "config.ru: the password is for one of two paths",
+    "want": "mixed",
+    "files": {
+      "a.rb": [
+        "require 'sinatra/base'",
+        "class Orders < Sinatra::Base",
+        "  post('/new') { Order.create(params) }",
+        "end",
+        "class Admin < Sinatra::Base",
+        "  post('/new') { User.create(params) }",
+        "end",
+        ""
+      ],
+      "config.ru": [
+        "map '/admin' do",
+        "  use(Rack::Auth::Basic) { |u, p| p == ENV['PW'] }",
+        "  run Admin",
+        "end",
+        "map('/orders') { run Orders }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/new protected",
+      "POST /orders/new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: an extension adds the filter and the check",
+    "want": "protected",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "module Gate",
+        "  module Helpers",
+        "    def signed_in!",
+        "      halt 401 unless session[:user_id]",
+        "    end",
+        "  end",
+        "  def self.registered(app)",
+        "    app.helpers Helpers",
+        "    app.before { signed_in! }",
+        "  end",
+        "end",
+        "class App < Sinatra::Base",
+        "  register Gate",
+        "  post('/orders') { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Sinatra: a filter only in development",
+    "want": "unprotected",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "class App < Sinatra::Base",
+        "  configure :development do",
+        "    before { halt 401 unless session[:user_id] }",
+        "  end",
+        "  post('/orders') { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Padrino: controllers with a filter for some actions",
+    "want": "mixed",
+    "files": {
+      "app/app.rb": [
+        "module Shop",
+        "  class App < Padrino::Application",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders.rb": [
+        "Shop::App.controllers :orders do",
+        "  before :create do",
+        "    halt 403 unless session[:account_id]",
+        "  end",
+        "  post(:create) { Order.create(params) }",
+        "  post(:archive) { Order.archive(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/archive unprotected",
+      "POST /orders/create protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Grape: before in the API",
+    "want": "protected",
+    "files": {
+      "app.rb": [
+        "require 'grape'",
+        "module Auth",
+        "  def current_user",
+        "    @current_user ||= User.find_by(api_token: headers['X-Token'])",
+        "  end",
+        "  def authenticate!",
+        "    error!('401 Unauthorized', 401) unless current_user",
+        "  end",
+        "end",
+        "",
+        "class API < Grape::API",
+        "  prefix :api",
+        "  version 'v1', using: :path",
+        "  helpers Auth",
+        "  before { authenticate! }",
+        "  resource :orders do",
+        "    post { Order.create(params) }",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/v1/orders protected"
+    ]
+  },
+  {
+    "name": "Grape: before that comes after the route",
+    "want": "mixed",
+    "files": {
+      "app.rb": [
+        "require 'grape'",
+        "module Auth",
+        "  def current_user",
+        "    @current_user ||= User.find_by(api_token: headers['X-Token'])",
+        "  end",
+        "  def authenticate!",
+        "    error!('401 Unauthorized', 401) unless current_user",
+        "  end",
+        "end",
+        "",
+        "class API < Grape::API",
+        "  helpers Auth",
+        "  post(:orders) { Order.create(params) }",
+        "  before { authenticate! }",
+        "  post(:users) { User.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "POST /users protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Grape: before in a namespace ends with it",
+    "want": "mixed",
+    "files": {
+      "app.rb": [
+        "require 'grape'",
+        "module Auth",
+        "  def current_user",
+        "    @current_user ||= User.find_by(api_token: headers['X-Token'])",
+        "  end",
+        "  def authenticate!",
+        "    error!('401 Unauthorized', 401) unless current_user",
+        "  end",
+        "end",
+        "",
+        "class API < Grape::API",
+        "  helpers Auth",
+        "  namespace :admin do",
+        "    before { authenticate! }",
+        "    post(:users) { User.create(params) }",
+        "  end",
+        "  namespace :shop do",
+        "    post(:orders) { Order.create(params) }",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/users protected",
+      "POST /shop/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Grape: mounted below an API that checks",
+    "want": "protected",
+    "files": {
+      "app.rb": [
+        "require 'grape'",
+        "module Auth",
+        "  def current_user",
+        "    @current_user ||= User.find_by(api_token: headers['X-Token'])",
+        "  end",
+        "  def authenticate!",
+        "    error!('401 Unauthorized', 401) unless current_user",
+        "  end",
+        "end",
+        "",
+        "class Orders < Grape::API",
+        "  resource(:orders) { post { Order.create(params) } }",
+        "end",
+        "class API < Grape::API",
+        "  helpers Auth",
+        "  before { authenticate! }",
+        "  mount Orders => '/v1'",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /v1/orders protected"
+    ]
+  },
+  {
+    "name": "Grape: mounted before the check is added",
+    "want": "unknown",
+    "files": {
+      "app.rb": [
+        "require 'grape'",
+        "module Auth",
+        "  def current_user",
+        "    @current_user ||= User.find_by(api_token: headers['X-Token'])",
+        "  end",
+        "  def authenticate!",
+        "    error!('401 Unauthorized', 401) unless current_user",
+        "  end",
+        "end",
+        "",
+        "class Orders < Grape::API",
+        "  resource(:orders) { post { Order.create(params) } }",
+        "end",
+        "class API < Grape::API",
+        "  helpers Auth",
+        "  mount Orders",
+        "  before { authenticate! }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Grape: http_basic",
+    "want": "protected",
+    "files": {
+      "app.rb": [
+        "class API < Grape::API",
+        "  http_basic { |u, p| u == 'a' && p == ENV['PW'] }",
+        "  post(:orders) { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Grape: error! about the request, not the caller",
+    "want": "unprotected",
+    "files": {
+      "app.rb": [
+        "class API < Grape::API",
+        "  post :orders do",
+        "    error!('Bad', 422) if params[:n].to_i > 3",
+        "    Order.create(params)",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Grape: mounted in the routes of Rails inside authenticate",
+    "want": "protected",
+    "files": {
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  authenticate :user do",
+        "    mount API => '/api'",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/api/api.rb": [
+        "class API < Grape::API",
+        "  post(:orders) { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Roda: the check stands before some of the branches",
+    "want": "mixed",
+    "files": {
+      "app.rb": [
+        "class App < Roda",
+        "  plugin(:rodauth) { enable :login }",
+        "  route do |r|",
+        "    r.post('login') { 1 }",
+        "    r.on 'open' do",
+        "      r.post('orders') { Order.create(r.params) }",
+        "    end",
+        "    rodauth.require_authentication",
+        "    r.on 'orders' do",
+        "      r.post(Integer) { |id| Order[id].update(r.params) }",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /login unprotected",
+      "POST /open/orders unprotected",
+      "POST /orders/:integer protected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-006 HIGH LOW"
+    ]
+  },
+  {
+    "name": "Roda: a check in a branch is for the branch",
+    "want": "mixed",
+    "files": {
+      "app.rb": [
+        "class App < Roda",
+        "  route do |r|",
+        "    r.on 'admin' do",
+        "      r.halt(403) unless session['user_id']",
+        "      r.post('users') { User.create(r.params) }",
+        "    end",
+        "    r.post('orders') { Order.create(r.params) }",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/users protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Roda: routes in an if, with an answer or a branch for everybody else",
+    "want": "mixed",
+    "files": {
+      "app.rb": [
+        "class App < Roda",
+        "  route do |r|",
+        "    if current_user",
+        "      r.on('admin') { r.post('users') { User.create(r.params) } }",
+        "    else",
+        "      r.post('orders') { Order.create(r.params) }",
+        "    end",
+        "    r.redirect '/login' unless current_user",
+        "    r.post('items') { Item.create(r.params) }",
+        "  end",
+        "  def current_user",
+        "    User[session['user_id']]",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/users protected",
+      "POST /items protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Roda: routes that a setting turns on",
+    "want": "unprotected",
+    "files": {
+      "app.rb": [
+        "class App < Roda",
+        "  route do |r|",
+        "    if Config.beta",
+        "      r.post('orders') { Order.create(r.params) }",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: an extension of the project given to every application",
+    "want": "unknown",
+    "files": {
+      "app.rb": [
+        "require 'sinatra/base'",
+        "module Sinatra",
+        "  module Authorization",
+        "    module Helpers",
+        "      def trusted!",
+        "        return unless SETTINGS.trusted_hosts",
+        "        halt 403, 'Untrusted' unless SETTINGS.trusted_hosts.include?(request.ip)",
+        "      end",
+        "    end",
+        "    def only_trusted",
+        "      include Helpers",
+        "      before { trusted! }",
+        "    end",
+        "  end",
+        "end",
+        "Sinatra::Base.register Sinatra::Authorization",
+        "class Api < Sinatra::Base",
+        "  only_trusted",
+        "  post('/orders') { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Grape: nothing in the project mounts the API",
+    "want": "unknown",
+    "files": {
+      "root.rb": [
+        "class Root < Grape::API",
+        "  mount Users",
+        "end",
+        "class Users < Grape::API",
+        "  get(:me) { 1 }",
+        "end",
+        ""
+      ],
+      "orders.rb": [
+        "class Orders < Grape::API",
+        "  post(:orders) { Order.create(params) }",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "GET /me unknown",
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Roda: logged_in? only changes the page",
+    "want": "unprotected",
+    "files": {
+      "app.rb": [
+        "class App < Roda",
+        "  route do |r|",
+        "    r.post 'orders' do",
+        "      @name = rodauth.logged_in? ? 'x' : 'guest'",
+        "      Order.create(r.params)",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Roda: hash_branch in another file",
+    "want": "protected",
+    "files": {
+      "app.rb": [
+        "class App < Roda",
+        "  plugin :hash_branches",
+        "  route do |r|",
+        "    r.redirect '/login' unless current_user",
+        "    r.hash_branches",
+        "  end",
+        "  def current_user",
+        "    User[session['user_id']]",
+        "  end",
+        "end",
+        ""
+      ],
+      "routes/orders.rb": [
+        "class App",
+        "  hash_branch 'orders' do |r|",
+        "    r.is Integer do |id|",
+        "      r.post { Order[id].update(r.params) }",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:integer protected"
+    ]
+  },
+  {
+    "name": "Hanami: before in the action of a base class",
+    "want": "mixed",
+    "files": {
+      "config/routes.rb": [
+        "module Shop",
+        "  class Routes < Hanami::Routes",
+        "    post '/orders', to: 'orders.create'",
+        "    slice :admin, at: '/admin' do",
+        "      post '/users', to: 'users.create'",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/action.rb": [
+        "module Shop",
+        "  class Action < Hanami::Action",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/actions/orders/create.rb": [
+        "module Shop",
+        "  module Actions",
+        "    module Orders",
+        "      class Create < Shop::Action",
+        "        def handle(request, response)",
+        "          Order.create(request.params)",
+        "        end",
+        "      end",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "slices/admin/action.rb": [
+        "module Admin",
+        "  class Action < Shop::Action",
+        "    before :signed_in!",
+        "    private",
+        "    def signed_in!(request, response)",
+        "      halt 401 unless request.session[:user_id]",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "slices/admin/actions/users/create.rb": [
+        "module Admin",
+        "  module Actions",
+        "    module Users",
+        "      class Create < Admin::Action",
+        "        def handle(request, response)",
+        "          User.create(request.params)",
+        "        end",
+        "      end",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/users protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Hanami: the action is not in the project",
+    "want": "unknown",
+    "files": {
+      "config/routes.rb": [
+        "class Routes < Hanami::Routes",
+        "  post '/orders', to: 'orders.create'",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Rails: a controller with a prepended module",
+    "want": "mixed",
+    "files": {
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  post '/orders', to: 'orders#create'",
+        "  post '/users', to: 'users#create'",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  prepend Tracked",
+        "  before_action :signed_in!",
+        "  def create",
+        "    Order.create(params)",
+        "  end",
+        "  private",
+        "  def signed_in!",
+        "    head :unauthorized unless session[:user_id]",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/users_controller.rb": [
+        "class UsersController < ApplicationController",
+        "  prepend Tracked",
+        "  def create",
+        "    User.create(params)",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "end",
+        ""
+      ],
+      "app/controllers/concerns/tracked.rb": [
+        "module Tracked",
+        "  def create",
+        "    Log.write(action_name)",
+        "    super",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected",
+      "POST /users unprotected",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  }
+]
