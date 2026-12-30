@@ -772,11 +772,17 @@ export function scanDjango(files, ctx = {}) {
 
   const judgeFunction = (fn, methods) => {
     const info = infoOf(fn.rel);
-    const isApiView = fn.decorators.some(d => effectiveLast(d.name.split('.'), info) === 'api_view');
-    for (const dec of fn.decorators) {
+    const apiViewAt = fn.decorators.findIndex(d => effectiveLast(d.name.split('.'), info) === 'api_view');
+    const isApiView = apiViewAt !== -1;
+    for (const [at, dec] of fn.decorators.entries()) {
       const last = effectiveLast(dec.name.split('.'), info);
       if (last === 'permission_classes') {
         if (!isApiView) continue; // a plain Django view never runs DRF permissions
+        // Order matters: @api_view reads permission_classes off the function
+        // it wraps, so the decorator only counts below @api_view, next to the
+        // function. Above @api_view it lands on the wrapper DRF returns and
+        // is never read; the view then runs on the settings default.
+        if (at < apiViewAt) continue;
         const names = permissionNames(dec.argsCode, dec.argsSkel, info);
         const verdict = settlePartial(judgePermissions(names && names.every(Boolean) ? names : null, `@permission_classes on ${fn.name}`), methods);
         // An explicit permission_classes is a settled verdict; an unknown
