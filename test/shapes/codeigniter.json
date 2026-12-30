@@ -1,0 +1,421 @@
+[
+  {
+    "name": "CodeIgniter: a route nobody checks",
+    "want": "unprotected",
+    "files": {
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('orders', 'Orders::create');",
+        ""
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function create() {",
+        "        model('OrderModel')->insert($this->request->getPost());",
+        "        return $this->response->setJSON(['ok' => true]);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CodeIgniter: a filter on the group",
+    "want": "protected",
+    "files": {
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->group('shop', ['filter' => 'auth'], static function ($routes) {",
+        "    $routes->post('orders', 'Orders::create');",
+        "});",
+        ""
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function create() {",
+        "        model('OrderModel')->insert($this->request->getPost());",
+        "        return $this->response->setJSON(['ok' => true]);",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends BaseConfig {",
+        "    public array $aliases = ['auth' => \\App\\Filters\\Auth::class];",
+        "    public array $globals = ['before' => [], 'after' => []];",
+        "    public array $filters = [];",
+        "}",
+        ""
+      ],
+      "app/Filters/Auth.php": [
+        "<?php",
+        "namespace App\\Filters;",
+        "class Auth implements FilterInterface {",
+        "    public function before(RequestInterface $request, $arguments = null) {",
+        "        if (!session()->get('isLoggedIn')) {",
+        "            return redirect()->to('/login');",
+        "        }",
+        "    }",
+        "    public function after(RequestInterface $request, ResponseInterface $response, $arguments = null) {}",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /shop/orders protected"
+    ]
+  },
+  {
+    "name": "CodeIgniter: a filter whose answer is not returned",
+    "want": "unprotected",
+    "files": {
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('orders', 'Orders::create', ['filter' => 'auth']);",
+        ""
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function create() {",
+        "        model('OrderModel')->insert($this->request->getPost());",
+        "        return $this->response->setJSON(['ok' => true]);",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends BaseConfig {",
+        "    public array $aliases = ['auth' => \\App\\Filters\\Auth::class];",
+        "    public array $globals = ['before' => [], 'after' => []];",
+        "    public array $filters = [];",
+        "}",
+        ""
+      ],
+      "app/Filters/Auth.php": [
+        "<?php",
+        "namespace App\\Filters;",
+        "class Auth implements FilterInterface {",
+        "    public function before(RequestInterface $request, $arguments = null) {",
+        "        if (!session()->get('isLoggedIn')) {",
+        "            redirect()->to('/login');",
+        "        }",
+        "    }",
+        "    public function after(RequestInterface $request, ResponseInterface $response, $arguments = null) {}",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CodeIgniter: a filter for all with exceptions",
+    "want": "mixed",
+    "files": {
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('orders', 'Orders::create');",
+        "$routes->post('hooks/orders', 'Orders::create');",
+        ""
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function create() {",
+        "        model('OrderModel')->insert($this->request->getPost());",
+        "        return $this->response->setJSON(['ok' => true]);",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends BaseConfig {",
+        "    public array $aliases = ['auth' => \\App\\Filters\\Auth::class];",
+        "    public array $globals = ['before' => ['auth' => ['except' => ['hooks/*', 'login']]], 'after' => []];",
+        "    public array $filters = [];",
+        "}",
+        ""
+      ],
+      "app/Filters/Auth.php": [
+        "<?php",
+        "namespace App\\Filters;",
+        "class Auth implements FilterInterface {",
+        "    public function before(RequestInterface $request, $arguments = null) {",
+        "        if (!session()->get('isLoggedIn')) {",
+        "            return redirect()->to('/login');",
+        "        }",
+        "    }",
+        "    public function after(RequestInterface $request, ResponseInterface $response, $arguments = null) {}",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /hooks/orders unprotected",
+      "POST /orders protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CodeIgniter: a filter by path",
+    "want": "mixed",
+    "files": {
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('staff/orders', 'Orders::create');",
+        "$routes->post('orders', 'Orders::create');",
+        ""
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function create() {",
+        "        model('OrderModel')->insert($this->request->getPost());",
+        "        return $this->response->setJSON(['ok' => true]);",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends BaseConfig {",
+        "    public array $aliases = ['auth' => \\App\\Filters\\Auth::class];",
+        "    public array $globals = ['before' => [], 'after' => []];",
+        "    public array $filters = ['auth' => ['before' => ['staff/*']]];",
+        "}",
+        ""
+      ],
+      "app/Filters/Auth.php": [
+        "<?php",
+        "namespace App\\Filters;",
+        "class Auth implements FilterInterface {",
+        "    public function before(RequestInterface $request, $arguments = null) {",
+        "        if (!session()->get('isLoggedIn')) {",
+        "            return redirect()->to('/login');",
+        "        }",
+        "    }",
+        "    public function after(RequestInterface $request, ResponseInterface $response, $arguments = null) {}",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "POST /staff/orders protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CodeIgniter: the session filter of Shield",
+    "want": "protected",
+    "files": {
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('orders', 'Orders::create', ['filter' => 'session']);",
+        ""
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function create() {",
+        "        model('OrderModel')->insert($this->request->getPost());",
+        "        return $this->response->setJSON(['ok' => true]);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "CodeIgniter: csrf alone",
+    "want": "unprotected",
+    "files": {
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('orders', 'Orders::create');",
+        ""
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function create() {",
+        "        model('OrderModel')->insert($this->request->getPost());",
+        "        return $this->response->setJSON(['ok' => true]);",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends BaseConfig {",
+        "    public array $aliases = ['csrf' => \\CodeIgniter\\Filters\\CSRF::class];",
+        "    public array $globals = ['before' => ['csrf'], 'after' => []];",
+        "    public array $filters = [];",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CodeIgniter: a filter that is not found",
+    "want": "unknown",
+    "files": {
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('orders', 'Orders::create', ['filter' => 'adminAuth']);",
+        ""
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function create() {",
+        "        model('OrderModel')->insert($this->request->getPost());",
+        "        return $this->response->setJSON(['ok' => true]);",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends BaseConfig {",
+        "    public array $aliases = ['auth' => \\App\\Filters\\Auth::class];",
+        "    public array $globals = ['before' => [], 'after' => []];",
+        "    public array $filters = [];",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "CodeIgniter: the constructor sends visitors away",
+    "want": "protected",
+    "files": {
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('orders', 'Orders::create');",
+        ""
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function __construct() {",
+        "        if (!session()->get('logged_in')) {",
+        "            throw new RedirectException('login');",
+        "        }",
+        "    }",
+        "    public function create() {",
+        "        model('OrderModel')->insert($this->request->getPost());",
+        "        return $this->response->setJSON(['ok' => true]);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "CodeIgniter: a resource with only some actions",
+    "want": "unprotected",
+    "files": {
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->resource('orders', ['only' => ['create']]);",
+        ""
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function create() {",
+        "        model('OrderModel')->insert($this->request->getPost());",
+        "        return $this->response->setJSON(['ok' => true]);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CodeIgniter: auto-routing by the names of the methods",
+    "want": "unprotected",
+    "files": {
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->get('/', 'Orders::postCreate');",
+        ""
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function postCreate() {",
+        "        model('OrderModel')->insert($this->request->getPost());",
+        "        return $this->response->setJSON(['ok' => true]);",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Config/Routing.php": [
+        "<?php",
+        "namespace Config;",
+        "class Routing { public bool $autoRoute = true; }",
+        ""
+      ],
+      "app/Config/Feature.php": [
+        "<?php",
+        "namespace Config;",
+        "class Feature { public bool $autoRoutesImproved = true; }",
+        ""
+      ]
+    },
+    "result": [
+      "GET / unprotected",
+      "POST /orders/create unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

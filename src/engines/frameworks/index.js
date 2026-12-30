@@ -27,13 +27,15 @@ import { scanRust } from './rust.js';
 import { scanSvelteKit } from './sveltekit.js';
 import { scanSymfony } from './symfony.js';
 import { scanWordpress } from './wordpress.js';
+import { scanSlim } from './slim.js';
+import { scanCodeigniter } from './codeigniter.js';
 
 /**
  * Engines for one framework each. An engine takes (files, ctx), adds its routes to ctx.routes and returns
  * its findings; see report.js. It adds every file whose routes it has read to ctx.routedFiles, so
  * that the readers in apiAuthScanner.js do not read them a second time.
  */
-const ENGINES = [scanHonoKoa, scanHapi, scanNest, scanTrpc, scanGraphql, scanSvelteKit, scanNitro, scanRemix, scanTanstackStart, scanDjangoNinja, scanPyRoutes, scanGo, scanLaravel, scanSymfony, scanWordpress, scanRails, scanRack, scanRust, scanPhoenix, scanKtor, scanSpring, scanJaxrs, scanMicronaut, scanJavalin, scanVertx, scanHttp4k, scanServlets, scanAspnet];
+const ENGINES = [scanHonoKoa, scanHapi, scanNest, scanTrpc, scanGraphql, scanSvelteKit, scanNitro, scanRemix, scanTanstackStart, scanDjangoNinja, scanPyRoutes, scanGo, scanLaravel, scanSymfony, scanWordpress, scanSlim, scanCodeigniter, scanRails, scanRack, scanRust, scanPhoenix, scanKtor, scanSpring, scanJaxrs, scanMicronaut, scanJavalin, scanVertx, scanHttp4k, scanServlets, scanAspnet];
 
 export function scanFrameworks(files, ctx) {
   ctx.routedFiles = ctx.routedFiles || new Set();

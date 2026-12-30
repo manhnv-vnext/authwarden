@@ -27,7 +27,7 @@ const GUARD = { truth: true, type: 'guard' };
 const REQUEST = { truth: true, type: 'request' };
 
 const CREDENTIAL = /token|api_?key|secret|signature|credential|session|hash|password|hmac|jwt|\bkey$/i;
-const IDENTITY = /user|admin|login|logged|auth|account|member|customer|employee|\bu?id$/i;
+const IDENTITY = /user|person|staff|admin|login|logged|auth|account|member|customer|employee|\bu?id$/i;
 const ABOUT_CALLER = /auth|permission|\brole|hasrole|isadmin|allowed|access|privilege|canuser|usercan|signed|signature|\btoken|verifytoken|validtoken|apikey|guest|logged|owner|forbid|deny|denies|gate|polic(?:y|ies)/i;
 const MAY_STOP = /^(?:authori[sz]e|deny|denies|guard)|^(?:ensure|check|require|assert|verify|validate|must|abort|enforce)\w*(?:auth|access|permission|role|admin|user|login|signature|token|owner|webhook|allowed|key|secret)/i;
 const WRITES = /^(?:delete|forceDelete|save|saveOrFail|saveQuietly|update|updateOrFail|create|createMany|forceCreate|insert|insertGetId|upsert|increment|decrement|attach|detach|sync|syncWithoutDetaching|destroy|updateOrCreate|updateOrInsert|firstOrCreate|push|truncate|restore|forceFill)$/;
@@ -46,8 +46,11 @@ const ZERO = { truth: false, why: 'caller', known: true, v: 0 }; // get_current_
 const NONCE = { truth: null, why: 'nonce' };
 const WP_WRITES = /^(?:(?:add|update|delete)_(?:option|site_option|network_option|\w*meta|user|role|blog\w*)|wp_(?:insert|update|delete|trash|untrash|publish|create|set|remove|schedule|clear|handle|mail|upload)\w*|activate_plugins?|deactivate_plugins|switch_theme|unzip_file|media_handle_\w+|file_put_contents|unlink|move_uploaded_file)$/;
 
-/** wordpress: { filters(name) } when the code runs in WordPress: the functions the project adds to a filter, null when they cannot be told */
-export function createPhpCaller(php, { extraAuth = null, granted = null, wordpress = null } = {}) {
+/**
+ * plain: PSR-7 requests, PSR-15 handlers and CodeIgniter objects are known by their names
+ * wordpress: { filters(name) } when the code runs in WordPress: the functions the project adds to a filter, null when they cannot be told
+ */
+export function createPhpCaller(php, { extraAuth = null, granted = null, wordpress = null, plain = false } = {}) {
   let policies = null;
   /** update(?User $user, ...): a policy or gate that also answers for guests */
   const allowsGuests = (ability) => {
@@ -383,6 +386,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
   };
 
   const property = (e, st) => {
+    if (plain && e.name === 'session') return { truth: true, type: 'session' };
+    if (plain && e.name === 'request' && e.obj.name === 'this') return REQUEST;
     if (e.obj.k === 'var' && e.obj.name === 'this') {
       const set = st.vars.get(`this->${e.name}`);
       if (set) return set;
@@ -407,6 +412,11 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     if (/(?:^|\\)(?:Illuminate|Symfony|Laravel)\\.*\\Request$/.test(full) || full === 'Request' || /(?:^|\\)WP_REST_Request$/.test(full)) return REQUEST;
     if (wordpress && /(?:^|\\)WP_User$/.test(full)) return { truth: true, type: 'wpuser' };
     if (granted && /^Symfony\\(?:Component|Bundle)\\Security\w*\\(?:[\w\\]*\\)?(?:Security|AuthorizationCheckerInterface)$/.test(full)) return { truth: true, type: 'symfony' };
+    if (plain) {
+      if (/(?:^|\\)(?:ServerRequestInterface|ServerRequest|IncomingRequest|RequestInterface)$/.test(full)) return REQUEST;
+      if (/(?:^|\\)(?:RequestHandlerInterface|RequestHandler)$/.test(full)) return { truth: true, type: 'next' };
+      if (/(?:^|\\)Response(?:Interface)?$/.test(full)) return { truth: true, type: 'response' };
+    }
     if (full === 'Closure') return { truth: true, type: 'closure' };
     const cls = php.classOf(full, file);
     if (cls && php.isA(cls, /^Illuminate\\Foundation\\Http\\FormRequest$|^Laravel\\Lumen\\Http\\Request$|^Illuminate\\Http\\Request$/)) return { ...REQUEST, cls };
@@ -497,6 +507,14 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     if (low === 'empty' || low === 'blank') return not(quietNull(e.args[0]?.e, st));
     const args = e.args.map(a => value(a.e, st));
     const [a, b] = args;
+    if (plain && (low === 'logged_in' || low === 'user_id')) return low === 'user_id' ? NOBODY : NO;
+    if (plain && (low === 'model' || low === 'config' || low === 'service' || low === 'single_service')) {
+      const x = e.args[0]?.e;
+      if (x?.k === 'str' && /^(?:request|response|session)$/.test(x.v || '')) return x.v === 'request' ? REQUEST : { truth: true, type: x.v };
+      const cls = x?.k === 'const' && x.cls.k === 'name' ? typed(x.cls.v, st.file, THING).cls : null;
+      return low === 'config' && !cls ? SETTING : { ...THING, cls };
+    }
+    if (low === 'count' && a?.items) return { truth: a.items.length > 0, known: true, v: a.items.length };
     if (wordpress) { const v = wordpressCall(low, e, args, st); if (v) return v; }
     switch (low) {
       case 'auth': return GUARD;
@@ -609,6 +627,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
   const requestCall = (name, e, args, st, v) => {
     const low = name.toLowerCase();
     if (low === 'user') return st.signedIn ? THING : NOBODY;
+    if (plain && low === 'getattribute') return IDENTITY.test(textOfArg(e.args, 0) || '') ? NOBODY : CHOICE;
+    if (plain && low === 'withattribute') return v;
     if (/^hasvalid\w*signature/.test(low)) return NO;
     if (low === 'session') return { truth: true, type: 'session' };
     if (low === 'getsession') return { truth: true, type: 'session' };
@@ -645,6 +665,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     if (self) {
       const found = php.methodOf(st.cls, name);
       if (found.method) return ownMethod({ ...found, as: st.cls }, args, st, e);
+      if (plain && /^fail/.test(low)) return /^fail(?:unauthorized|forbidden)$/.test(low) ? REFUSAL : LATER;
       const symfony = symfonyCall(low, e, st);
       if (symfony) return symfony;
       if (/^(?:authorize|authorizeforuser|authorizeresource)$/.test(low)) return gateCall('authorize', e, st);
@@ -653,6 +674,17 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       if (found.outside && /\\Middleware\\(?:Authenticate\w*|Authorize)$/.test(found.outside) && /^(?:handle|authenticate|unauthenticated)$/.test(low)) return stop(st, 'throw');
       if (/^(?:validate|validatewith|dispatch|dispatchsync|middleware|render|view)$/.test(low)) return CHOICE;
       return outside(name, st, args);
+    }
+    if (plain) {
+      if (o.type === 'next' && low === 'handle') { st.passed.push({ doubt: st.doubt }); st.gone = true; return THING; }
+      if (/^with(?:status|json|redirect|header)$|^setstatuscode$/.test(low)) {
+        const status = e.args.map(x => statusOf(x.e)).find(x => x >= 300);
+        if (o.refusal === 'always') return o;
+        if (low === 'withredirect' || (low === 'withheader' && /^location$/i.test(textOfArg(e.args, 0) || '')) || (status >= 300 && status < 400)) return LATER;
+        return status ? { ...o, ...answer(status) } : o;
+      }
+      // $container->get('user')
+      if (low === 'get' && !o.type && IDENTITY.test(textOfArg(e.args, 0) || '')) return UNSURE;
     }
     switch (o.type) {
       case 'request': return requestCall(name, e, args, st, o);
@@ -760,10 +792,13 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
   };
 
   /** A middleware: { state: 'checked' | 'partly' | 'open', why } */
-  const middleware = (file, cls, params, body, route, extra = []) => {
+  const middleware = (file, cls, params, body, route, extra = [], props = null) => {
     const st = fresh(file, cls, route);
+    given(st, props);
     const args = [REQUEST, { truth: true, type: 'next' }, ...extra];
-    params.forEach((p, i) => st.vars.set(p.name, args[i] || (p.value ? value(p.value, st) : { truth: false, known: true })));
+    const NEXT = args[1];
+    const psr = (p) => { const v = typed(p.type, file, null); return v?.type ? v : /^(?:next|handler)$/i.test(p.name) ? NEXT : /^res(?:ponse)?$/i.test(p.name) ? { truth: true, type: 'response' } : null; };
+    params.forEach((p, i) => st.vars.set(p.name, (plain && psr(p)) || args[i] || (p.value ? value(p.value, st) : { truth: false, known: true })));
     const falls = run(body, st);
     const asked = st.asked || st.out.some(o => o.asked);
     // It never ends a request, or not because of who is asking
@@ -772,6 +807,26 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     if (!st.passed.length) return asked && !falls ? { state: 'checked' } : { state: asked ? 'partly' : 'open', why: DOUBT.unsure };
     if (st.passed.some(p => !p.doubt)) return { state: 'open' };
     return { state: 'partly', why: DOUBT[st.passed.map(p => p.doubt).find(d => d !== 'setting') || 'setting'] };
+  };
+
+  /** What the constructor set: Map of property -> { e, scope } */
+  const given = (st, props) => {
+    for (const [name, { e, scope }] of props || []) {
+      if (e.k !== 'arr' && e.k !== 'str' && e.k !== 'num' && e.k !== 'name') continue;
+      try { st.vars.set(`this->${name}`, value(e, fresh(scope.file, scope.cls, st.route))); } catch (err) { if (!(err instanceof Stop)) throw err; }
+    }
+  };
+  /** A CodeIgniter filter: what before() gives back is sent instead of running the controller */
+  const filter = (file, cls, params, body, route, extra = []) => {
+    const st = fresh(file, cls, route);
+    params.forEach((p, i) => st.vars.set(p.name, i ? extra[i - 1] || NULL : REQUEST));
+    const falls = run(body, st);
+    const asked = st.asked || st.out.some(o => o.asked);
+    const on = st.out.filter(o => o.kind === 'return' && (o.value.nul || o.value.truth === false || o.value.type === 'request'));
+    if (falls) on.push({ doubt: st.doubt });
+    if (!on.length) return { state: asked ? 'checked' : 'open' };
+    if (!asked && on.every(o => !o.doubt || o.doubt === 'setting')) return { state: 'open' };
+    return on.some(o => !o.doubt) ? { state: 'open' } : { state: 'partly', why: DOUBT[on[0].doubt] };
   };
 
   /** A controller action or closure: { state: 'stop' | 'late' | 'maybe' | 'open', why } */
@@ -840,5 +895,5 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     // return $this->allowed($request): nothing was seen that depends on who asks
     return open ? { state: 'open', line: null } : { state: 'partly', why: DOUBT[doubt(through[0])] };
   };
-  return { middleware, handler, permission, value: (e, file, cls) => { const st = fresh(file, cls, null); try { return value(e, st); } catch (err) { if (err instanceof Stop) return UNSURE; throw err; } } };
+  return { middleware, filter, handler, permission, value: (e, file, cls) => { const st = fresh(file, cls, null); try { return value(e, st); } catch (err) { if (err instanceof Stop) return UNSURE; throw err; } } };
 }

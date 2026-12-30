@@ -79,7 +79,7 @@ This compares the working tree with the commit where the branch began, or with a
 | **JavaScript, TypeScript** | Next.js (App Router, Pages Router, Server Actions), Express, Fastify, NestJS, Hono, Koa, hapi, SvelteKit, Nuxt / Nitro, React Router / Remix, TanStack Start, tRPC, GraphQL (Apollo Server, GraphQL Yoga, Mercurius, Pothos, Nexus, TypeGraphQL) |
 | **Python** | FastAPI, Flask (Flask-RESTful, Flask-RESTX, class-based views), Quart, Starlette, Django, Django REST Framework, Django Ninja, Connexion, aiohttp, Sanic, Litestar, Tornado, Falcon, Bottle, Robyn |
 | **Go** | net/http, Gin, Echo, Fiber, chi, gorilla/mux, httprouter, Hertz, Iris, GoFrame, Beego, go-zero, Huma |
-| **PHP** | Laravel, Lumen, Symfony, WordPress plugins and themes |
+| **PHP** | Laravel, Lumen, Symfony, WordPress plugins and themes, Slim, CodeIgniter 4 |
 | **Ruby** | Ruby on Rails, Sinatra, Padrino, Grape, Roda, Hanami |
 | **Java, Kotlin, C#** | Spring Boot, JAX-RS (Jersey, RESTEasy, Dropwizard), Quarkus, Micronaut, Javalin, Spark, Vert.x Web, http4k, servlets, Ktor, ASP.NET Core (controllers, Minimal APIs, SignalR), ASP.NET MVC and Web API |
 | **Rust** | Axum, Actix Web, ntex, Rocket, Poem, Salvo, Warp, Tide, Loco, Leptos and Dioxus server functions |

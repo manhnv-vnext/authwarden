@@ -56,6 +56,17 @@ export function createPhpValues(php) {
     }
     return cls.set;
   };
+  /** The properties an object has after new X(...args): Map of name -> { e, scope } */
+  const made = (cls, args, scope) => {
+    const found = php.methodOf(cls, '__construct');
+    if (!found.method) return madeOf(cls);
+    const out = new Map(madeOf(cls));
+    const vars = bind(found.method.params, args, scope, found.cls.file);
+    for (const p of found.method.params) if (p.promoted && vars.get(p.name)) out.set(p.name, vars.get(p.name));
+    const inner = { file: found.cls.file, cls, vars };
+    for (const { e } of php.bodyOf(found.cls.file, found.method)) if (e?.k === 'assign' && e.l.k === 'prop' && e.l.obj.name === 'this') out.set(e.l.name, follow(e.r, inner));
+    return out;
+  };
   const classIn = (e, scope) => {
     if (e.k === 'name') return /^(?:self|static)$/i.test(e.v) ? scope.cls : /^parent$/i.test(e.v) ? (scope.cls?.parent ? php.classOf(scope.cls.parent, scope.cls.file) : null) : php.classOf(php.resolve(scope.file, e.v), scope.file);
     return e.k === 'var' && e.name === 'this' ? scope.cls : null;
@@ -214,5 +225,15 @@ export function createPhpValues(php) {
     if (x.k === 'call' && x.args.first && x.fn.k === 'name') return byName(x.fn.v);
     return { name: 'callback' };
   };
-  return { follow, text, list, walk, bind, callable, constOf };
+  /** The project file that require __DIR__ . '/../routes.php' stands for */
+  const fileOf = (path) => {
+    if (!path || !/\.php$/i.test(path)) return null;
+    const near = path.startsWith('./');
+    const parts = [];
+    for (const p of path.split(GAP).pop().split('/')) { if (p === '..') parts.pop(); else if (p && p !== '.') parts.push(p); }
+    const want = parts.join('/').toLowerCase();
+    const all = php.files.filter(f => { const rel = relOf(f).replace(/\\/g, '/').toLowerCase(); return near && !path.includes(GAP) ? rel === want : `/${rel}`.endsWith(`/${want}`); });
+    return all.length === 1 || near ? all[0] || null : null;
+  };
+  return { follow, text, list, walk, bind, callable, constOf, made, fileOf };
 }
