@@ -16,6 +16,7 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - **Javalin**, **Spark** and **Vert.x Web** in Java and Kotlin: groups and sub-routers followed through the project, `before` handlers, access managers and handler chains.
 - **http4k**: `routes(...)`, contracts and filters are read as expressions, through functions and values of other files.
 - **Ktor**: paths and provider names from constants, templates and arguments; wrappers such as `fun Route.staffOnly(build: Route.() -> Unit)` are followed instead of being `unknown`.
+- **WordPress** plugins and themes: REST routes with what their `permission_callback` says to visitors, through base classes, helpers and filters, and the `wp_ajax_*`, `wc_ajax_*` and `admin_post_*` actions.
 - **Poem** (with poem-openapi), **Salvo**, **Warp**, **Tide**, **Loco**, **ntex**, and the server functions of **Leptos** and **Dioxus**: routers followed through variables and functions, middlewares, hoops, rejecting filters, security schemes.
 - **Actix**, **Axum**, **Rocket**: constants and `concat!`/`format!` in paths, `use ... as`, crates of a workspace, `web::resource(..).get(..)`, configure closures, tables of `#[routes::routes]`, functions that give a `MethodRouter`, utoipa `routes!`, route lists in variables, `#[route(...)]`. Handlers that are not seen to be added to the application are `unknown`.
 - **Spring in Kotlin**: controllers, `router { }` and `coRouter { }`, and the Kotlin DSL of Spring Security.

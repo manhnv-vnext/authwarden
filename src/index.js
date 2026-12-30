@@ -369,7 +369,7 @@ export async function runScan(targetPath = '.', options = {}) {
     coverageScorecard.push({
       target: 'PHP',
       status: 'ACTIVE',
-      detail: 'Auth (Laravel, Lumen, Symfony) & SAST rules'
+      detail: 'Auth (Laravel, Lumen, Symfony, WordPress) & SAST rules'
     });
   }
   if (detectedExts.has('.dart') || files.some(f => f.name === 'pubspec.yaml')) {

@@ -330,10 +330,11 @@ class Reader {
       this.i++;
       let over = null;
       let as = null;
-      if (word === 'foreach') { this.need('('); over = this.expr(); this.need('as'); this.eat('&'); as = this.expr(); if (this.eat('=>')) { this.eat('&'); as = this.expr(); } this.need(')'); } else this.skipPair();
+      let key = null;
+      if (word === 'foreach') { this.need('('); over = this.expr(); this.need('as'); this.eat('&'); as = this.expr(); if (this.eat('=>')) { this.eat('&'); key = as; as = this.expr(); } this.need(')'); } else this.skipPair();
       const body = this.body(`end${word}`);
       this.eat(`end${word}`);
-      return { s: 'loop', body, head: over ? [over] : [], as };
+      return { s: 'loop', body, head: over ? [over] : [], as, key };
     }
     if (word === 'do') { this.i++; const body = this.body(); this.eat('while'); this.skipPair(); this.eat(';'); return { s: 'block', body }; }
     if (word === 'switch' && this.is('(', 1)) {
@@ -479,7 +480,9 @@ export function phpProject(files) {
       const { namespace } = open(file);
       classes.get(key).push({ file, kind: m[1], name: m[2], at: m.index + m[0].length - m[2].length, full: namespace ? `${namespace}\\${m[2]}` : m[2] });
     }
-    if (!/^[ \t]*(?:abstract |final )?(?:class|trait|interface|enum) /m.test(text)) for (const m of text.matchAll(/^[ \t]*function[ \t]+&?(\w+)[ \t]*\(/gm)) {
+    // beside a class only what stands at the very left is a function of its own
+    const mixed = /^[ \t]*(?:abstract |final )?(?:class|trait|interface|enum) /m.test(text);
+    for (const m of text.matchAll(mixed ? /^function[ \t]+&?(\w+)[ \t]*\(/gm : /^[ \t]*function[ \t]+&?(\w+)[ \t]*\(/gm)) {
       const key = m[1].toLowerCase();
       if (!functions.has(key)) functions.set(key, []);
       functions.get(key).push({ file, name: m[1], at: m.index });
@@ -598,7 +601,13 @@ export function phpProject(files) {
     }
     return info.statements;
   };
-  return { files: own, open, resolve, classOf, methodOf, propOf, isA, functionOf, bodyOf, statements, classes, functions };
+  /** The expression that starts at an offset, e.g. a call found by its text */
+  const expressionAt = (file, at) => {
+    const r = new Reader(tokensOf(file));
+    r.i = r.toks.findIndex(t => t.at >= at);
+    return r.tok ? quietly(() => r.expr(), null) : null;
+  };
+  return { files: own, expressionAt, open, resolve, classOf, methodOf, propOf, isA, functionOf, bodyOf, statements, classes, functions };
 }
 
 /** Name of the class in Foo::class, in full. */

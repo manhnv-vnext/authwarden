@@ -15,6 +15,7 @@ export const joinUrl = (...parts) => ('/' + parts.filter(Boolean).join('/')).rep
  *     limited  false when no rate limit covers the route: reported for sign-in paths
  *     open     true when the code is named after signing in or the like: public by design
  *     harmless true when there is nothing to protect, e.g. a redirect: listed, never reported
+ *     about    what the path is judged by when it says more than the address does, e.g. the name of an action
  *     mutates  whether the route changes state; from the method when left out
  */
 export function createReporter(ctx) {
@@ -22,7 +23,7 @@ export function createReporter(ctx) {
   const listed = new Set();
   const reported = new Set();
   const doubts = new Map(); // a middleware that could not be judged -> { finding, more }
-  const route = ({ file, line, framework, method, path, auth, evidence, note = '', fix, mutates = MUTATING_METHODS.has(method), limited = true, open: byDesign = false, harmless = false }) => {
+  const route = ({ file, line, framework, method, path, auth, evidence, note = '', fix, mutates = MUTATING_METHODS.has(method), limited = true, open: byDesign = false, harmless = false, about = path }) => {
     const rel = relOf(file);
     const id = `${rel}:${line}:${method}:${path}:${auth}`;
     if (listed.has(id)) return;
@@ -43,10 +44,10 @@ export function createReporter(ctx) {
     // OPTIONS: browsers ask it before the real request, never with credentials
     if (auth === 'protected' || method === 'OPTIONS' || harmless) return;
     // deleteAdminUser, verifyEmail: the words of a name that is not a URL
-    const words = path.replace(/([a-z0-9])([A-Z])/g, '$1-$2');
+    const words = about.replace(/([a-z0-9])([A-Z])/g, '$1-$2');
     // /admin/login, /public/export/:id: named after somebody who has not signed in; /admin/logout, /internal/ping: nothing to administer
-    const open = /\/(?:(?:\w+-)?(?:login|sign-?in)|sign-?up|public|invite|register)(?:\/|$)|\/(?:log-?out|sign-?out|ping|healthz?|livez|readyz|heartbeat)$/i.test(path);
-    const admin = !open && ADMIN_ROUTE_PATTERNS.some(p => p.test(path) || (path[0] !== '/' && p.test('/' + words.replace(/[-.]/g, '/'))));
+    const open = /\/(?:(?:\w+-)?(?:login|sign-?in)|sign-?up|public|invite|register)(?:\/|$)|\/(?:log-?out|sign-?out|ping|healthz?|livez|readyz|heartbeat)$/i.test(about);
+    const admin = !open && ADMIN_ROUTE_PATTERNS.some(p => p.test(about) || (about[0] !== '/' && p.test('/' + words.replace(/[-.]/g, '/'))));
     if (!admin && (!mutates || byDesign || isPublicByDesign(words))) return;
     const key = `${rel}:${line}:${method}`;
     if (reported.has(key)) return;

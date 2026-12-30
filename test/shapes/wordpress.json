@@ -1,0 +1,567 @@
+[
+  {
+    "name": "WordPress: a route without a permission_callback",
+    "want": "unprotected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'save_order',",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "WordPress: __return_true",
+    "want": "unprotected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'save_order',",
+        "    'permission_callback' => '__return_true',",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "WordPress: a capability",
+    "want": "protected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'save_order',",
+        "    'permission_callback' => function () { return current_user_can( 'edit_posts' ); },",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "WordPress: is_user_logged_in by name",
+    "want": "protected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'save_order',",
+        "    'permission_callback' => 'is_user_logged_in',",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "WordPress: an error for who may not",
+    "want": "protected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'save_order',",
+        "    'permission_callback' => 'may_save',",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        "function may_save( $request ) {",
+        "  if ( ! current_user_can( 'edit_posts' ) ) {",
+        "    return new WP_Error( 'rest_forbidden', 'No.', array( 'status' => 401 ) );",
+        "  }",
+        "  return true;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "WordPress: a check for one kind of request only",
+    "want": "unprotected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'save_order',",
+        "    'permission_callback' => 'may_save',",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        "function may_save( $request ) {",
+        "  if ( 'edit' === $request['context'] && ! current_user_can( 'edit_posts' ) ) {",
+        "    return new WP_Error( 'rest_forbidden', 'No.' );",
+        "  }",
+        "  return true;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "WordPress: a check for records that are there",
+    "want": "protected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'save_order',",
+        "    'permission_callback' => 'may_save',",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        "function may_save( $request ) {",
+        "  $post = get_post( (int) $request['id'] );",
+        "  if ( $post && ! current_user_can( 'edit_post', $post->ID ) ) {",
+        "    return new WP_Error( 'rest_forbidden', 'No.' );",
+        "  }",
+        "  return true;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "WordPress: a check for records that are not published",
+    "want": "unprotected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'save_order',",
+        "    'permission_callback' => 'may_read',",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        "function may_read( $request ) {",
+        "  $post = get_post( (int) $request['id'] );",
+        "  if ( 'publish' !== $post->post_status && ! current_user_can( 'edit_post', $post->ID ) ) {",
+        "    return new WP_Error( 'rest_forbidden', 'No.' );",
+        "  }",
+        "  return true;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "WordPress: only a nonce",
+    "want": "unknown",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'save_order',",
+        "    'permission_callback' => function ( $request ) { return wp_verify_nonce( $request->get_header( 'X-WP-Nonce' ), 'wp_rest' ); },",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "WordPress: the permission goes through a filter nobody uses",
+    "want": "protected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'save_order',",
+        "    'permission_callback' => function () { return apply_filters( 'shop_may_save', current_user_can( 'edit_posts' ) ); },",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "WordPress: the permission goes through a filter that opens it",
+    "want": "unprotected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'save_order',",
+        "    'permission_callback' => function () { return apply_filters( 'shop_may_save', current_user_can( 'edit_posts' ) ); },",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        "add_filter( 'shop_may_save', '__return_true' );",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "WordPress: a permission_callback from a class that is not here",
+    "want": "unknown",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "class Orders extends WC_REST_Controller {",
+        "  protected $namespace = 'shop/v1';",
+        "  protected $rest_base = 'orders';",
+        "  public function register_routes() {",
+        "    register_rest_route( $this->namespace, '/' . $this->rest_base, array(",
+        "      array( 'methods' => WP_REST_Server::CREATABLE, 'callback' => array( $this, 'create_item' ), 'permission_callback' => array( $this, 'create_item_permissions_check' ) ),",
+        "    ) );",
+        "  }",
+        "  public function create_item( $request ) { return wp_insert_post( $request['order'] ); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "WordPress: two controllers of one base class, one opens it",
+    "want": "mixed",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "abstract class Base {",
+        "  protected $namespace = 'shop/v1';",
+        "  public function register_routes() {",
+        "    register_rest_route( $this->namespace, '/' . $this->rest_base, array(",
+        "      array( 'methods' => 'POST', 'callback' => array( $this, 'create' ), 'permission_callback' => array( $this, 'may_create' ) ),",
+        "    ) );",
+        "  }",
+        "  public function may_create() { return current_user_can( 'edit_posts' ); }",
+        "  public function create( $request ) { return wp_insert_post( $request['item'] ); }",
+        "}",
+        "class Orders extends Base { protected $rest_base = 'orders'; }",
+        "class Reviews extends Base {",
+        "  protected $rest_base = 'reviews';",
+        "  public function may_create() { return true; }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders protected",
+      "POST /wp-json/shop/v1/reviews unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "WordPress: the callback checks a signature itself",
+    "want": "protected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'hook_in',",
+        "    'permission_callback' => '__return_true',",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        "define( 'SHOP_SECRET', 'x' );",
+        "function hook_in( $request ) {",
+        "  $sig = hash_hmac( 'sha256', $request->get_body(), SHOP_SECRET );",
+        "  if ( ! hash_equals( $sig, $request->get_header( 'X-Signature' ) ) ) {",
+        "    return new WP_Error( 'bad_signature', 'No.', array( 'status' => 401 ) );",
+        "  }",
+        "  update_option( 'shop_paid', $request['id'] );",
+        "  return array( 'ok' => true );",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "WordPress: the callback checks a signature with a secret that may be missing",
+    "want": "unknown",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'rest_api_init', function () {",
+        "  register_rest_route( 'shop/v1', '/orders/(?P<id>\\d+)', array(",
+        "    'methods' => 'POST',",
+        "    'callback' => 'hook_in',",
+        "    'permission_callback' => '__return_true',",
+        "  ) );",
+        "} );",
+        "function save_order( $request ) {",
+        "  update_post_meta( $request['id'], 'note', $request['note'] );",
+        "  return rest_ensure_response( array( 'ok' => true ) );",
+        "}",
+        "define( 'SHOP_SECRET', 'x' );",
+        "function hook_in( $request ) {",
+        "  $sig = hash_hmac( 'sha256', $request->get_body(), get_option( 'shop_secret' ) );",
+        "  if ( ! hash_equals( $sig, $request->get_header( 'X-Signature' ) ) ) {",
+        "    return new WP_Error( 'bad_signature', 'No.', array( 'status' => 401 ) );",
+        "  }",
+        "  update_option( 'shop_paid', $request['id'] );",
+        "  return array( 'ok' => true );",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "WordPress: wp_ajax",
+    "want": "protected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'wp_ajax_shop_save', 'shop_save' );",
+        "function shop_save() {",
+        "  update_option( 'shop', $_POST['shop'] );",
+        "  wp_send_json_success();",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-admin/admin-ajax.php?action=shop_save protected"
+    ]
+  },
+  {
+    "name": "WordPress: wp_ajax_nopriv",
+    "want": "unprotected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'wp_ajax_nopriv_shop_save', 'shop_save' );",
+        "function shop_save() {",
+        "  update_option( 'shop', $_POST['shop'] );",
+        "  wp_send_json_success();",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-admin/admin-ajax.php?action=shop_save unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "WordPress: wp_ajax_nopriv with a capability check",
+    "want": "protected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'wp_ajax_nopriv_shop_save', 'shop_save' );",
+        "function shop_save() {",
+        "  if ( ! current_user_can( 'manage_options' ) ) {",
+        "    wp_send_json_error( 'No.' );",
+        "  }",
+        "  update_option( 'shop', $_POST['shop'] );",
+        "  wp_die();",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-admin/admin-ajax.php?action=shop_save protected"
+    ]
+  },
+  {
+    "name": "WordPress: wp_ajax_nopriv with a nonce",
+    "want": "unknown",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'wp_ajax_nopriv_shop_save', 'shop_save' );",
+        "function shop_save() {",
+        "  check_ajax_referer( 'shop', 'nonce' );",
+        "  update_option( 'shop', $_POST['shop'] );",
+        "  wp_die();",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-admin/admin-ajax.php?action=shop_save unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "WordPress: wp_ajax_nopriv that says no and goes on",
+    "want": "unprotected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "add_action( 'wp_ajax_nopriv_shop_save', 'shop_save' );",
+        "function shop_save() {",
+        "  if ( ! is_user_logged_in() ) {",
+        "    status_header( 401 );",
+        "  }",
+        "  update_option( 'shop', $_POST['shop'] );",
+        "  wp_die();",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-admin/admin-ajax.php?action=shop_save unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "WordPress: hooks from a list",
+    "want": "mixed",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "class Ajax {",
+        "  public static function init() {",
+        "    foreach ( array( 'save' => false, 'track' => true ) as $event => $nopriv ) {",
+        "      add_action( 'wp_ajax_shop_' . $event, array( __CLASS__, $event ) );",
+        "    }",
+        "    foreach ( array( 'track' ) as $event ) {",
+        "      add_action( 'wp_ajax_nopriv_shop_' . $event, array( __CLASS__, $event ) );",
+        "    }",
+        "  }",
+        "  public static function save() { update_option( 'shop', $_POST['shop'] ); wp_die(); }",
+        "  public static function track() { update_option( 'seen', $_POST['id'] ); wp_die(); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-admin/admin-ajax.php?action=shop_save protected",
+      "POST /wp-admin/admin-ajax.php?action=shop_track unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "WordPress: a method that registers for others",
+    "want": "protected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "class Api {",
+        "  public function init() { $this->add( '/orders', 'save' ); }",
+        "  private function add( $path, $method ) {",
+        "    register_rest_route( 'shop/v1', $path, array( 'methods' => 'POST', 'callback' => array( $this, $method ), 'permission_callback' => array( $this, 'allowed' ) ) );",
+        "  }",
+        "  public function allowed() { return get_current_user_id() > 0; }",
+        "  public function save( $request ) { update_option( 'shop', $request['shop'] ); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/orders protected"
+    ]
+  }
+]

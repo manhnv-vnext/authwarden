@@ -40,9 +40,14 @@ const HTTP = { UNAUTHORIZED: 401, FORBIDDEN: 403, NOT_FOUND: 404 };
 const wildcard = (pattern, text) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(text);
 
 const not = (v) => ({ ...v, truth: v.truth === null ? null : !v.truth, nul: false, type: null, refusal: null });
-const weaker = (a, b) => { const order = ['unsure', 'unset', 'setting', 'scoped']; return order.find(x => a === x || b === x) || null; };
+const weaker = (a, b) => { const order = ['unsure', 'unset', 'setting', 'nonce', 'scoped', 'absent']; return order.find(x => a === x || b === x) || null; };
 
-export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) {
+const ZERO = { truth: false, why: 'caller', known: true, v: 0 }; // get_current_user_id()
+const NONCE = { truth: null, why: 'nonce' };
+const WP_WRITES = /^(?:(?:add|update|delete)_(?:option|site_option|network_option|\w*meta|user|role|blog\w*)|wp_(?:insert|update|delete|trash|untrash|publish|create|set|remove|schedule|clear|handle|mail|upload)\w*|activate_plugins?|deactivate_plugins|switch_theme|unzip_file|media_handle_\w+|file_put_contents|unlink|move_uploaded_file)$/;
+
+/** wordpress: { filters(name) } when the code runs in WordPress: the functions the project adds to a filter, null when they cannot be told */
+export function createPhpCaller(php, { extraAuth = null, granted = null, wordpress = null } = {}) {
   let policies = null;
   /** update(?User $user, ...): a policy or gate that also answers for guests */
   const allowsGuests = (ability) => {
@@ -134,12 +139,14 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
           Object.assign(st, { vars: way.vars, set: way.set, wrote: way.wrote, asked: way.asked, signedIn: way.signedIn, doubt: way.doubt });
           return true;
         }
-        const doubt = c.weak ? 'unset' : c.why === 'unsure' || c.why === 'setting' ? c.why : null;
+        const doubt = c.weak ? 'unset' : c.why === 'unsure' || c.why === 'setting' || c.why === 'nonce' ? c.why : null;
         if (doubt) then.doubt = other.doubt = weaker(before, doubt);
         if (c.weak) { // the comparison only fails to refuse while the secret is not set
           (c.truth ? then : other).doubt = before;
           (c.truth ? then : other).decided = true;
         }
+        const absent = wordpress && s.cond.k === 'bin' && /^(?:&&|and)$/.test(s.cond.op) && asks(c) && !doubt && isRecord(s.cond.l, st) && quietNull(s.cond.r, child(then)).truth === true;
+        if (absent) other.doubt = weaker(before, 'absent');
         const branches = [{ st: then, falls: run(s.then, then) }, { st: other, falls: s.other ? run(s.other, other) : true }];
         return merge(st, branches, before);
       }
@@ -149,7 +156,10 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
         if (s.as) assign(s.as, CHOICE, inner);
         const out = [];
         inner.out = out;
-        run(s.body, inner);
+        const falls = run(s.body, inner);
+        // foreach ($ids as $id) { if (! current_user_can(...)) return new WP_Error(); }: only a request for nothing goes on
+        if (wordpress && s.as && !falls && out.length && out.every(o => o.kind === 'return' && !o.doubt && (o.refused || o.value.refusal || o.value.truth === false))) st.doubt = weaker(st.doubt, 'absent');
+        else if (wordpress && s.as && inner.doubt) st.doubt = weaker(st.doubt, inner.doubt);
         // foreach (PUBLIC_PATHS as $path) { if (...) return $next($request); }: may leave early
         st.out.push(...out);
         st.asked = st.asked || inner.asked;
@@ -182,11 +192,23 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
     }
   };
 
+  /** $post && ! current_user_can(...): who asks for a record that is there is refused; the way on is for one that is not */
+  const RECORD = /^(?:\w*_)?(?:get|find|load|fetch)(?:_|[A-Z]|$)(?!.*(?:param|option|header|meta|query|setting|status|type)s?$)/;
+  const isRecord = (e, st) => {
+    if (e.k === 'un' && e.op === 'cast') return isRecord(e.e, st);
+    if (e.k === 'bin' && /^(?:&&|and)$/.test(e.op)) return isRecord(e.l, st) && isRecord(e.r, st);
+    if (e.k === 'bin' && e.op === 'instanceof') return isRecord(e.l, st);
+    if (e.k === 'bin' && /^!==?$/.test(e.op)) { const [none, some] = [[e.l, e.r], [e.r, e.l]].find(([x]) => (x.k === 'num' && x.v === 0) || (x.k === 'name' && /^(?:null|false)$/i.test(x.v))) || []; return Boolean(none) && isRecord(some, st); }
+    if (e.k === 'prop') return /^(?:ID|id)$/.test(e.name || '') && isRecord(e.obj, st);
+    if (e.k === 'mcall') return /^get_?id$/i.test(e.name || '') && isRecord(e.obj, st);
+    return e.k === 'var' && Boolean(st.vars.get(e.name)?.record);
+  };
   /** if ($secret) ...: inside, the secret is known to be set */
   const learn = (cond, held, st) => {
     if (cond.k === 'un' && cond.op === '!') return learn(cond.e, !held, st);
     if (cond.k === 'bin' && ((held && /^(?:&&|and)$/.test(cond.op)) || (!held && /^(?:\|\||or)$/.test(cond.op)))) { learn(cond.l, held, st); learn(cond.r, held, st); return; }
     if (cond.k === 'call' && /^(?:empty|blank|is_null)$/i.test(cond.fn.v || '')) return cond.args[0] && learn(cond.args[0].e, !held, st);
+    if (held && wordpress && cond.k === 'call' && cond.fn.v === 'is_wp_error' && cond.args[0]?.e.k === 'var') { st.vars.set(cond.args[0].e.name, REFUSAL); return undefined; }
     if (cond.k === 'call' && /^(?:filled|isset|is_string)$/i.test(cond.fn.v || '')) return cond.args[0] && learn(cond.args[0].e, held, st);
     if (cond.k === 'bin' && /^[!=]==?$/.test(cond.op)) {
       const empty = (e) => (e.k === 'name' && /^null$/i.test(e.v)) || (e.k === 'str' && e.v === '');
@@ -198,7 +220,11 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
   };
   const keyOf = (e) => e.k === 'var' ? `$${e.name}` : e.k === 'un' && e.op === 'cast' ? keyOf(e.e) : e.k === 'assign' ? keyOf(e.l) : e.k === 'prop' ? `${keyOf(e.obj)}->${e.name}` : e.k === 'call' && e.fn.k === 'name' ? `${e.fn.v}(${e.args.map(a => a.e.v ?? '?').join()})` : e.k;
 
-  const assign = (target, v, st) => {
+  const assign = (target, given, st, from = null) => {
+    let call = from;
+    while (call?.k === 'un' && call.op === 'cast') call = call.e;
+    const name = call && (call.k === 'call' ? call.fn.v : /call$/.test(call.k) ? call.name : null);
+    const v = wordpress && name && RECORD.test(name) && given.truth !== false ? { ...given, record: true } : given;
     if (target.k === 'var') { st.vars.set(target.name, v); st.set.delete(`$${target.name}`); } else if (target.k === 'prop' && target.obj.k === 'var' && target.obj.name === 'this') st.vars.set(`this->${target.name}`, v);
     else if (target.k === 'arr') for (const item of target.items) assign(item.value, v.truth === false ? v : { ...CHOICE, why: v.why || 'choice' }, st);
   };
@@ -218,7 +244,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
       case 'assign': {
         let v = value(e.r, st);
         if (e.op === '??=') { const old = value(e.l, st); v = old.nul ? v : old.truth ? old : { truth: null, why: v.why || old.why || 'choice' }; }
-        assign(e.l, v, st);
+        assign(e.l, v, st, e.r);
         return v;
       }
       case 'un': {
@@ -246,13 +272,17 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
         }
         return vals.length ? vals.reduce((a, b) => either(a, b, on)) : CHOICE;
       }
-      case 'throw': value(e.e, st); return halt(st, e.e.k === 'new' && e.e.cls?.k === 'name' ? e.e.cls.v : 'throw');
+      case 'throw': if (wordpress && e.e.k === 'other') return done(st); value(e.e, st); return halt(st, e.e.k === 'new' && e.e.cls?.k === 'name' ? e.e.cls.v : 'throw');
       case 'new': return creation(e, st);
       case 'idx': {
         const o = value(e.obj, st);
         if (e.i) value(e.i, st);
         if (e.obj.k === 'var' && /^_(?:GET|POST|REQUEST|COOKIE|SERVER|FILES)$/.test(e.obj.name)) return SENT;
         if (e.obj.k === 'var' && e.obj.name === '_SESSION') return IDENTITY.test(e.i?.v || '') ? NOBODY : CHOICE;
+        if (wordpress && o.items?.length && o.items.length < 80) {
+          const each = o.items.map(i => quietValue(i.value, st));
+          if (each.every(v => v.truth === false && v.why === 'caller')) return NO;
+        }
         return o.nul && o.why === 'caller' ? NOBODY : o.sent ? SENT : o.why === 'setting' ? SETTING : CHOICE;
       }
       case 'prop': return property(e, st);
@@ -310,6 +340,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
       const same = equal(l, r, e, st);
       return op[0] === '!' || op === '<>' ? not(same) : same;
     }
+    if ((l === ZERO || r === ZERO) && l.known && r.known && /^[<>]=?$/.test(op)) return { truth: op === '>' ? l.v > r.v : op === '<' ? l.v < r.v : op === '>=' ? l.v >= r.v : l.v <= r.v, why: 'caller' };
     if (l.nul && l.why === 'caller' && /^[<>]=?$/.test(op)) return UNSURE;
     if (l.secret || r.secret) return { ...SETTING };
     return l.sent || r.sent ? SENT : { truth: op === '.' ? true : null, why: weaker(l.why, r.why) || 'choice' };
@@ -326,7 +357,10 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
 
   const equal = (l, r, e, st) => {
     if (l.nul && r.nul) return { truth: true, why: l.why === 'caller' || r.why === 'caller' ? 'caller' : 'choice' };
-    if (l.known && r.known && l.v !== undefined && r.v !== undefined) return { truth: l.v === r.v, why: 'choice' };
+    if (l.known && r.known && l.v !== undefined && r.v !== undefined) return { truth: l.v === r.v, why: l === ZERO || r === ZERO ? 'caller' : 'choice' };
+    if (l === ZERO || r === ZERO) return UNSURE;
+    // true !== $this->allowed(): an error is not true
+    if (wordpress && e.op.length > 2) for (const [a, b] of [[l, r], [r, l]]) if (a.refusal && b.known) return { truth: false, why: 'caller' };
     // $user === false, $isAdmin == true
     for (const [a, b] of [[l, r], [r, l]]) if (b.known && b.v === undefined && !b.nul && a.truth !== null) return { truth: a.nul && e.op.length > 2 ? false : a.truth === b.truth, why: a.why || 'choice' };
     for (const [a, b] of [[l, r], [r, l]]) if (a.nul) return b.truth === true || b.known ? { truth: false, why: a.why || 'choice' } : a.why === 'caller' ? (b.sent ? UNSURE : NO) : CHOICE;
@@ -338,6 +372,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
   const creation = (e, st) => {
     const args = e.args.map(a => value(a.e, st));
     const name = e.cls?.k === 'name' ? e.cls.v.split('\\').pop() : '';
+    if (wordpress && name === 'WP_Error') return REFUSAL;
     if (/Response$/.test(name)) {
       if (/^RedirectResponse$/.test(name)) return LATER;
       const status = e.args.map(a => statusOf(a.e)).find(x => x >= 400);
@@ -355,6 +390,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
       return prop ? typed(prop.type, prop.cls.file, prop.value ? value(prop.value, { ...st, vars: new Map() }) : CHOICE) : /^user$/i.test(e.name || '') ? UNSURE : CHOICE;
     }
     const o = value(e.obj, st);
+    if (o.type === 'wpuser') return e.name === 'ID' ? ZERO : NOBODY;
     if (o.nul && o.why === 'caller') { if (e.safe) return NOBODY; stop(st, 'null'); }
     if (o.type === 'request') return e.name === 'user' ? UNSURE : SENT;
     if (o.sent) return SENT;
@@ -368,7 +404,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
     const full = php.resolve(file, name);
     if (/^Illuminate\\(?:Contracts\\)?Auth\\(?:Factory|Guard|StatefulGuard|AuthManager|SessionGuard)$/.test(full)) return GUARD;
     if (/^Illuminate\\Contracts\\Auth\\Authenticatable$/.test(full)) return NOBODY;
-    if (/(?:^|\\)(?:Illuminate|Symfony|Laravel)\\.*\\Request$/.test(full) || full === 'Request') return REQUEST;
+    if (/(?:^|\\)(?:Illuminate|Symfony|Laravel)\\.*\\Request$/.test(full) || full === 'Request' || /(?:^|\\)WP_REST_Request$/.test(full)) return REQUEST;
+    if (wordpress && /(?:^|\\)WP_User$/.test(full)) return { truth: true, type: 'wpuser' };
     if (granted && /^Symfony\\(?:Component|Bundle)\\Security\w*\\(?:[\w\\]*\\)?(?:Security|AuthorizationCheckerInterface)$/.test(full)) return { truth: true, type: 'symfony' };
     if (full === 'Closure') return { truth: true, type: 'closure' };
     const cls = php.classOf(full, file);
@@ -405,7 +442,26 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
     if (falls && inner.signedIn) st.signedIn = true;
     if (out.some(o => o.kind === 'stop' && o.asked) || back.some(o => o.doubt && !st.doubt)) st.doubt = back.some(o => !o.doubt || o.doubt === st.doubt) ? st.doubt : weaker(st.doubt, back[0].doubt);
     const vals = back.map(o => (o.refused ? REFUSAL : o.value));
+    const one = fork(back, vals, st);
+    if (one) return one;
     return vals.reduce((a, b) => (a.refusal && b.refusal ? a : either(a, b, { why: back.some(o => o.doubt === 'setting') ? 'setting' : back.some(o => o.asked) ? 'unsure' : 'choice' })));
+  };
+  /**
+   * A permission check may come back with an error, with false or with true. What follows depends on which, so
+   * the check is gone through once for each: the script says which one it is this time.
+   */
+  const fork = (back, vals, st) => {
+    const { script } = st.budget;
+    if (!script) return null;
+    const kinds = new Map();
+    back.forEach((o, i) => { const v = vals[i]; const key = `${v.truth}|${Boolean(v.nul)}|${v.refusal}|${v.why === 'caller'}|${o.doubt}`; if (!kinds.has(key)) kinds.set(key, { o, v }); });
+    if (kinds.size < 2 || !vals.some(v => v.refusal || v.why === 'caller')) return null;
+    const n = st.budget.forks++;
+    if (n >= script.length) { script.push(0); st.budget.sizes[n] = kinds.size; }
+    const { o, v } = [...kinds.values()][script[n]] || [...kinds.values()][0];
+    st.doubt = o.doubt;
+    st.asked = st.asked || o.asked;
+    return v;
   };
   const ownMethod = (found, args, st, node) => {
     const { cls, method } = found;
@@ -416,7 +472,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
     const until = Math.max(first, lastAt(body)) + 400;
     if (!args.some(a => a.type === 'request' || a.type === 'next' || a.fn || (a.nul && a.why === 'caller') || a.sent) && !WORTH_READING.test(text.slice(from, until))) return CHOICE;
     const v = enter(body, method.params, args, st, { cls: found.as || cls, file: cls.file, named: node.args.map(a => a.name) });
-    return v.truth === null && v.why === 'choice' && ABOUT_CALLER.test(method.name) && !args.some(a => a.sent) ? { ...v, why: 'unsure' } : v;
+    return v.truth === null && v.why === 'choice' && ABOUT_CALLER.test(method.name) && (wordpress || !args.some(a => a.sent)) ? { ...v, why: 'unsure' } : v;
   };
   const lastAt = (body) => { const s = body[body.length - 1]; return s ? Math.max(s.at, lastAt(s.body || s.then || [])) : 0; };
 
@@ -441,6 +497,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
     if (low === 'empty' || low === 'blank') return not(quietNull(e.args[0]?.e, st));
     const args = e.args.map(a => value(a.e, st));
     const [a, b] = args;
+    if (wordpress) { const v = wordpressCall(low, e, args, st); if (v) return v; }
     switch (low) {
       case 'auth': return GUARD;
       case 'request': return args.length ? SENT : REQUEST;
@@ -478,6 +535,39 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
     if (own) return enter(php.bodyOf(own.file, own), own.params, args, st, { file: own.file, named: e.args.map(x => x.name) });
     return outside(name, st, args);
   };
+  /** The request ends here with whatever was printed: a refusal when it was decided by who is asking */
+  const done = (st, value = THING) => { throw new Stop({ kind: 'return', value, refused: Boolean(st.decided), asked: st.asked, wrote: st.wrote, doubt: st.doubt }); };
+  /** What the functions of WordPress say about somebody who has not signed in; null for any other function */
+  const wordpressCall = (low, e, args, st) => {
+    switch (low) {
+      case 'current_user_can': case 'current_user_can_for_blog': case 'current_user_can_for_site': case 'is_user_logged_in': case 'is_super_admin': case 'wp_validate_auth_cookie': case 'is_user_member_of_blog': return st.signedIn ? CHOICE : NO;
+      case 'get_current_user_id': return st.signedIn ? CHOICE : ZERO;
+      case 'wp_get_current_user': return { truth: true, type: 'wpuser' };
+      case 'user_can': case 'user_has_cap': return args[0]?.why === 'caller' || args[0]?.type === 'wpuser' ? NO : CHOICE;
+      case 'get_userdata': case 'get_user_by': return args.some(a => a.why === 'caller') ? NOBODY : CHOICE;
+      case 'array_intersect': return args.some(a => a.nul && a.why === 'caller') ? NO : CHOICE;
+      case 'auth_redirect': return stop(st, 'throw');
+      case 'check_ajax_referer': case 'check_admin_referer': case 'wp_verify_nonce': st.budget.mayStop = true; if (low !== 'wp_verify_nonce') st.doubt = weaker(st.doubt, 'nonce'); return NONCE;
+      case 'wp_die': case 'wp_send_json': case 'wp_send_json_success': case 'wp_send_json_error': return done(st);
+      case 'is_wp_error': return args[0]?.refusal ? { ...YES } : args[0]?.truth === true && args[0].why !== 'choice' ? { truth: false, why: 'choice' } : CHOICE;
+      case '__return_true': return { truth: true, known: true };
+      case '__return_false': return { truth: false, known: true };
+      case 'rest_ensure_response': return args[0] || CHOICE;
+      case 'absint': return args[0] || CHOICE;
+      case 'get_option': case 'get_site_option': return SETTING;
+      case 'apply_filters': {
+        const all = wordpress.filters(textOfArg(e.args, 0));
+        if (!all) return UNSURE;
+        let v = args[1] || CHOICE;
+        for (const f of all) v = f.name === '__return_true' ? { truth: true, known: true } : f.name === '__return_false' ? { truth: false, known: true } : f.body ? enter(f.body, f.params, [v, ...args.slice(2)], st, { cls: f.cls, file: f.file }) : UNSURE;
+        return v;
+      }
+      default:
+        if (WP_WRITES.test(low)) { wrote(st, e); return CHOICE; }
+        return null;
+    }
+  };
+
   const guardCall = (name, args, st, e) => {
     const low = name.toLowerCase();
     if (/^(?:user|id|getuser|getauthidentifier|token|payload|getpayload)$/.test(low)) return st.signedIn ? THING : NOBODY;
@@ -550,6 +640,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
     const low = name.toLowerCase();
     if (o.nul && o.why === 'caller' && !o.soft) { if (e.safe) return NOBODY; return stop(st, 'null'); }
     if (o.nul && o.soft) return o;
+    if (o.type === 'wpuser') return /^(?:exists|has_cap)$/.test(low) ? NO : CHOICE;
+    if (wordpress && e.obj.name === 'wpdb' && /^(?:insert|update|delete|replace)$/.test(low)) { wrote(st, e); return CHOICE; }
     if (self) {
       const found = php.methodOf(st.cls, name);
       if (found.method) return ownMethod({ ...found, as: st.cls }, args, st, e);
@@ -662,6 +754,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
     unsure: 'it does not refuse every caller it cannot identify, as far as could be read',
     setting: 'whether it refuses callers depends on a setting',
     unset: 'its comparison lets a request without a credential through while the secret is not set',
+    nonce: 'it only checks a nonce, which visitors who have not signed in can be given as well',
+    absent: 'it lets requests for records that are not there through',
     scoped: 'it only looks for records of the signed-in user, without asking whether there is one'
   };
 
@@ -721,5 +815,30 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
     if (!sure.length && ends && (asked || through.some(o => o.doubt !== 'setting'))) return why(through[0].doubt);
     return { state: 'open', away: through.every(o => o.value?.refusal === 'decided' && !o.wrote) };
   };
-  return { middleware, handler, value: (e, file, cls) => { const st = fresh(file, cls, null); try { return value(e, st); } catch (err) { if (err instanceof Stop) return UNSURE; throw err; } } };
+  /** A function that says whether a request may go on: 'refuses' | 'partly' | 'open' for a caller who has not signed in */
+  const permission = (file, cls, params, body, route) => {
+    const all = [];
+    let falls = false;
+    const script = [];
+    const sizes = [];
+    for (let runs = 0; runs < 48; runs++) {
+      const st = fresh(file, cls, route);
+      Object.assign(st.budget, { script, sizes, forks: 0 });
+      params.forEach((p, i) => st.vars.set(p.name, i ? CHOICE : REQUEST));
+      falls = run(body, st) || falls;
+      all.push(...st.out);
+      // the next way through the checks, as an odometer counts
+      script.length = Math.min(script.length, st.budget.forks);
+      while (script.length && script[script.length - 1] + 1 >= sizes[script.length - 1]) script.pop();
+      if (!script.length) break;
+      script[script.length - 1]++;
+    }
+    const through = all.filter(o => o.kind === 'return' && !o.refused && !o.value.refusal && o.value.truth !== false);
+    if (through.every(o => o.doubt === 'absent')) return { state: falls || all.length ? 'refuses' : 'partly', why: DOUBT.unsure };
+    const doubt = (o) => o.doubt || (o.value.weak ? 'unset' : /^(?:unsure|setting|nonce|caller)$/.test(o.value.why || '') ? (o.value.why === 'caller' ? 'unsure' : o.value.why) : null);
+    const open = through.find(o => !doubt(o) && o.doubt !== 'absent');
+    // return $this->allowed($request): nothing was seen that depends on who asks
+    return open ? { state: 'open', line: null } : { state: 'partly', why: DOUBT[doubt(through[0])] };
+  };
+  return { middleware, handler, permission, value: (e, file, cls) => { const st = fresh(file, cls, null); try { return value(e, st); } catch (err) { if (err instanceof Stop) return UNSURE; throw err; } } };
 }
