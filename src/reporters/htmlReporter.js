@@ -2,6 +2,7 @@
  * Standalone, zero-dependency Interactive HTML Security Report Generator
  * Works 100% offline with zero external CDNs or network requests.
  */
+import { COLOURS, MARK } from '../brand.js';
 
 function escapeHtml(str) {
   if (!str) return '';
@@ -46,6 +47,7 @@ export function generateHtml(scanResult) {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AuthWarden Security Report - ${escapeHtml(targetDir)}</title>
+  <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${MARK}</svg>`)}">
   <style>
     :root {
       --bg: #0b0f19;
@@ -53,7 +55,7 @@ export function generateHtml(scanResult) {
       --border: #1f2937;
       --text: #f3f4f6;
       --text-muted: #9ca3af;
-      --accent: #38bdf8;
+      --accent: ${COLOURS.sky};
       --critical: #ef4444;
       --high: #f59e0b;
       --medium: #3b82f6;
@@ -79,7 +81,7 @@ export function generateHtml(scanResult) {
       gap: 16px;
     }
     .brand { display: flex; align-items: center; gap: 12px; }
-    .brand svg { width: 36px; height: 36px; fill: var(--accent); }
+    .brand svg { width: 40px; height: 40px; }
     .brand h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; }
     .meta { color: var(--text-muted); font-size: 14px; text-align: right; }
     
@@ -239,7 +241,7 @@ export function generateHtml(scanResult) {
   <div class="container">
     <header>
       <div class="brand">
-        <svg viewBox="0 0 24 24"><path d="M12 2L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-3zm0 4a3 3 0 1 1 0 6 3 3 0 0 1 0-6zm5 11.5c-1.5-1.5-3.3-2.5-5-2.5s-3.5 1-5 2.5V11h10v6.5z"/></svg>
+        <svg viewBox="0 0 64 64" role="img" aria-label="AuthWarden">${MARK}</svg>
         <div>
           <h1>AuthWarden Security Report</h1>
           <div style="font-size: 13px; color: var(--text-muted);">Static API, Authorization & Logic Integrity Audit</div>

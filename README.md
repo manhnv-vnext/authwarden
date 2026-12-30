@@ -1,239 +1,116 @@
 <div align="center">
 
-<img src="assets/banner.svg" alt="AuthWarden Banner" width="100%" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lockup-dark.svg">
+  <img src="assets/brand/lockup-light.svg" alt="AuthWarden" height="72">
+</picture>
 
-<br/>
-<br/>
+### Find the API routes that never check who is calling
 
 [![CI](https://github.com/manhnv-vnext/authwarden/actions/workflows/ci.yml/badge.svg)](https://github.com/manhnv-vnext/authwarden/actions/workflows/ci.yml)
-[![Security Scan](https://github.com/manhnv-vnext/authwarden/actions/workflows/security-scan.yml/badge.svg)](https://github.com/manhnv-vnext/authwarden/actions/workflows/security-scan.yml)
-[![GitHub stars](https://badgen.net/github/stars/manhnv-vnext/authwarden)](https://github.com/manhnv-vnext/authwarden/stargazers)
-[![GitHub forks](https://badgen.net/github/forks/manhnv-vnext/authwarden)](https://github.com/manhnv-vnext/authwarden/network/members)
-[![npm](https://badgen.net/npm/v/authwarden-cli)](https://www.npmjs.com/package/authwarden-cli)
+[![npm](https://badgen.net/npm/v/authwarden-cli?color=2346D8&labelColor=141B34)](https://www.npmjs.com/package/authwarden-cli)
 [![GitHub Marketplace](assets/badges/marketplace.svg)](https://github.com/marketplace/actions/authwarden-security-scanner)
+[![Zero dependencies](assets/badges/dependencies.svg)](package.json)
 [![License](assets/badges/license.svg)](LICENSE)
-[![Zero Dependencies](assets/badges/dependencies.svg)](package.json)
-[![Node](assets/badges/node.svg)](https://nodejs.org)
 
-<p align="center">
-  <b>Zero-dependency static analysis focused on missing authorization in modern Web APIs (unprotected routes, BOLA/IDOR), with supporting checks for business logic, secrets, dependencies and AI agent / MCP configs.</b><br/>
-  Runs anywhere Node.js 18+ is installed. Pattern-based, so it is fast and works offline; findings carry a confidence level and are meant to be triaged.
-</p>
-
-> Published on npm as [`authwarden-cli`](https://www.npmjs.com/package/authwarden-cli). Not related to the `authwarden` package on npm.
-
-<br/>
-
-[⚡ Quickstart](#-quickstart) • [🎯 Why AuthWarden?](#-why-authwarden) • [✨ Key Capabilities](#-key-capabilities) • [📊 Comparison](#-comparison-with-existing-tools) • [🛠️ CI/CD & Pre-commit](#cicd) • [📜 Rule Catalog](#-rule-catalog)
-
-<br/>
-
-<img src="assets/terminal-demo.svg" alt="AuthWarden Terminal Demo" width="100%" style="max-width: 940px;" />
+[Quick start](#quick-start) · [Route states](#route-states) · [Frameworks](#supported-frameworks) · [CI](#cicd) · [Accuracy](#how-accurate-is-it) · [Rules](#rule-catalog)
 
 </div>
 
----
+A forgotten login check is hard to find, because the bug is a line that is *not* there. AuthWarden reads your source code, lists every API route, and tells you which ones let anybody in. It also reports queries that fetch a record by id without asking who owns it (BOLA / IDOR, number one in the [OWASP API Security Top 10](https://owasp.org/API-Security/editions/2023/en/0x11-t10/)).
 
-## ⚡ Quickstart
+It is a static scanner without dependencies. It works offline wherever Node.js 18 or later is installed, and never runs your code.
 
-No installation, no configuration files, no runtime bloat. Run directly in any repository root using `npx`:
+<img src="assets/terminal-demo.svg" alt="Terminal output of AuthWarden on a demo project: four of six routes have no auth check, followed by two critical and four high findings" width="100%">
 
-```bash
-# 🚀 Instant scan (zero local install required):
-npx authwarden-cli scan .
-
-# 👁️ Continuous Watch Mode (instant re-scan on file save):
-npx authwarden-cli scan . --watch
-
-# 📈 Generate beautiful standalone interactive HTML dashboard:
-npx authwarden-cli scan . --format html --output report.html
-
-# 📌 Baseline snapshots (suppress legacy findings, only block newly introduced issues):
-npx authwarden-cli scan . --save-baseline .authwarden-baseline.json
-npx authwarden-cli scan . --baseline .authwarden-baseline.json
-
-# 🗺️ Route inventory: every endpoint found and how it is protected
-npx authwarden-cli routes .
-
-# 📦 Look up dependency versions on OSV.dev (opt-in; sends package names and versions only):
-npx authwarden-cli scan . --online
-
-# 🔍 Safe read-only active live validation for discovered secrets (Stripe, GitHub, OpenAI, Anthropic, Slack):
-npx authwarden-cli scan . --verify
-
-# 📊 Export SARIF for GitHub Code Scanning / Security Tab:
-npx authwarden-cli scan . --format sarif --output results.sarif
-
-# 🛑 Fail CI builds only on High and Critical findings:
-npx authwarden-cli scan . --fail-on high
-```
-
-### Global Installation (Optional)
+<a id="-quickstart"></a>
+## Quick start
 
 ```bash
-npm install -g authwarden-cli
-
-# Then run anywhere:
-authwarden scan .
+npx authwarden-cli routes .   # every route, and whether it checks the caller
+npx authwarden-cli scan .     # the findings; exits with 1 on high and critical ones
 ```
 
----
+There is nothing to set up. To install it for good, use `npm install -g authwarden-cli`; the command is then `authwarden`.
 
-## 🎯 Why AuthWarden?
+The npm package is [`authwarden-cli`](https://www.npmjs.com/package/authwarden-cli). The package called `authwarden` is a different project.
 
-General-purpose SAST tools are good at injection bugs: there is a dangerous call to match. Missing authorization is harder to see, because the bug is a check that is *not* there. Yet Broken Object Level Authorization is risk #1 in the [OWASP API Security Top 10](https://owasp.org/API-Security/editions/2023/en/0x11-t10/), and a route that forgot its auth middleware rarely shows up in a SAST report.
+## Route states
 
-**AuthWarden** focuses on that gap:
+`authwarden routes .` gives each route one of three states, with the reason and the line. `--format json` turns the list into something you can process.
 
-1. **Focus on Access Control & Logic:** Understands routing in Next.js (App Router, Pages Router and Server Actions), Express, Fastify, FastAPI, Flask, Django / Django REST Framework, Connexion (routes from the OpenAPI document), Java Spring Boot, and C# / ASP.NET Core (controllers and Minimal APIs). Flags unauthenticated mutating endpoints and database queries lacking tenant ownership filters (`BOLA / IDOR`).
-2. **Secret Detection with Active Verification:** Provider-specific patterns plus Shannon entropy for generic tokens. Secrets are redacted in every output format (`sk_live_***`), and `--verify` performs read-only live checks against GitHub, Stripe, OpenAI, Anthropic and Slack.
-3. **Import-Aware Dependency Scanner:** Flags known-vulnerable dependencies and tells you whether the package is actually **imported** somewhere in your source (an import-level check, not call-graph analysis). Works offline from a snapshot of OSV.dev advisories for 31 widely used packages; add `--online` to query the full [OSV.dev](https://osv.dev) database.
-4. **AI Agent & Model Context Protocol (MCP) Guard:** Modern AI developer workflows rely on MCP servers (`mcp.json`) and LLM tools. AuthWarden audits tool declarations for unsandboxed shell execution and root filesystem mounts.
-5. **Coverage Transparency (No False Pass):** AuthWarden reports which languages it covers fully and which only partly, so a clean result on a stack it barely understands is not mistaken for a pass.
-6. **Fast & Zero Dependencies:** Pure JavaScript with no `npm` dependencies. Scanning this repository (about 200 files) takes roughly 0.2 seconds on a laptop, and OWASP Juice Shop (about 1,400 files) about a second.
-7. **Route Inventory with Upstream Auth Awareness:** `authwarden routes` lists every discovered endpoint with its protection status and the evidence for it. Guards declared one level up are understood: Express `router.use(auth)`, Next.js `middleware.ts` matchers, FastAPI router `dependencies` and class-based views, Django `include()` prefixes and DRF `DEFAULT_PERMISSION_CLASSES`, ASP.NET Core fallback policies and Spring `SecurityFilterChain`.
+| | State | Meaning |
+|:---:|:---|:---|
+| <img src="assets/brand/state-protected.svg" alt="Barred gate" width="24"> | `protected` | A check in the route's middleware, in its handler or further up turns strangers away. |
+| <img src="assets/brand/state-unprotected.svg" alt="Open gate" width="24"> | `unprotected` | No check was found. Public routes such as login and health checks belong here too. |
+| <img src="assets/brand/state-unknown.svg" alt="Gate with a broken bar" width="24"> | `unknown` | Something looks at the caller, but not provably on every path, or it could not be read. Look at these yourself. |
 
----
+When in doubt, the answer is `unknown`, not `protected`. If a guard of your own does turn strangers away and is not recognised, add its name to [`authIdentifiers`](#configuration).
 
-## ✨ Key Capabilities
+A Next.js route that is only checked in `proxy.ts` / `middleware.ts` is shown as `PROXY ONLY` (`"proxyOnly": true` in JSON). Next.js does not treat Proxy as an authorization boundary, so check the session in the handler as well.
 
-### 1. 🛡️ Broken Object Level Authorization (BOLA / IDOR)
-Identifies when an API endpoint handles resource IDs from client input (`req.params.id`) but performs database queries without scoping to the authenticated user's organization or tenant.
+## Supported frameworks
 
-```typescript
-// ❌ VULNERABLE (Flagged by AUTH-003: Unscoped Object Query)
-export async function getInvoice(req, res) {
-  const invoice = await db.invoice.findById(req.params.id);
-  return res.json(invoice);
-}
+| Language | Frameworks |
+|:---|:---|
+| **JavaScript, TypeScript** | Next.js (App Router, Pages Router, Server Actions), Express, Fastify, NestJS, Hono, Koa, SvelteKit, Nuxt / Nitro, React Router / Remix, TanStack Start, tRPC, GraphQL (Apollo Server, GraphQL Yoga, Mercurius, Pothos, Nexus, TypeGraphQL) |
+| **Python** | FastAPI, Flask, Django, Django REST Framework, Django Ninja, Connexion |
+| **Go** | net/http, Gin, Echo, Fiber, chi, gorilla/mux |
+| **PHP** | Laravel, Lumen |
+| **Ruby** | Ruby on Rails |
+| **Java, C#** | Spring Boot, ASP.NET Core (controllers and Minimal APIs) |
 
-// ✅ REMEDIATED
-export async function getInvoice(req, res) {
-  const invoice = await db.invoice.findFirst({
-    where: { id: req.params.id, orgId: req.user.orgId }
-  });
-  return res.json(invoice);
-}
-```
+Guards are followed to where they are declared: `router.use(auth)`, a global NestJS guard, a FastAPI router dependency, a Rails `before_action`, a Spring `SecurityFilterChain`. [How routes are judged](https://github.com/manhnv-vnext/authwarden/blob/main/docs/how-routes-are-judged.md) has the details and the limits of each framework.
 
-### 2. ⚡ Next.js App Router & Server Actions Auditing
-Server Actions (`'use server'`) are publicly exposed HTTP POST endpoints. AuthWarden flags mutations executed without identity or session assertions.
+## What it finds
+
+**A record fetched by id, whoever owns it** (`AUTH-003`)
 
 ```typescript
-// ❌ VULNERABLE (Flagged by AUTH-004: Server Action Missing Identity Check)
-'use server';
-export async function deleteUserRecord(userId: string) {
-  await db.users.delete({ where: { id: userId } });
-}
+// Reported: any signed-in user can read any invoice
+const invoice = await db.invoice.findById(req.params.id);
 
-// ✅ REMEDIATED
-'use server';
-export async function deleteUserRecord(userId: string) {
-  const session = await auth();
-  if (!session?.user?.isAdmin) throw new Error('Unauthorized');
-  await db.users.delete({ where: { id: userId } });
-}
-```
-
-### 3. ⚖️ Business Logic & Workflow State Guard
-Catches multi-step transaction evasions, client-supplied payment status manipulation, and non-atomic Time-of-Check to Time-of-Use (TOCTOU) race conditions:
-
-```typescript
-// ❌ VULNERABLE (Flagged by LOGIC-001: Client-Supplied Payment Status)
-app.post('/api/checkout/complete', async (req, res) => {
-  if (req.body.is_paid) {
-    await fulfillOrder(req.body.orderId);
-  }
+// Fine: the query is limited to the caller's organisation
+const invoice = await db.invoice.findFirst({
+  where: { id: req.params.id, orgId: req.user.orgId }
 });
+```
 
-// ❌ VULNERABLE (Flagged by LOGIC-002: TOCTOU Double-Spend Race Condition)
-if (user.balance >= amount) {
-  await sleep(100); // Async gap allows parallel requests to spend balance twice
-  user.balance -= amount;
-  await user.save();
+**A Server Action without an identity check** (`AUTH-004`). Every exported Server Action is a public HTTP endpoint.
+
+```typescript
+'use server';
+export async function deleteUserRecord(userId: string) {
+  // Reported: nothing asks who is calling
+  await db.users.delete({ where: { id: userId } });
 }
 ```
 
-### 4. 🔑 Precision Secret Scanner with Auto-Redaction
-Detects credentials for AWS, GitHub, Stripe, OpenAI, Anthropic, Slack, GCP, database connection URIs, private keys (PEM and PGP) and generic high-entropy tokens. Every secret snippet is automatically redacted (`sk_live_51M***...***`) to prevent leakage into CI build logs. A secret is also masked wherever another finding quotes the same line (a SAST snippet or a taint data flow).
+**Trust in what the client sends** (`LOGIC-001`)
 
-Every text file is scanned, including `.github/` workflows and `.vscode/` settings (where VS Code keeps `mcp.json`). Only `.git` itself, dependency and build output folders (`node_modules`, `dist`, `build`, `vendor` and similar) and binary files are skipped.
-
-```bash
-# Safe read-only active verification against live provider APIs:
-npx authwarden-cli scan . --verify
+```typescript
+app.post('/api/checkout/complete', async (req, res) => {
+  if (req.body.is_paid) await fulfillOrder(req.body.orderId); // Reported
+});
 ```
 
-### 5. 📋 OpenAPI & Swagger Security Auditor
-Audits `openapi.yaml`, `swagger.json`, and Postman collections for:
-- Sensitive operations missing `security:` authentication schemes.
-- Explicit public overrides (`security: []`) on administrative routes.
-- API keys, tokens, or credentials passed via URL query parameters (`in: query`).
-- Insecure cleartext transport (`http://`) in production server URLs.
+It also has smaller sets of checks for what tends to go wrong around an API:
 
-### 6. 📦 SCA & Known CVE Scanner with Reachability Analysis
-Audits `package.json`, `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `requirements.txt`, `poetry.lock`, `go.mod`, `composer.json`, `composer.lock`, `.csproj`, `packages.lock.json`, and `pom.xml` for known CVEs across modern ecosystems (npm, PyPI, Go, Composer, NuGet, and Maven). An import-level reachability check marks which vulnerable packages are actually imported in your source.
+- **Secrets:** keys of AWS, GitHub, Stripe, OpenAI, Anthropic, Slack and Google Cloud, database URIs, private keys and high-entropy tokens. They are masked in every report. `--verify` asks the provider whether a key is live, with a read-only call.
+- **Injection:** request input that reaches SQL, a shell, the file system or an outbound request.
+- **Dependencies:** known vulnerabilities in npm, PyPI, Go, Composer, NuGet and Maven packages, read from manifests and lock files, and whether your code imports the package. Offline this covers 31 widely used packages; `--online` asks [OSV.dev](https://osv.dev) about all of them and sends only package names and versions.
+- **OpenAPI, Swagger and Postman files:** sensitive operations without `security`, credentials in the query string, plain HTTP.
+- **Infrastructure files:** Dockerfile, Compose, Terraform and Kubernetes settings such as root containers and open database ports.
+- **AI agent and MCP configuration:** shell tools without a sandbox, access to the whole file system, instructions hidden in tool descriptions.
 
-By default this uses an offline snapshot (`src/data/cve-db.json`): every OSV.dev advisory for 31 widely used packages, with the real affected version ranges, so a version is only reported when it falls inside a vulnerable range. The snapshot is regenerated with `npm run update-cve-db`. A package outside those 31 is not covered offline. Pass `--online` to look up every pinned dependency version in the [OSV.dev](https://osv.dev) database. Online mode sends only the ecosystem, package name and version of each dependency, never file paths or source code. If the lookup fails, the scan continues with the offline list and says so.
-
-### 7. 🤖 AI Agent & MCP Config Guard
-Audits Claude Desktop, Cursor, and custom AI agent tool manifests (`mcp.json`) for unsandboxed shell execution (`bash`, `powershell`), root filesystem access (`/`) and hardcoded secrets. Also flags tool poisoning: hidden, model-directed instructions inside MCP tool descriptions (`MCP-005`).
-
-### 8. 🐳 Infrastructure as Code (IaC) Doctor
-Audits `Dockerfile`, `docker-compose.yml`, `*.tf`, and Kubernetes manifests for root execution, sensitive port exposure (`3306`, `5432`, `6379`), and `/var/run/docker.sock` escapes. This is a small set of high-signal checks, not a replacement for a dedicated IaC scanner such as Trivy or Checkov.
-
-### 9. 🗺️ Route Inventory
-`authwarden routes .` prints every endpoint AuthWarden discovered (Next.js, Express, Fastify, FastAPI, Flask, Django, Connexion, ASP.NET Core, Spring), whether auth was detected, and why:
-
-```text
-  UNPROTECTED POST   /billing/export
-              src/app.js:14 · Express · no auth middleware found
-  PROTECTED   DELETE /admin/users/:id
-              src/admin.js:9 · Express · router.use(auth) at line 3
-```
-
-Use `--format json` to feed the inventory into a review checklist. Each route has one of three states:
-
-- `protected`: an auth identifier was found in the route's middleware, handler, or an upstream guard.
-- `unprotected`: no auth was detected. Intentionally public endpoints (login, health checks) appear here too.
-- `unknown`: middleware is present but not recognised as auth, for example a project-specific `tenantGate()` from a package, or a wrapper, a helper or the handler checks the caller but not provably on every path (`if (!session && settings.private)`). If one of them does turn anonymous callers away, list its name under `authIdentifiers` in `.authwardenrc.json` and it counts as auth.
-
-A Next.js route whose only check is in `proxy.ts` / `middleware.ts` is `protected` with `"proxyOnly": true`, and the terminal shows it as `PROXY ONLY`. Next.js does not treat Proxy as an authorization boundary, so a request that gets past it reaches the handler unchecked: verify the session in the handler too. The summary counts these routes under `proxyOnly`.
-
----
-
-## 📊 Comparison with Existing Tools
-
-| Capability | SonarQube | Semgrep CE | TruffleHog | **AuthWarden** |
-|:---|:---:|:---:|:---:|:---:|
-| **Zero Dependencies / No Setup** | ❌ (JVM required) | ⚠️ (Python/Docker) | ✅ (Go binary) | **✅ Node.js only** |
-| **BOLA / IDOR Heuristic** | — | ⚠️ (custom rules) | — | **✅ Built-in** |
-| **Next.js Server Actions Check** | — | ⚠️ (custom rules) | — | **✅ Built-in** |
-| **Business Logic State Guard** | — | ⚠️ (custom rules) | — | **✅ Built-in** |
-| **OpenAPI Spec Audit** | — | ⚠️ (custom rules) | — | **✅ Built-in** |
-| **Route Inventory with Auth Status** | — | — | — | **✅ Built-in** |
-| **SCA with Import-Level Reachability** | ⚠️ (paid SCA add-on) | ⚠️ (Semgrep Supply Chain, paid) | — | **⚠️ Import check only** |
-| **Syntax-Aware Matching / Cross-Function Taint** | ✅ | ✅ syntax-aware; cross-file taint in Pro | — | **❌ Pattern-based** |
-| **Live Secret Active Verification**| — | ⚠️ (Semgrep Secrets, paid) | ✅ | **✅ Built-in (Read-only)** |
-| **AI Agent / MCP Tool Audit** | — | — | — | **✅ Built-in** |
-| **Output Formats** | Proprietary | SARIF/JSON | JSON | **TUI / HTML / SARIF / PR Markdown / JSON** |
-
-`—` means we found no documented built-in feature for it, not that the tool cannot be extended to do it; Semgrep in particular can express many of these checks as custom rules. The other tools' columns reflect our reading of their public documentation and may be out of date; corrections are welcome.
-
-AuthWarden is narrow on purpose. For deep SAST use Semgrep or Opengrep, for broad secret coverage use Gitleaks or TruffleHog, and for IaC use Trivy or Checkov; AuthWarden is meant to sit next to them and cover authorization.
-
----
+The [rule catalog](#rule-catalog) lists all of them. Every text file is scanned, `.github/` and `.vscode/` included; `.git`, dependency and build folders and binary files are skipped.
 
 <a id="cicd"></a>
-## 🛠️ CI/CD Pipelines & Pre-commit Quality Gates
+## CI and pre-commit
 
-AuthWarden is engineered from the ground up for seamless, zero-friction CI/CD pipeline integration. With zero dependencies and fast execution, it runs natively on every push or pull request without slowing down your engineering velocity.
+### GitHub Actions
 
-### 1. ⚡ GitHub Actions (Native Code Scanning & SARIF)
-
-Upload vulnerability findings directly to GitHub's native **Security tab (Code Scanning alerts)** with automated line-level PR annotations:
-
-Create `.github/workflows/security.yml`:
+Create `.github/workflows/security.yml`. The findings appear in the Security tab and on the lines of a pull request.
 
 ```yaml
 name: AuthWarden Security Scan
@@ -268,34 +145,27 @@ jobs:
           sarif_file: results.sarif
 ```
 
-Action inputs: `path`, `format` (`terminal`, `html`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. A Markdown summary of the findings is always added to the job summary.
+Inputs: `path`, `format` (`terminal`, `html`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. The job summary always gets a Markdown table of the findings.
 
-### 2. 🦊 GitLab CI/CD Pipeline
-
-Add AuthWarden as a security gate in your `.gitlab-ci.yml`:
+### GitLab CI
 
 ```yaml
-stages:
-  - test
-  - security
-
-authwarden_scan:
-  stage: security
+authwarden:
+  stage: test
   image: node:20-alpine
   script:
     - npx authwarden-cli scan . --fail-on high
-  allow_failure: false
 ```
 
-### 3. 🪝 Instant Pre-commit Git Hook (1 Second)
-
-Block broken authorization routes and exposed secrets from ever reaching remote branches:
+### Pre-commit
 
 ```bash
 npx authwarden-cli init-hook
 ```
 
-Using the [pre-commit](https://pre-commit.com) framework instead? Add this to `.pre-commit-config.yaml`:
+This writes a `pre-commit` hook that scans the staged content. An existing hook is not overwritten; the command prints the line to add. `core.hooksPath` and linked worktrees are respected.
+
+With the [pre-commit](https://pre-commit.com) framework, add this to `.pre-commit-config.yaml` instead:
 
 ```yaml
 repos:
@@ -305,149 +175,103 @@ repos:
       - id: authwarden
 ```
 
-Either way, the hook runs the published npm package with `--staged --fail-on high`. `init-hook` creates an executable `pre-commit` hook in the directory git runs hooks from: `.git/hooks`, the directory named by `core.hooksPath` if you set one, or the main repository's hooks when run from a linked worktree. The hook scans the staged content before each commit. An existing hook is never overwritten; the command prints the line to add instead.
+### Start with an existing project
 
-### 4. 🛑 CI Quality Gate Flags
+Save today's findings once, then fail only on new ones:
 
-Fine-tune your build pipeline failure thresholds:
-- `--fail-on critical`: Exit code `1` only if Critical findings (active secrets, RCE, severe IDOR) are found.
-- `--fail-on high` (Default): Exit code `1` on High or Critical findings.
-- `--fail-on medium`: Strict compliance mode for zero warnings.
-- `--format html`: Generates an interactive, zero-dependency offline security dashboard with KPIs, search, and remediation copy.
-- `--format sarif`: Generates standard OASIS SARIF v2.1.0 output for GitHub/GitLab Code Quality tabs.
-- `--format json`: Machine-readable JSON output for custom security dashboards.
-- `--format markdown`: Clean markdown table suitable for posting directly as a Pull Request comment or automatically uploaded via `$GITHUB_STEP_SUMMARY`.
-- `--baseline <file>`: Suppress historical known vulnerabilities so CI only blocks newly added issues. A finding matches a baseline entry by rule, file and code snippet (not line number, so moving code does not break the match). Each entry absorbs one finding, so a new copy of a baselined line is still reported.
-- `--save-baseline <file>`: Create a baseline snapshot file from the current scan findings.
-- `--watch`: Real-time developer watch mode that re-scans files instantaneously upon save.
-- `--show-all`: List every finding in the terminal, also when there are many `AUTH-003` with `LOW` confidence.
-- `--untrusted`: Treat the scanned repository as input only (see [Scanning Code You Do Not Trust](#-scanning-code-you-do-not-trust)).
-- `--staged`: Scan a snapshot of the git index, that is, the content that would be committed, restricted to staged files.
-- `--online`: Query OSV.dev for every pinned dependency version (sends package names and versions only).
-- `--config <file>`: Load configuration options from a custom config file (or defaults to `.authwardenrc.json`).
+```bash
+npx authwarden-cli scan . --save-baseline .authwarden-baseline.json
+npx authwarden-cli scan . --baseline .authwarden-baseline.json
+```
 
-### 5. ⚙️ Configuration File (`.authwardenrc.json`)
+A finding matches the baseline by rule, file and code, not by line number, so moving code does not bring it back. One entry covers one finding: a second copy of the same line is reported.
 
-You can create an optional `.authwardenrc.json` in your repository root to configure defaults:
+## Options
+
+| Option | What it does |
+|:---|:---|
+| `--fail-on <level>` | Exit with 1 from this severity on: `critical`, `high` (default), `medium`, `low` |
+| `--format <type>` | `terminal` (default), `html`, `sarif`, `markdown`, `json` |
+| `--output <file>` | Write the report to a file |
+| `--baseline <file>`, `--save-baseline <file>` | Leave out known findings; save the current ones |
+| `--staged` | Scan what is staged in git, as it would be committed |
+| `--watch` | Scan again on every save |
+| `--show-all` | List every finding in the terminal, also the many `AUTH-003` with low confidence |
+| `--untrusted` | Ignore the settings of the scanned repository, see [below](#scanning-code-you-do-not-trust) |
+| `--online` | Look up all dependency versions on OSV.dev |
+| `--verify` | Ask GitHub, Stripe, OpenAI, Anthropic and Slack whether a found key is live |
+| `--config <file>` | Use this configuration file |
+
+### Configuration
+
+`.authwardenrc.json` in the root of the repository is optional:
 
 ```json
 {
   "failOn": "high",
-  "format": "terminal",
-  "verify": false,
   "ignoreRules": ["SAST-009"],
   "ignorePaths": ["legacy/**", "fixtures/**"],
   "allowSecrets": ["^sk_test_", "EXAMPLE_KEY"],
   "authIdentifiers": ["tenantGate", "isAccounting"],
-  "online": false,
   "baseline": ".authwarden-baseline.json"
 }
 ```
 
-`ignorePaths` matches whole path segments: `"test"` skips `test/` and `src/test/` but not `src/latest/`; `"legacy/**"` skips everything under `legacy/` at the repository root; `"*.spec.ts"` matches by suffix. `allowSecrets` takes regular expressions; a secret whose value or source line matches one is not reported. `authIdentifiers` lists the names of your own auth middleware, decorators or dependencies; only add a name that rejects anonymous callers, because every route behind it becomes `protected`. A `baseline` path is relative to the config file. `output`, `watch`, `verify` and `online` are only honoured from a file passed with `--config`, not from one discovered in the scanned directory.
+- `authIdentifiers`: names of your own middleware, decorators or dependencies. Only add one that rejects anonymous callers, because every route behind it becomes `protected`.
+- `ignorePaths` matches whole path segments: `"test"` skips `test/` and `src/test/`, not `src/latest/`; `"legacy/**"` skips `legacy/` in the root; `"*.spec.ts"` matches the end of the name.
+- `allowSecrets`: regular expressions. A secret whose value or line matches is not reported.
+- `baseline` is relative to the configuration file.
+- `format` works here too. `output`, `watch`, `verify` and `online` only count in a file given with `--config`, not in one found in the scanned directory.
 
-### 6. 🎚️ Confidence Levels
+### Confidence
 
-Every finding carries a `confidence` (`HIGH`, `MEDIUM`, `LOW`) and a CWE id, shown in the terminal, JSON and SARIF (`precision`) output. `HIGH` means an exact pattern or configuration value; `LOW` means a naming or proximity heuristic that needs review. Run `authwarden rules` to see the level for each rule.
+Each finding has a severity, a CWE and a confidence. `HIGH` is an exact pattern or setting; `LOW` is a guess from names or distance that you have to check. `authwarden rules` prints all three for every rule.
 
-`AUTH-003` (BOLA / IDOR) with `LOW` confidence is a list to review, and most entries turn out fine: the owner check is often somewhere a static scan cannot see. When there are more than three, the terminal shows one line with their number instead of each finding. `--show-all` lists them. They still count in the summary and for `--fail-on`, and JSON, SARIF, Markdown and HTML reports always contain every finding.
+`AUTH-003` with `LOW` confidence is a list to review, and most of it turns out fine, because the owner check is often somewhere a static scan cannot see. The terminal shows only their number when there are more than three. They still count for `--fail-on`, and the other report formats contain all of them.
 
----
+## How accurate is it?
 
-## 🧪 How Accurate Is It?
+AuthWarden matches patterns. It does not parse or type-check your code, so a finding is something to look at, not proof, and a clean result is not proof either.
 
-AuthWarden matches patterns; it does not parse or type-check your code. Treat its output as leads for review, not as proof either way.
+- **On vulnerable demo applications:** the [case studies](https://github.com/manhnv-vnext/authwarden/blob/main/docs/case-studies.md) compare its findings on OWASP Juice Shop, OWASP crAPI and VAmPI with the documented vulnerabilities, including what it misses and where it is noisy.
+- **On real projects:** about half of the findings needed no action when we went through eight public projects. The engines for the frameworks added last were run on 80 open-source projects; the wrong labels we found by hand are mostly fixed, and a project with an unusual setup will show others.
+- **`protected` is a hint, not a guarantee.** In our last measured review, of v1.12.0, 8 of 21 routes that should not have been `protected` were. The rules have been tightened since and not been measured again. When a route matters, read it.
+- **`unknown` is common** in projects with a permission system of their own.
 
-**On real vulnerable apps.** [docs/case-studies.md](https://github.com/manhnv-vnext/authwarden/blob/main/docs/case-studies.md) runs AuthWarden on OWASP Juice Shop, OWASP crAPI and VAmPI and compares the results with each project's documented vulnerabilities: what it catches (SQL injection in login and search, basket and mechanic-report BOLA, SSRF, a hard-coded JWT key), what it misses (Python/Java taint, object-level checks in Connexion apps) and where it is noisy.
+[How routes are judged](https://github.com/manhnv-vnext/authwarden/blob/main/docs/how-routes-are-judged.md) has the rules, the reviews and the known gaps. If a label is wrong, please [open an issue](https://github.com/manhnv-vnext/authwarden/issues/new/choose).
 
-**Regression corpus.** The repository ships a labelled corpus (`test/benchmark/corpus.mjs`): 93 small cases, each marked vulnerable or safe for one rule.
+## Next to other tools
 
-```bash
-npm run bench
-```
+AuthWarden is narrow on purpose and meant to run beside them.
 
-The current result is 47 of 47 vulnerable cases detected and 1 false positive in 46 safe cases (an object lookup on public data, which cannot be told apart statically). The cases are written by the maintainers and the scanner is tuned against them, so read the numbers as a regression guard, not as real-world precision or recall. `npm test` fails if any case changes outcome.
+| | [Semgrep CE](https://github.com/semgrep/semgrep) | [OWASP Noir](https://github.com/owasp-noir/noir) | [TruffleHog](https://github.com/trufflesecurity/trufflehog) | **AuthWarden** |
+|:---|:---:|:---:|:---:|:---:|
+| Lists all routes | — | ✓ | — | ✓ |
+| Frameworks for routes | — | about 290 | — | 28 |
+| Says whether a route checks the caller | custom rules | ✓ with taggers | — | ✓ |
+| Roles that may call a route | — | ✓ | — | — |
+| Access compared between two branches | — | ✓ | — | — |
+| Reports queries without an owner condition | custom rules | — | — | ✓ |
+| Understands syntax | ✓ | partly | n/a | — |
+| Checks whether a secret is live | paid | — | ✓ | ✓ five providers |
+| MCP and AI agent rules | ✓ | — | — | ✓ |
+| Needs | Python or Docker | a binary | a binary | Node.js |
 
-**Real projects.** Each release is also run against eight public projects (OWASP NodeGoat and Juice Shop, the FastAPI full-stack template, Spring PetClinic, Express, Vercel Commerce, dotnet/eShop, and the RealWorld Express app). What that shows today:
+`—` means that we found no documented feature for it. The columns are our reading of public documentation in December 2026, not a test of the tools; corrections are welcome.
 
-- Route inventory: on NodeGoat (20 routes) and the FastAPI template (23 routes) every route's protected / public status matched a manual read of the source. On Juice Shop 1 of 123 application routes comes out as `unknown`: a file upload behind several project-specific checks. (Its folder of coding-challenge snippets, `data/static/codefixes`, adds 155 more routes unless you ignore it.)
-- Findings: in our own triage of these projects, roughly half of the non-dependency findings needed no action. Typical noise is server actions that are public by design (a shopping cart) and object lookups on public data.
-- FastAPI: `Depends(...)` and `Security(...)` in a signature, a decorator, a router, the app or `include_router` are followed by name, also into other files: aliases (`CurrentUser = Annotated[User, Depends(get_current_user)]`), nested dependencies and class-based views (`@cbv(router)`). Guards given to a function that builds a router (`build_router(admin_only=admin_only)`) are followed to its callers. The body of a dependency is read too: one that raises for every caller it cannot identify makes the route `protected`, one that may let some through makes it `unknown`. The same goes for an object with `__call__` and for a guard kept in a variable. An object that is told whom to let in, `Gate(allowed={Buyer})`, is judged by the values it was made with. A scheme such as `OAuth2PasswordBearer()` only looks for a credential, so on its own it does not make a route `protected`.
-- FastAPI and Flask: a check that the view makes itself, such as comparing a webhook signature, counts when it comes before any work and refuses everybody else.
-- Flask: `@app.route` / `@bp.route` with `methods=[...]`, `@app.get`-style decorators, blueprints declared in another module, `url_prefix` on the `Blueprint(...)` and a rejecting `before_request` hook are understood. A decorator that the project wrote itself is read: `protected` when its wrapper calls the view only for a signed-in caller, `unknown` when it refuses some callers. A prefix given at `register_blueprint(..., url_prefix=...)` is applied too. Checked against miguelgrinberg/microblog: all 35 routes and their labels match the source.
-- Next.js Pages Router (`pages/api/**`): the default-exported handler, auth wrappers such as `withApiAuthRequired`, `req.method` branches, and branches that hand off to a function imported from another file are understood. `next-connect` method chains are reported as a single `ANY` route.
-- Auth helpers: a check made in a function the handler calls (`await currentUserId()`) counts when that function throws or redirects without a session, or when the handler rejects its empty result. The helper may be in the same file or reached through relative ES imports (named, default or `import * as user`), `@/` or `~/` aliases, `#` aliases from `imports` in the nearest `package.json` (plain `./` targets, not conditional ones), barrel files and `cache()`, up to three calls away. Helpers from `require()` or from a package are not followed: list them in `authIdentifiers`.
-- Handler wrappers: for `export const POST = withTeam(async (req) => { ... })` and `client.action(async () => { ... })`, the body of `withTeam` or the client's `.use()` middleware is read, in Next.js Route Handlers, Pages Router default exports and Server Actions. A wrapper that rejects before it runs the handler makes the route `protected`; one that may let some requests through unchecked makes it `unknown`. In the Pages Router, handlers that the default export dispatches to per method (`if (req.method === 'GET') return getHandler(req, res)`) are followed as well.
-- Django: `urlpatterns` with `path()` / `re_path()` and `include()` prefixes, `@login_required` / `@permission_required` function views, `LoginRequiredMixin` / `PermissionRequiredMixin` class-based views (in an order where their dispatch runs), DRF `permission_classes` including `DEFAULT_PERMISSION_CLASSES` in settings, and `LoginRequiredMiddleware` are understood. A view that a package exports again in `__init__.py` is found. DRF router routes (`include(router.urls)`), decorators and mixins the project wrote itself, and anything that cannot be resolved are reported as `unknown`, never `protected`. List your own decorators under `authIdentifiers`; they count on a function, on a method and inside `@method_decorator(...)`.
-- Connexion (spec-first Flask): operations come from the OpenAPI document. A route is `protected` when the operation declares `security` or its handler rejects callers without a token.
-- Login handlers: one that answers 401 to a wrong password can be labelled `protected`. It is public, and it is meant to be.
-- Koa and Hono routes are read like Express routes; their own middleware is not modelled.
-- Not covered at all: NestJS, Go, Ruby and PHP routing. Those projects get secret, dependency, IaC and line-pattern checks only.
+For injection bugs in depth, use Semgrep, Opengrep or CodeQL. For the widest route inventory, or to feed a dynamic scanner, use Noir. For secrets in the git history, use TruffleHog or Gitleaks, and for infrastructure files Trivy or Checkov.
 
-**How a route is judged.** A route is `protected` only when all of these hold:
+## Scanning code you do not trust
 
-- An auth identifier is found in real code. Comments and the contents of strings are removed first, so a word in a path, a string or a comment never counts.
-- The check enforces something:
-  - In a handler body, an `if` must test that the caller is **not** allowed (`!session`, `user == null`, `role !== 'admin'`) and turn the request away, or a call such as `requireUser()` must reject on its own and not have its error swallowed by a `try/catch`. Within a Pages Router handler, a check counts only for the method branch it sits in. These do not count:
-    - reading `req.user` for a log line;
-    - an unchecked `getSession()`;
-    - a lookup of some other record (`getUser(params.id)`, `getUser(email)`);
-    - a positive branch such as `if (session) { personalise }`, which lets anonymous callers through;
-    - checking only that a token is present, then decoding it without verifying;
-    - an auth SDK's admin API;
-    - a rejection that has nothing to do with the caller.
-  - Middleware written inline is judged by what it does, not by the words it contains.
-  - In JavaScript and TypeScript handlers the check must run before the first database write that every request reaches.
-  - Optional auth does not count: `auth.optional`, `{ auth: false }`, `auth({ authRequired: false })`, `.unless({ path })` for the listed paths, `Depends(get_current_user_optional)`, `HTTPBearer(auto_error=False)`, `@jwt_required(optional=True)`, `@PreAuthorize("permitAll()")`.
-- The guard is shown to apply to this route:
-  - Next.js middleware:
-    - its `matcher`; entries with `has`/`missing` make the result `unknown`;
-    - which paths its own conditions protect and which they let through, including Clerk's `isPublicRoute`;
-    - where the file sits.
-  - Express and Fastify: the receiver, the `app.use` prefix, and the block the guard is declared in.
-  - Spring: each `SecurityFilterChain` in `@Order`, with its `securityMatcher` and its rules in order, per module. Test configuration is ignored.
-  - Django: the `include()` prefix chain that reaches the view, decorator and mixin order (a mixin behind the view class never runs), and for DRF the class `permission_classes` over the settings default; a custom permission class or missing settings make the route `unknown`.
-  - ASP.NET: `[AllowAnonymous]` at any level, base classes in the same project, the minimal-API group chain, and extension methods that are guarded at every call site.
-
-When a guard exists but whether it applies cannot be decided, the route is `unknown`, never `protected`. Findings on `unknown` routes carry `confidence: LOW`. For Express, Fastify, FastAPI, Flask and Django, `AUTH-002` on an `unknown` route is also `MEDIUM` instead of `HIGH`, so it does not fail a build with `--fail-on high`.
-
-This labelling has been through four adversarial reviews. Each was done by a separate AI review agent that had not written the code, and that tested these rules with fixtures it wrote itself:
-
-| Release reviewed | Cases written | Reported `protected` without real auth | Wrongly reported unprotected | Missing from the inventory | Super-linear inputs |
-|---|---:|---:|---:|---:|---:|
-| v1.9.x → fixed in v1.10.0 | 42 failing | 35 | 7 | — | — |
-| v1.10.0 → fixed in v1.11.0 | 43 failing | 37 | 3 | — | 3 |
-| v1.11.1 → fixed in v1.12.0 | 42 failing | 29 | 2 | 5 | 6 |
-| v1.12.0 → fixed in v1.13.0 | 40 written, 21 right | **8 of 21** | 8 of 19 | 3 | 0 |
-
-Every failing case is a regression test (`test/labelReview*.test.js`).
-
-**How to read this.** The first three rounds kept only failing cases, and the false-`protected` count did not fall (35, 37, 29). So v1.12.0 changed the rules instead of adding exceptions:
-- Checks are tied to control flow: they need the right polarity and must stop the handler.
-- Checks are tied to the branch and HTTP method they sit in.
-
-The last round, on v1.12.0, was run as a measurement. It used the same method (idioms from library documentation, written in one pass), and recorded every case. Routes wrongly reported `protected` fell to 8 of the 21 cases that should not be. Two costs showed up:
-- The stricter polarity rule rejected some official "if signed in, return; otherwise 401" examples. v1.13.0 recognises that shape again.
-- What still defeats the rules:
-  - errors swallowed by promise chains;
-  - rejections that don't stop the handler;
-  - middleware trusted for its name. Middleware declared in the project is judged by its body (same file since v1.13.0, other files since v1.15.0); middleware from a package is still judged by its name.
-
-`protected` is a much better signal than it was, but still a hint, not a guarantee. When a route matters, read it.
-
----
-
-## 🔒 Scanning Code You Do Not Trust
-
-By default AuthWarden behaves like most linters: the repository can tune it through `.authwardenrc.json`, `rules/*.json`, `.gitignore` and inline `authwarden-ignore` comments. That is right for your own code and wrong for a pull request from a fork, where the author controls all of those files.
+Like most linters, AuthWarden lets the repository tune it, through `.authwardenrc.json`, `rules/*.json`, `.gitignore` and `authwarden-ignore` comments. For a pull request from a fork that is wrong, because its author controls those files:
 
 ```bash
 npx authwarden-cli scan . --untrusted
 ```
 
-`--untrusted` (or `AUTHWARDEN_UNTRUSTED=true`) ignores the repository's config file, custom rules, inline suppressions and `.gitignore`. Pass your own settings with `--config /path/outside/the/repo.json`.
+`--untrusted` (or `AUTHWARDEN_UNTRUSTED=true`) ignores all four. Give your own settings with `--config /path/outside/the/repo.json`.
 
-Protections that are always on:
+These protections are always on:
 
 - A config file found inside the scanned directory can never set `output`, `watch`, `verify` or `online`; those are accepted only on the command line or through `--config`.
 - Custom rules run in a worker thread with a time limit, so a catastrophic regex cannot hang the scan. Rule ids and severities are validated.
@@ -456,9 +280,8 @@ Protections that are always on:
 - Report text taken from scanned files is escaped in the HTML and Markdown reports.
 - Every secret on a reported line is masked, private key bodies are never printed, and connection strings keep the host but not the password.
 
----
-
-## 📜 Rule Catalog
+<a id="-rule-catalog"></a>
+## Rule catalog
 
 AuthWarden ships with 69 rules across 10 categories (run `authwarden rules` for severity, confidence and CWE of each):
 
@@ -536,17 +359,12 @@ AuthWarden ships with 69 rules across 10 categories (run `authwarden rules` for 
 | **Mobile Security** | `MOBILE-001`| Insecure Cleartext HTTP Traffic Allowed (Android / iOS ATS) | `HIGH` |
 | **Mobile Security** | `MOBILE-002`| Broad External Storage Permission Requested in AndroidManifest | `MEDIUM` |
 
----
+## Contributing
 
-## 🤝 Contributing
+Wrong labels, missing frameworks and new rules are all welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains the setup, how to add a framework (one file each) and the sample projects that keep results from changing by accident. For a new rule, start with the [rule request template](.github/ISSUE_TEMPLATE/rule_request.md). Report security problems as described in [SECURITY.md](SECURITY.md).
 
-We welcome community contributions, rule submissions, and framework integrations!
-1. Check existing issues or submit a rule proposal using our [Rule Request Template](.github/ISSUE_TEMPLATE/rule_request.md).
-2. Read [CONTRIBUTING.md](CONTRIBUTING.md) for local development setup and testing guidelines.
-3. Submit a Pull Request following our [PR Template](.github/PULL_REQUEST_TEMPLATE.md).
+If AuthWarden found something for you, a star helps others find it.
 
----
+## License
 
-## 📄 License
-
-AuthWarden is open-source software licensed under the [Apache 2.0 License](LICENSE).
+[Apache 2.0](LICENSE). The name and the logo have [a page of their own](https://github.com/manhnv-vnext/authwarden/blob/main/docs/brand.md).
