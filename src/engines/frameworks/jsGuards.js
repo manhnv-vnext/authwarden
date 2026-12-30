@@ -1,0 +1,704 @@
+import { getCode, getSkeleton, lineAt } from '../../utils/fileContext.js';
+import { AUTH_IDENT, NON_ENFORCING, unlessPaths, patternBindings, credentialRecords } from '../authContext.js';
+import { NOT_AUTH_MIDDLEWARE } from '../apiAuthScanner.js';
+import { createBodyJudge } from '../bodyJudge.js';
+import { helperAuth, firstWrite } from '../helperAuth.js';
+import { argsOf, chainFrom, closeOf, escapeRe, expressionEnd, functionAt, methodAt, jsNames, paramsOf, propertiesOf, relOf, skipSpace } from './jsSource.js';
+import { pathScope } from './pathScope.js';
+
+/**
+ * Judges JavaScript / TypeScript middleware by what it does.
+ *
+ *   'checked'  every caller it cannot identify is turned away
+ *   'partly'   it looks at the caller and refuses some requests, but not provably those
+ *   'other'    it could not be read and its name says nothing: may be auth
+ *   'open'     it is not a check
+ */
+
+const REFUSES = /\b40[13]\b|\bthrow\b|\bredirect\w*\s*\(|\bunauthori[sz]ed\b|\bforbidden\b/i;
+const CALLER = /jwt|token|session|\buser\b|\brole|\bauth|bearer|api[-_]?key|cookie|principal|claims/i;
+// const user = await findByToken(token): in a middleware, a record looked up by a credential is the caller
+const CALLER_NAME = /^(?:(?:current|auth|jwt|logged_?in|session|token|verified|decoded)_?)?(?:user|session|account|payload|claims|decoded|member|principal|viewer|identity|auth|token(?:data|payload)?|api_?key(?:data|record)?|result|valid|ok)$/i;
+const CREDENTIAL = /token|session|cookie|header|jwt|bearer|api_?key|credential|\bauth/i;
+// A package whose name says nothing of the kind is not taken for a check
+export const AUTH_WORD = /auth|jwt|jwk|passport|session|token|permission|role|guard|acl|clerk|kinde|supabase|firebase|protect|verify|identity|oidc|saml|keycloak|lucia|access|secur|csrf_?token/i;
+export const HARMLESS_NAME = /^[\w$.]*(?:\w*rate_?limit|\w*limiter|\w*throttl|\w*captcha|cors|log(?:ger|ging)|trac(?:er|ing)|metric|cache|compress|timeout|concurren|\w*csrf|\w*xsrf|csp|helmet|useragent|transaction|valid(?!ate_?(?:token|session|user|auth))|parse|telemetry|sentry|locale|i18n|request_?id|pretty)/i;
+// { passthrough: true }: the middleware goes on without a caller
+// return env.CHAT.fetch(request), return proxyRequest(event, target)
+const FORWARDS = /(?:\breturn\s+|^\s*)(?:await\s+)?(?:[\w$.[\]]+\.fetch\s*\(\s*(?:request|req|c\.req\.raw)\s*\)|(?:proxy|sendProxy|proxyRequest|forwardRequest)\s*\(\s*(?:event|request|req|c)\b)/;
+const LETS_ON = /\bverify\w*\s*:\s*(?:async\s*)?\([^()]*\)\s*=>\s*(?:true\b|\{\s*return\s+true\b)|\b(?:passthrough|optional|allow_?anonymous|allow_?guests?)\s*:\s*true\b|\brequired\s*:\s*false\b/i;
+// Reads of the caller that a framework puts on its context
+const CONTEXT_CALLER = /\b(?:c|ctx|context|event)\s*\.\s*(?:get\s*\(\s*['"`](?:user|session|auth|jwtPayload|account|currentUser|userId|member|viewer)['"`]\s*\)|(?:(?:var|state|locals|context)\s*\??\.\s*)?(?:user|session|auth|jwtPayload|account|currentUser|userId|member|viewer)\b)/;
+
+// console.warn('UNAUTHORIZED') turns nobody away
+const LOGGED = /(?<![\w$])(?:console|log(?:ger)?|this\s*\.\s*log(?:ger)?)\s*(?:\.\s*\w+\s*)?\([^()\n]*(?:\([^()\n]*\)[^()\n]*)*\)/g;
+const blanked = (x) => x.replace(/[^\n]/g, ' ');
+// These make an answer, and do nothing when it is neither returned nor thrown
+const ANSWERS_ONLY = /['"](?:react-router(?:-dom)?|@remix-run\/[\w-]+|@tanstack\/[\w-]+)['"]/;
+const UNUSED = /(?<=[;{})]\s*(?:await\s+)?)(redirect(?:Document)?|sendRedirect|replace)(?=\s*\()/g;
+// Of nuxt-auth-utils: throws in a promise that nobody waits for
+const NOT_AWAITED = /(?<=[;{})]\s*)requireUserSession(?=\s*\()/g;
+
+// Reads a JWT without looking at its signature: { package: exported name }
+const DECODES = new Map([['hono/jwt', /^decode$/], ['jsonwebtoken', /^decode$/], ['jose', /^decodeJwt$/], ['jwt-decode', /./]]);
+// What a function says that turns somebody away
+const TURNS_AWAY = /\bthrow\b|redirect|\berror\s*\(|\babort|\breject|notFound|\bResponse\b|\bjson\s*\(|\bstatus\b|sendError|\b40[13]\b|unauthori[sz]|unauthenticated|forbidden/i;
+const DEMANDS = /^(?:\w+\s*\.\s*)?(?:require|ensure|assert|must|verify|check|authenticate|authorize|protect)[A-Z]?\w*$/;
+const LOOKS_UP = /^(?:if|for|while|switch|return|catch|function|async|await|has|set|next|String|Boolean|Number|parse|split|trim|log|info|warn|debug|(?:get|find|read|load|fetch)\w*)$/;
+
+const OPTS_NEXT = /(?<![\w$.])(?:opts|options|args|params|input|p|o)\s*\.\s*(?=next\s*\()/g;
+
+// protect({ publicPaths: ['/login', '/qr/:id', '/feed/*path'] }): the paths a call leaves out
+const LEAVES_OUT = /^(?:(?:public|open|exclude|excluded|ignore|ignored|exempt|skip|allow|allowed|unprotected|anonymous|white_?list(?:ed)?|allow_?list(?:ed)?)_?(?:paths?|routes?|urls?|endpoints?|patterns?|pages?)|exclude|except|white_?list|allow_?list)$/i;
+const asPattern = (text) => new RegExp(`^${text.replace(/[.+?^${}|[\]\\]/g, '\\$&').replace(/\(\.\*\)|\/?\*{1,2}[\w$]*$|\(\\\.\*\)/g, '(?:/.*)?').replace(/\*[\w$]*/g, '.*').replace(/:[\w$]+/g, '[^/]+')}/?$`, 'i');
+
+const optsOut = (own) => {
+  // publicPaths: ['/qr/not-logged-in']: a path is no option
+  const text = own.replace(/(['"`])\/[^'"`\n]*\1/g, "''");
+  return NON_ENFORCING.test(text) || LETS_ON.test(text);
+};
+
+/** Names in a body that stand for the caller, for bodyEnforces(). */
+export function callerNames(skel, code, { middleware = false } = {}) {
+  const names = new Set();
+  for (const m of code.matchAll(/\b(?:const|let|var)\s+(\{[^=;]*\}|[A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=(?![=>])\s*([^;\n]*(?:\n\s*[.?|&(][^;\n]*)*)/g)) {
+    if (!/\w/.test(skel[m.index] || '')) continue;
+    const bound = patternBindings(skel.slice(m.index + m[0].indexOf(m[1]), m.index + m[0].indexOf(m[1]) + m[1].length));
+    if (CONTEXT_CALLER.test(m[2]) || /\b(?:locals|event\s*\.\s*context|ctx\s*\.\s*state|c\s*\.\s*var|ctx|context)\s*(?:;|$)/.test(m[2].trim())) {
+      for (const id of bound) if (CONTEXT_CALLER.test(m[2]) || CALLER_NAME.test(id)) names.add(id);
+    } else if (/\bverify\w*\s*\(/i.test(m[2]) && !/verif(?:y|ication)_?(?:code|email|otp|captcha|turnstile|recaptcha|signature)/i.test(m[2])) bound.forEach(id => names.add(id));
+    else if (middleware && /\(/.test(m[2]) && CREDENTIAL.test(m[2]) && !/^\s*(?:c|ctx|req|request|event)\b[\w$.\s]*(?:header|cookie|get|headers)\w*\s*[.([]/.test(m[2])) {
+      for (const id of bound) if (CALLER_NAME.test(id)) names.add(id);
+    }
+  }
+  for (const m of skel.matchAll(/(?<![\w$.])(?:c|ctx|context|event|locals)\s*\.\s*(?:(?:var|state|locals|context)\s*\??\.\s*)?(?:user|session|auth|jwtPayload|account|currentUser|userId|member|viewer)(?![\w$(])/g)) {
+    names.add(m[0].replace(/\s+/g, ''));
+  }
+  return [...names].map(n => n.replace(/\./g, '\\??\\.'));
+}
+
+/** Offset after the `{` of a try block at i whose catch ends the function, or -1: its statements count as those of the body. */
+function intoTry(skel, i) {
+  const head = /[\w$.]/.test(skel[i - 1] || '') ? null : skel.slice(i, i + 40).match(/^try\s*\{/);
+  if (!head) return -1;
+  const close = closeOf(skel, i + head[0].length - 1);
+  const rescue = skel.slice(close + 1).match(/^\s*catch\s*(?:\([^)]*\)\s*)?(?=\{)/);
+  if (!rescue) return /^\s*finally\b/.test(skel.slice(close + 1)) ? i + head[0].length : -1;
+  const open = close + 1 + rescue[0].length;
+  const text = skel.slice(open, closeOf(skel, open) + 1);
+  return /\b(?:return|throw)\b/.test(text) && !/(?<![\w$.])(?:next|resolve)\s*\(/.test(text) ? i + head[0].length : -1;
+}
+
+/** Top-level `if`s of a body: [{ at, cond: [from, to], branch: [from, to] }]; stops at the first `next()` that runs in any case. */
+export function topLevelIfs(skel) {
+  const out = [];
+  const start = skipSpace(skel, 0);
+  let i = skel[start] === '{' ? start + 1 : start;
+  let end = skel.length;
+  // return withContext(async () => { ... }): the statements are in the callback
+  const wrapped = skel.slice(i).match(/^(?:\s*(?:const|let)\s[^;{}()]*(?:\([^(){}]*\))?\s*;)*\s*return\s+(?:await\s+)?[\w$.]+\s*\(\s*(?:[\w$.]+\s*,\s*)*(?:async\s*)?\(\s*\)\s*=>\s*\{/);
+  if (wrapped) { i += wrapped[0].length; end = closeOf(skel, i - 1); }
+  while (i < end) {
+    const ch = skel[i];
+    if (ch === 'i' && /^if\s*\(/.test(skel.slice(i, i + 20)) && !/[\w$.]/.test(skel[i - 1] || '')) {
+      const open = skel.indexOf('(', i);
+      const close = closeOf(skel, open);
+      const k = skipSpace(skel, close + 1);
+      const until = skel[k] === '{' ? closeOf(skel, k) + 1 : expressionEnd(skel, k) + 1;
+      out.push({ at: i, cond: [open + 1, close], branch: [k, until] });
+      i = until;
+    } else if (ch === 't' && intoTry(skel, i) !== -1) i = intoTry(skel, i);
+    else if ('{(['.includes(ch)) i = closeOf(skel, i) + 1;
+    else i++;
+  }
+  return out;
+}
+
+/** Ranges of the bodies of functions with a name that are declared inside a function. */
+function innerFunctions(skel, fn) {
+  const out = [];
+  for (const m of skel.slice(fn.from, fn.to).matchAll(/(?<![\w$.])(?:function\s+[\w$]+\s*(?:<[^()]*>\s*)?(?=\()|(?:const|let)\s+[\w$]+\s*=\s*(?=(?:async\s*)?(?:function\b|\([^()]*\)\s*(?::[^=;]+)?=>|[\w$]+\s*=>)))/g)) {
+    const at = fn.from + m.index + (m[0].startsWith('function') ? 0 : m[0].length);
+    const made = functionAt(skel, at);
+    if (made && made.to <= fn.to) out.push([made.from, made.to]);
+  }
+  return out;
+}
+
+/** Offset of the first next() that a middleware reaches in any case, or -1: what comes after it is too late to refuse anybody. */
+function goesOnAt(skel) {
+  const branches = topLevelIfs(skel).map(i => i.branch);
+  for (const m of skel.matchAll(/(?<![\w$.])(?:next(?:\s*\.\s*handle)?|resolve)\s*\(/g)) {
+    if (branches.some(([a, b]) => a <= m.index && m.index < b) || /=>\s*(?:await\s+)?$/.test(skel.slice(0, m.index))) continue;
+    return m.index;
+  }
+  return -1;
+}
+
+/**
+ * Whom a middleware lets on before its check:
+ *   'all'   if (!ctx.user) return next();        nobody has to say who they are
+ *   'some'  if (kind !== 'write') return next();  only some requests are checked
+ *   null    if (await isValid(token)) return next(); and conditions on the path, which pathScope() reads
+ */
+export function letsPast(skel, goesOn = GOES_ON) {
+  let result = null;
+  for (const { cond, branch } of topLevelIfs(skel)) {
+    if (!goesOn.test(skel.slice(...branch))) continue;
+    const text = skel.slice(...cond);
+    if (/\b(?:path\w*|url|method|startsWith|match\w*|includes|route\w*|public\w*|is_?public\w*|exempt\w*|skip\w*|dev\w*|NODE_ENV)\b/i.test(text)) continue;
+    const missing = text.split('||').some(part => !/&&/.test(part) && /^[\s(]*!(?![=!])\s*[\w$.?]*(?:user|session|token|auth\w*|account|caller|cookie|key)(?:\s*\??\.\s*(?:id|user\w*))?[\s)]*$/i.test(part));
+    if (missing) return 'all';
+    if (!/user|session|token|auth|valid|verif|secret|key|cookie/i.test(text) || /!==?|(?:^|[(&|\s])!(?!=)/.test(text)) result = 'some';
+  }
+  return result;
+}
+
+/** Methods that a middleware lets on unchecked: (method) => true | false | null (cannot be told); null when it does not ask for the method. */
+export function methodsLeftOut(skel, code, goesOn) {
+  const tests = [];
+  for (const { cond, branch } of topLevelIfs(skel)) {
+    if (!goesOn.test(skel.slice(...branch)) || !/\bmethod\b/i.test(skel.slice(...cond))) continue;
+    for (const part of code.slice(...cond).split('||')) {
+      if (!/\bmethod\b/i.test(part)) continue;
+      const named = [...part.matchAll(/['"`]([A-Za-z]+)['"`]/g)].map(m => m[1].toUpperCase());
+      tests.push(!named.length || /&&/.test(part) ? () => null : /!==?|!\s*[[\w(]/.test(part) ? (m) => m === 'ANY' || !named.includes(m) : (m) => m === 'ANY' ? null : named.includes(m));
+    }
+  }
+  return tests.length ? (method) => { const seen = tests.map(t => t(method)); return seen.includes(true) ? true : seen.includes(null) ? null : false; } : null;
+}
+
+/** if (c.req.path === '/health') return next(); */
+const NEXT_FOR_SOME = /\bif\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*return\s+(?:await\s+)?next\s*\(\s*\)/g;
+const GOES_ON = /(?<![\w$.])(?:next\s*(?:\.\s*handle\s*)?|resolve\s*)\(/;
+const LEAVES = /^\s*\{?\s*return\s*;?\s*\}?\s*$/;
+
+/** The expression a body binds a name to, or ''. */
+function boundTo(skel, name) {
+  const word = name.replace(/\$/g, '\\$');
+  return (skel.match(new RegExp(`\\b(?:const|let|var)\\s+(?:${word}|\\{[^{}]*(?<![\\w$])${word}(?![\\w$])[^{}]*\\})\\s*(?::[^=;\\n]+)?=(?![=>])\\s*([^;\\n]*)`)) || [])[1] || '';
+}
+
+const RAW_CREDENTIAL = /^\s*(?:await\s+)?[\w$.]*\b(?:headers?|cookies?|getHeader|getCookie|getRequestHeader|get|query|param|split|replace|slice|trim|substring)\b[^;]*$/i;
+// What a function is about that gets the whole request and whose "no" is answered with a 401 or 403
+const ASKS_ACCESS = /acl|auth|access|permi|allow|session|user|role|\bcan[A-Z]|\.\s*can$|member|owner|admin|viewer|identity|account|principal/i;
+const ASKS_ELSE = /captcha|csrf|xsrf|origin|rate|limit|user_?agent|allow(?:ed)?(?:Method|Origin|Host|Ip)|optional|maybe|\bget(?:Header|Query|Cookie|Router|Request)|^\s*read|parse|header|cookie|bearer|extract/i;
+const NEGATIVE = /^\s*!(?!=)|(?:&&|\|\|)\s*!(?!=)|!==?|===?\s*(?:null|undefined|false|0)\b/;
+
+/**
+ * The body turns somebody away with a 401 for a reason that it worked out itself:
+ *   const valid = await verifySignature(c.req.raw); if (!valid) return c.json({}, 401);
+ *   if (c.req.header('authorization') !== `Bearer ${secret}`) return c.text('Unauthorized', 401);
+ * Not when it only looks whether a header is there. In a handler (not a middleware), the reason has to be
+ * the result of a verification.
+ */
+function refusesUnverified(skel, code, middleware) {
+  for (const { cond, branch } of topLevelIfs(skel)) {
+    const text = skel.slice(...cond);
+    if (middleware && /(?<![\w$.])next\s*\(/.test(skel.slice(0, cond[0]).replace(/\{[^{}]*\}/g, '').replace(NEXT_FOR_SOME, ''))) return false;
+    const answer = code.slice(...branch);
+    // const auth = await authenticateKey(request); if (auth.response) return auth.response
+    const answered = text.match(/^\s*([A-Za-z_$][\w$]*)\s*(?:\.\s*(?:response|error|errorResponse)|\s+instanceof\s+(?:Response|NextResponse))\s*$/);
+    if (answered && new RegExp(`^\\s*\\{?\\s*(?:return|throw)\\s+${answered[1].replace(/\$/g, '\\$')}\\b`).test(skel.slice(...branch))) {
+      const at = skel.search(new RegExp(`\\b(?:const|let)\\s+${answered[1].replace(/\$/g, '\\$')}\\s*=`));
+      const value = at === -1 || at > cond[0] ? '' : skel.slice(at, cond[0]);
+      if (/^[^;]*?\b(?:authenticat|authori[sz]|require|verify)\w*\s*\(\s*(?:event|h3|req|request|c|ctx|context)\s*[,.)]/i.test(value) && !/optional|maybe|captcha/i.test(value.split(';')[0])) return true;
+    }
+    if (!NEGATIVE.test(text) || /&&(?![^&|]*!)/.test(text)) continue;
+    // if (given.length !== expected.length || !timingSafeEqual(given, expected)) return unauthorized()
+    if (/(?:^|\|\|)[\s(]*!\s*(?:crypto\s*\.\s*)?timingSafeEqual\s*\(/.test(text) && /\b40[13]\b|unauthori[sz]ed|forbidden/i.test(answer) && /\breturn\b|\bthrow\b/.test(skel.slice(...branch))) return true;
+    // const auth = await authenticate(request, params); if (!auth.ok) throw auth.response
+    const asks = text.match(/^\s*!\s*([A-Za-z_$][\w$]*)\s*(?:\??\.\s*(?:ok|success|valid|authenticated|isAuthenticated|authorized|isAuthorized|user|userId|session)\s*)?$/);
+    if (asks && /\breturn\b|\bthrow\b/.test(skel.slice(...branch))) {
+      const value = boundTo(skel, asks[1]);
+      if (/^\s*(?:await\s+)?(?:[\w$]+\s*\.\s*)*\w*(?:authenticat|authori[sz])\w*\s*\(\s*(?:event|h3|req|request|c|ctx|context)\s*[,.)]/i.test(value) && !/optional|maybe/i.test(value)) return true;
+      // const result = await validateAuth(authHeader); if (!result.success) return error(result.status)
+      if (/\.\s*(?:ok|success|valid)\s*$/.test(text) && /^\s*await\s+(?:[\w$]+\s*\.\s*)*(?:verify|validate|check)\w*(?:Auth|Token|Session|ApiKey|Jwt|Credentials?|Bearer)\w*\s*\([^)]*(?:auth|token|header|key|credential|cookie)/i.test(value) && !/captcha|csrf|turnstile|input|schema/i.test(value)) return true;
+      // const isAuthorized = request.headers.get('Authorization') === `Bearer ${token}`
+      const at = skel.indexOf(value);
+      if (/===/.test(value) && /header/i.test(value) && /authorization|token|secret|signature|api-?key/i.test(code.slice(at, at + value.length)) && !/===\s*(?:null|undefined|(['"])\s*\1)/.test(value)) return true;
+    }
+    // const allowed = await acl.allows(event, ['orders:write']); if (!allowed) throw createError({ statusCode: 403 })
+    if (/\b40[13]\b|unauthori[sz]ed|unauthenticated|forbidden/i.test(answer) && /\breturn\b|\bthrow\b/.test(skel.slice(...branch)) && !/&&/.test(text)) {
+      const asked = [...text.matchAll(/!\s*\(?\s*(?:await\s+)?([A-Za-z_$][\w$]*(?:\s*\??\.\s*[\w$]+)*\s*\([^;]*|[A-Za-z_$][\w$]*)/g)].map(m => /\(/.test(m[1]) ? m[1] : boundTo(skel, m[1]));
+      const every = text.split('||').length === asked.length;
+      const call = every && asked.map(v => v.match(/^\s*(?:await\s+)?([\w$.\s]+?)\s*\(\s*(?:event|h3|req|request|c|ctx|context)\s*[,)]/));
+      if (call && call.some(m => m && ASKS_ACCESS.test(m[1]) && !ASKS_ELSE.test(m[1]))) return true;
+    }
+    // const valid = await validateSession(token); if (!valid) return redirectToLogin(c)
+    if (middleware && /\bredirect\w*\s*\(/i.test(answer) && /log_?-?in|sign_?-?in/i.test(answer) && /\breturn\b|\bthrow\b/.test(skel.slice(...branch))) {
+      const asked = text.match(/^\s*!\s*([A-Za-z_$][\w$]*)\s*$/);
+      const value = asked ? boundTo(skel, asked[1]) : '';
+      if (/^\s*(?:await\s+)?[\w$.]*(?:verif|valid|authenticat|get)\w*(?:session|user|token|auth|jwt|account)\w*\s*\(/i.test(value) && !RAW_CREDENTIAL.test(value)) return true;
+    }
+    // if (!isValidApiKey(c.req.header('x-api-key'))) return c.json({ message: 'Invalid API key' }, 403)
+    if (/\b403\b|forbidden/i.test(answer) && /\breturn\b|\bthrow\b/.test(skel.slice(...branch)) && !/&&/.test(text) && /^\s*!\s*\(?\s*(?:await\s+)?[\w$.]*(?:verif|valid|check)\w*(?:key|token|session|auth|secret|credential|signature)\w*\s*\(/i.test(text) && !/captcha|csrf|xsrf|origin/i.test(text)) return true;
+    if (!/\b401\b|unauthori[sz]ed|unauthenticated/i.test(answer) || !/\breturn\b|\bthrow\b/.test(skel.slice(...branch))) continue;
+    if (/!==?/.test(text)) {
+      const sides = text.split(/!==?/);
+      if (sides.some(x => /^\s*(?:null|undefined|true|false|\d+|(['"`])\s*\1)\s*$/.test(x))) continue;
+      if (/header|cookie|token|\bauth|secret|key|signature|bearer/i.test(code.slice(...cond))) return true;
+      continue;
+    }
+    if (/\(/.test(text) && /!\s*\(?\s*(?:await\s+)?[\w$.]*(?:verif|valid|authenticat|timingSafe|compare|equals?|some|includes)\w*\s*\(/i.test(text) && !/schema|input|captcha/i.test(text)) return true;
+    const names = [...text.matchAll(/!\s*([A-Za-z_$][\w$]*)/g)].map(m => m[1]);
+    const from = names.map(n => boundTo(skel, n)).filter(v => /\(/.test(v) && !RAW_CREDENTIAL.test(v));
+    if (from.length && (middleware || from.some(v => /^\s*(?:await\s+)?[\w$.]*(?:verif|validat|authenticat|timingSafe)\w*\s*\(/i.test(v) && !/password|schema|input|captcha|otp|code/i.test(v)))) return true;
+  }
+  return false;
+}
+
+/** How many brackets are open at `to`, counted from `from`. */
+function depthAt(skel, from, to) {
+  let depth = 0;
+  for (let i = from; i < to; i++) if ('([{'.includes(skel[i])) depth++; else if (')]}'.includes(skel[i])) depth--;
+  return depth;
+}
+
+/**
+ * createJsGuards(project, { packages }) -> { argument, body, functionBody, names }
+ *   packages({ spec, name }, member) -> 'checked' | 'open' | null: what is known about an imported middleware
+ */
+export function createJsGuards(project, { packages = () => null, identities = callerNames } = {}) {
+  const extraAuth = project?.extraAuth || null;
+  const names = jsNames(project);
+  const isAuthName = (text) => AUTH_IDENT.test(text) || Boolean(extraAuth && extraAuth.test(text));
+  const judges = new Map();
+  const memo = new Map();
+
+  /** requireUser() of the project that was read and turns nobody away: it hands back null, or just calls the next function. */
+  const idleMemo = new Map();
+  const isIdle = (file, name, at) => {
+    const value = names.valueOf(file, name, at);
+    if (!value) return false;
+    const key = `${relOf(value.file)}:${value.from}`;
+    if (!idleMemo.has(key)) {
+      const skel = getSkeleton(value.file);
+      const fn = (value.method ? methodAt : functionAt)(skel, value.from);
+      const own = fn ? skel.slice(fn.from, fn.to + 1) : '';
+      const params = fn ? paramsOf(skel, fn).join(' ') : '';
+      const calls = [...own.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].map(m => m[1]);
+      idleMemo.set(key, Boolean(fn) && !TURNS_AWAY.test(getCode(value.file).slice(fn.from, fn.to + 1)) && calls.every(c => LOOKS_UP.test(c) || new RegExp(`\\b${escapeRe(c)}\\b`).test(params)));
+    }
+    return idleMemo.get(key);
+  };
+
+  /** The body without checks that have no effect: caught where they are called, thrown inside a try that goes on, made of an unverified token. */
+  const withoutIdle = (file, from, skel, text) => {
+    const wipe = (a, b, by = blanked) => { [skel, text] = [skel, text].map(t => t.slice(0, a) + by(t.slice(a, b)) + t.slice(b)); };
+    const tested = (at) => {
+      const bound = skel.slice(0, at).match(/\b(?:const|let|var)\s+(\{[^=;]*\}|[A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=\s*(?:await\s+)?$/);
+      return bound ? patternBindings(bound[1]).some(id => new RegExp(`(?:\\bif\\s*\\([^{;]*|!\\s*|\\?\\s*)(?<![\\w$.])${escapeRe(id)}(?![\\w$])`).test(skel.slice(at))) : !/(?:^|[;{})\n]|\bawait)\s*$/.test(skel.slice(0, at));
+    };
+    for (const m of [...skel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)?)\s*(?=\()/g)]) {
+      if (!isAuthName(m[1]) && !DEMANDS.test(m[1])) continue;
+      const end = closeOf(skel, m.index + m[0].length) + 1;
+      const caught = skel.slice(end).match(/^\s*\.\s*catch\s*(?=\()/);
+      const lost = caught && !TURNS_AWAY.test(text.slice(end + caught[0].length, closeOf(skel, end + caught[0].length) + 1));
+      const start = m.index - (skel.slice(0, m.index).match(/\bawait\s*$/)?.[0].length || 0);
+      if ((lost || isIdle(file, m[1].replace(/\s+/g, ''), from + m.index)) && !tested(start)) wipe(m.index, end);
+    }
+    // try { if (!user) throw error(401) } catch (e) { log(e) } return resolve(event)
+    for (const m of [...skel.matchAll(/(?<![\w$.])try\s*(?=\{)/g)]) {
+      const close = closeOf(skel, m.index + m[0].length);
+      const rescue = skel.slice(close + 1).match(/^\s*catch\s*(?:\([^)]*\)\s*)?(?=\{)/);
+      if (!rescue) continue;
+      const open = close + 1 + rescue[0].length;
+      const end = closeOf(skel, open);
+      if (/\b(?:return|throw)\b/.test(skel.slice(open, end)) || TURNS_AWAY.test(text.slice(open, end).replace(LOGGED, blanked))) continue;
+      const after = skel.slice(end + 1);
+      if (!/(?<![\w$.])(?:next|resolve)\s*\(/.test(after) && !firstWrite(after)) continue;
+      for (const t of [...skel.slice(m.index, close).matchAll(/\bthrow\b/g)]) wipe(m.index + t.index, m.index + t.index + 5, x => 'x'.repeat(x.length));
+    }
+    // const { payload } = decode(token): whoever writes the token chooses what it says
+    if (!/verif/i.test(skel)) for (const m of [...skel.matchAll(/\b(?:const|let|var)\s+(\{[^=;]*\}|[A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=\s*([A-Za-z_$][\w$]*)(?:\s*\.\s*([\w$]+))?\s*(?:<[^()]*>\s*)?\(/g)]) {
+      const packaged = names.packagesOf(file).get(m[2]);
+      if (!packaged || !DECODES.get(packaged.spec)?.test(m[3] || packaged.name || m[2])) continue;
+      for (const id of patternBindings(m[1])) for (const use of [...skel.matchAll(new RegExp(`(?<![\\w$.])${escapeRe(id)}(?![\\w$])`, 'g'))]) wipe(use.index, use.index + id.length, x => (use.index < m.index + m[0].length ? '_' : 'x').repeat(x.length));
+    }
+    return [skel, text];
+  };
+
+  /** The verdict of createBodyJudge() on [from, to) of a file. */
+  const body = (file, from, to, { middleware = false, more = [] } = {}) => {
+    if (!judges.has(file)) judges.set(file, createBodyJudge(file, getCode(file), project, extraAuth));
+    // SvelteKit and h3 helpers that throw by themselves: error(401) reads as throw(401), same length
+    let skel = getSkeleton(file).slice(from, to).replace(/(?<![\w$.])error(?=\s*\(\s*40[13]\b)/g, 'throw')
+      // Errors.unauthorized('...'); as a statement of its own: it throws, or it would do nothing
+      .replace(/(?<=[;{})]\s*)[A-Za-z_$][\w$]*\.(?=(?:unauthorized|unauthenticated|forbidden)\s*\()/gi, x => x.length < 6 ? x : 'throw '.padEnd(x.length))
+      .replace(NOT_AWAITED, x => 'x'.repeat(x.length));
+    let text = getCode(file).slice(from, to);
+    for (const m of [...skel.matchAll(UNUSED)]) {
+      if (m[1] !== 'sendRedirect' && !ANSWERS_ONLY.test(getCode(file).match(new RegExp(`import\\s*\\{[^}]*\\b${m[1]}\\b[^}]*\\}\\s*from\\s*(['"][^'"]+['"])`))?.[1] || '')) continue;
+      const end = closeOf(skel, skel.indexOf('(', m.index)) + 1;
+      if (/^\s*;?\s*(?:return|throw)\b/.test(skel.slice(end))) continue;
+      [skel, text] = [skel, text].map(t => t.slice(0, m.index) + blanked(t.slice(m.index, end)) + t.slice(end));
+    }
+    [skel, text] = withoutIdle(file, from, skel, text);
+    // tRPC: return opts.next()
+    if (middleware) [skel, text] = [skel, text].map(t => t.replace(OPTS_NEXT, x => ' '.repeat(x.length)));
+    const goesOn = middleware ? goesOnAt(skel) : -1;
+    if (goesOn !== -1) [skel, text] = [skel, text].map(t => t.slice(0, goesOn) + t.slice(goesOn).replace(/[^\n}]/g, ' '));
+    const known = [...identities(skel, text, { middleware }), ...more];
+    const verdict = judges.get(file)(skel, text, from, { identities: [...known, ...credentialRecords(skel, text)] });
+    if (!verdict.checked && !verdict.late) {
+      const asked = asserts(file, skel, from, known);
+      if (asked) return { ...verdict, checked: true, helper: asked };
+    }
+    if (!verdict.checked && !verdict.doubt && !verdict.late && refusesUnverified(skel, text, middleware)) return { ...verdict, checked: true };
+    return verdict;
+  };
+
+  /**
+   * mustBeSignedIn(req.user, 'edit this'): the caller is handed to a function that turns nobody away
+   * but a missing one, or the request to one that checks it. Only as a statement that runs in any case.
+   */
+  const asserting = new Set();
+  const CALLER_VALUE = /^(?:[A-Za-z_$][\w$]*\s*\??\.\s*)+(?:user|session|viewer|remoteUser|currentUser|account|userId|auth)$/;
+  const asserts = (file, skel, from, known) => {
+    const top = skel.split('');
+    const start = skipSpace(skel, 0);
+    if (skel[start] !== '{') return null;
+    for (let i = start + 1; i < skel.length - 1; i++) {
+      const inside = skel[i] === 't' ? intoTry(skel, i) : -1;
+      if (inside !== -1) { i = inside - 1; continue; }
+      if (skel[i] !== '{') continue;
+      const close = closeOf(skel, i);
+      for (let k = i + 1; k < close; k++) if (top[k] !== '\n') top[k] = ' ';
+      i = close;
+    }
+    const text = top.join('');
+    // await authenticate.admin(request): Shopify's library throws a redirect or a 401 for anybody else
+    for (const m of text.matchAll(/(?<=[;{}\n]\s*)(?:return\s+|(?:const|let)\s+(?:\{[^{}]*\}|[\w$]+)\s*=\s*)?await\s+((?:[\w$]+\s*\.\s*)?authenticate)\s*\.\s*(?:admin|webhook|flow|pos|fulfillmentService|public\s*\.\s*\w+)\s*\(\s*[\w$.]+\s*\)/g)) {
+      if (/^\s*\.\s*catch\b/.test(skel.slice(m.index + m[0].length))) continue;
+      const made = names.valueOf(file, m[1].replace(/\s+/g, ''), from) || names.valueOf(file, m[1].split('.')[0].trim(), from);
+      if (made && /['"]@shopify\/shopify-app-[\w-]+(?:\/[\w-]+)*['"]/.test(getCode(made.file))) return `${m[1].replace(/\s+/g, '')}()`;
+    }
+    for (const m of text.matchAll(/(?<=[;{}\n]\s*)(?:return\s+)?(?:await\s+)?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)\s*(?=\()/g)) {
+      if (/^(?:if|for|while|switch|return|catch|super|console\.\w+)$/.test(m[1])) continue;
+      const args = argsOf(skel, m.index + m[0].length);
+      // return editOrder(id, req): the check is in there
+      if (/^return\b/.test(m[0]) && args.some(([a, b]) => /^(?:c|ctx|context|contextValue|req|request|event)$/.test(skel.slice(a, b)))) {
+        const inner = names.valueOf(file, m[1], from);
+        const made = inner && (inner.method ? methodAt : functionAt)(getSkeleton(inner.file), inner.from);
+        const id = inner && `${relOf(inner.file)}:${inner.from}`;
+        if (!made || asserting.has(id)) continue;
+        asserting.add(id);
+        const verdict = body(inner.file, made.from, made.to + 1);
+        asserting.delete(id);
+        if (verdict.checked) return `${m[1]}()`;
+        continue;
+      }
+      const nth = args.findIndex(([a, b]) => { const arg = skel.slice(a, b); return CALLER_VALUE.test(arg) || known.some(k => new RegExp(`^(?:${k})$`).test(arg)); });
+      if (nth === -1) continue;
+      const value = names.valueOf(file, m[1], from);
+      const fn = value && (value.method ? methodAt : functionAt)(getSkeleton(value.file), value.from);
+      const param = fn && paramsOf(getSkeleton(value.file), fn)[nth];
+      const key = value && `${relOf(value.file)}:${value.from}`;
+      if (!param || !/^[\w$]+$/.test(param) || asserting.has(key) || (fn.async && !/^await\b/.test(m[0]))) continue;
+      asserting.add(key);
+      const verdict = body(value.file, fn.from, fn.to + 1, { more: [param.replace(/\$/g, '\\$')] });
+      asserting.delete(key);
+      if (verdict.checked) return `${m[1]}()`;
+    }
+    return null;
+  };
+
+  /** A function that is a middleware, or that makes one: () => async (c, next) => { ... }. */
+  const middlewareFunction = (file, fn, depth, more) => {
+    const moduleList = (name) => {
+      const value = names.valueOf(file, name, fn.from);
+      return value ? names.textsOf(value.file, value.from, value.to) : null;
+    };
+    const skel = getSkeleton(file);
+    const code = getCode(file);
+    const own = innerFunctions(skel, fn);
+    const inner = [...skel.slice(fn.from, fn.to).matchAll(/(?:\breturn\s+|^\s*)(?=(?:async\b|function\b|\(|[A-Za-z_$][\w$.]*\s*(?:<[^()]*>\s*)?\())/g)]
+      .map(m => fn.from + m.index + m[0].length)
+      // Only what the function itself returns, not a function inside it
+      .filter(at => !own.some(([a, b]) => a < at && at < b));
+    for (const at of inner) {
+      const made = functionAt(skel, at);
+      if (made && paramsOf(skel, made).length >= 1 && made.to <= fn.to + 1 && (paramsOf(skel, made).length >= 2 || !paramsOf(skel, fn).some(p => /^(?:c|ctx|context|req|request|event|opts|\{[\s\S]*\bnext\b[\s\S]*\})$/.test(p)))) return middlewareFunction(file, made, depth, more);
+      // return createMiddleware(async (c, next) => ...), return jwt({ secret })
+      const call = !made && skel.slice(at).match(/^[A-Za-z_$][\w$.]*\s*(?:<[^()]*>\s*)?\(/);
+      if (call && !/^(?:await|resolve)\b|(?:^|\.\s*)next\b/.test(call[0]) && paramsOf(skel, fn).length < 2 && !paramsOf(skel, fn).some(p => /^(?:c|ctx|context|event|opts|input|\{[\s\S]*\bresolve\b[\s\S]*\})$/.test(p))) {
+        const end = at + call[0].length;
+        const verdict = expression(file, at, argsEnd(skel, end - 1), depth + 1, more);
+        if (verdict.state !== 'other') return verdict;
+      }
+    }
+    const from = fn.from;
+    const to = fn.to + 1;
+    // handle = (input) => handleRequest(input): the hook is that function
+    const given = paramsOf(skel, fn)[0];
+    const onward = given && depth < 4 && skel.slice(from, to).match(new RegExp(`(?:\\breturn\\s+|^\\s*)(?:await\\s+)?([A-Za-z_$][\\w$]*)\\s*\\(\\s*(?:${/^\w+$/.test(given) ? given : '(?!)'}|\\{\\s*event\\s*,\\s*resolve\\s*\\})\\s*\\)\\s*;?\\s*\\}?\\s*$`));
+    if (onward && !/^(?:next|resolve)$/.test(onward[1])) {
+      const value = names.valueOf(file, onward[1], from);
+      const made = value && functionAt(getSkeleton(value.file), value.from);
+      if (made) return middlewareFunction(value.file, made, depth + 1, more);
+    }
+    const verdict = body(file, from, to, { middleware: true, more });
+    const text = code.slice(from, to);
+    const covers = pathScope(skel.slice(from, to), text, moduleList);
+    if (verdict.checked) {
+      const lets = letsPast(skel.slice(from, to).replace(OPTS_NEXT, x => ' '.repeat(x.length)));
+      return lets === 'all' ? { state: 'open' } : lets === 'some' ? { state: 'partly', covers, doubted: true } : { state: 'checked', covers, leaves: methodsLeftOut(skel.slice(from, to), text, GOES_ON) };
+    }
+    // Path conditions make a check conditional, which `covers` already describes
+    if (verdict.doubt && covers) return { state: 'checked', covers };
+    if (verdict.doubt) return { state: 'partly', why: verdict.doubt, doubted: true };
+    // What runs after next() is about the answer, not about the caller
+    const last = Math.max(...[...skel.slice(from, to).replace(OPTS_NEXT, x => ' '.repeat(x.length)).matchAll(/(?<![\w$.])(?:next|resolve)(?![\w$:])/g)].map(m => m.index), -1);
+    // return requireUser()(c, next)
+    const passed = text.match(/\breturn\s+(?:await\s+)?(?=([A-Za-z_$][\w$.]*)\s*(\([^()]*\))?\s*\(\s*[\w$]+\s*,\s*next\s*\)\s*;?\s*\}?\s*$)/);
+    if (passed) {
+      const at = from + passed.index + passed[0].length;
+      const inner = expression(file, at, at + passed[1].length + (passed[2] || '').length, depth + 1, more);
+      const early = /(?<![\w$.])next\s*\(/.test(skel.slice(from, at));
+      if (inner.state === 'checked' && early) return { state: /verif|valid|authenticat/i.test(skel.slice(from, at)) ? 'checked' : 'partly', covers };
+      if (inner.state !== 'open') return inner;
+    }
+    const before = last === -1 ? to - from : last;
+    let said = text;
+    for (const m of skel.slice(from, to).matchAll(LOGGED)) said = said.slice(0, m.index) + blanked(m[0]) + said.slice(m.index + m[0].length);
+    // It hands the request to something else, or answers it
+    if (last === -1 && paramsOf(skel, fn).length > 1) return { state: 'other' };
+    if (REFUSES.test(said.slice(0, before)) && CALLER.test(skel.slice(from, from + before))) return { state: 'partly', covers };
+    // It answers "not signed in" to somebody, on grounds that could not be read
+    if (/\bUNAUTHORIZED\b|\bUnauthorized\w*\s*\(|\bstatus\w*\s*[(:=]\s*401\b/.test(said.slice(0, before))) return { state: 'partly', covers };
+    return { state: 'open' };
+  };
+  const argsEnd = (skel, open) => { const args = argsOf(skel, open); return (args.length ? args[args.length - 1][1] : open + 1) + 1; };
+
+  /** The verdict on protect({ publicPaths: [...] }), for the paths named in that call. */
+  const leavingOut = (file, open, verdict) => {
+    const skel = getSkeleton(file);
+    if (open === -1 || !/^(?:checked|partly)$/.test(verdict.state)) return verdict;
+    const args = argsOf(skel, open);
+    const options = args.filter(([a]) => skel[a] === '{').flatMap(([a]) => propertiesOf(skel, getCode(file), a)).filter(o => LEAVES_OUT.test(o.key));
+    if (!options.length) return verdict;
+    let complete = true;
+    const patterns = [];
+    for (const o of options) {
+      const value = skel[o.from] === '[' ? { file, from: o.from } : names.valueOf(file, skel.slice(o.from, o.to), o.from);
+      const list = value && getSkeleton(value.file)[value.from] === '[' ? argsOf(getSkeleton(value.file), value.from).map(([a, b]) => names.textOf(value.file, a, b)) : [null];
+      if (list.includes(null)) complete = false;
+      patterns.push(...list.filter(Boolean).map(asPattern));
+    }
+    const inner = verdict.covers;
+    return { ...verdict, covers: (path) => {
+      if (patterns.some(p => p.test(path))) return false;
+      if (!complete) return null;
+      return inner ? inner(path) ?? (inner.byList ? true : null) : true;
+    } };
+  };
+
+  /** Judges the expression in [from, to): a function, a name, a call that makes a middleware, or a list of them. */
+  const expression = (file, from, to, depth = 0, more = []) => {
+    const skel = getSkeleton(file);
+    const code = getCode(file);
+    const spread = skel.startsWith('...', from) ? 3 : 0;
+    if (spread) return expression(file, from + spread, to, depth + 1, more);
+    const text = skel.slice(from, to).trim();
+    if (!text || depth > 5) return { state: 'other' };
+    if (text[0] === '[') return all(argsOf(skel, skel.indexOf('[', from)).map(([a, b]) => expression(file, a, b, depth + 1, more)));
+    if (extraAuth && extraAuth.test(text)) return { state: 'checked' };
+    const fn = functionAt(skel, from);
+    if (fn) return middlewareFunction(file, fn, depth, more);
+    const head = text.match(/^(?:await\s+|new\s+)?([A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*)\s*(<[^()]*>\s*)?(\()?/);
+    if (!head) return { state: 'other' };
+    const callee = head[1].replace(/[\s?]+/g, '');
+    const open = head[3] ? skel.indexOf('(', skel.indexOf(head[1], from) + head[1].length) : -1;
+    const args = open === -1 ? [] : argsOf(skel, open);
+    const own = code.slice(from, to);
+    const [first, ...members] = callee.split('.');
+
+    const packaged = names.packagesOf(file).get(first);
+    if (packaged && !names.bindingsOf(file).has(first)) {
+      const known = packages({ ...packaged, name: packaged.name === '*' || packaged.name === null ? members[0] || packaged.name : packaged.name }, own);
+      if (known === 'inner') return all(args.map(([a, b]) => expression(file, a, b, depth + 1, more)));
+      // createMiddleware().middleware([auth]).server(async ({ next }) => ...)
+      if (known === 'chain') {
+        const parts = open === -1 ? [] : chainFrom(skel, closeOf(skel, open) + 1).calls.filter(c => c.at < to && /^(?:server|middleware)$/.test(c.name));
+        return all(parts.flatMap(c => argsOf(skel, c.open)).map(([a, b]) => expression(file, a, b, depth + 1, more)));
+      }
+      if (known === 'any') return any(args.map(([a, b]) => expression(file, a, b, depth + 1, more)));
+      if (known) return optsOut(own) ? { state: 'open' } : { state: known, unless: unlessPaths(own) };
+      // '../init', '@/lib/x': a file of the project that could not be found says nothing
+      if (!AUTH_WORD.test(`${packaged.spec} ${callee}`) && !/^(?:\.|[@~#$]\/|~|#)/.test(packaged.spec)) return { state: 'open' };
+    }
+    if (optsOut(own) || HARMLESS_NAME.test(callee)) return { state: 'open' };
+    // isAuthed.unstable_pipe(({ ctx, next }) => ...): both run
+    if (/^(?:unstable_)?pipe$/.test(members[members.length - 1] || '') && open !== -1) {
+      const until = from + skel.slice(from).search(/\.\s*(?:unstable_)?pipe\b/);
+      return all([expression(file, from, until, depth + 1, more), ...args.map(([a, b]) => expression(file, a, b, depth + 1, more))]);
+    }
+    if (members.length < 2) {
+      const value = names.valueOf(file, callee, from);
+      if (value) {
+        const key = `${relOf(value.file)}:${value.from}`;
+        if (!memo.has(key)) {
+          memo.set(key, { state: 'other' }); // recursion
+          const made = (value.method ? methodAt : functionAt)(getSkeleton(value.file), value.from);
+          memo.set(key, made ? middlewareFunction(value.file, made, depth + 1, more) : expression(value.file, value.from, value.to, depth + 1, more));
+        }
+        const verdict = memo.get(key);
+        // requireAuth() that was read, but whose check has a form not known here
+        if (verdict.state === 'partly' && !verdict.doubted && isAuthName(callee)) return { ...verdict, state: 'checked', byName: true, unless: unlessPaths(own) };
+        if (verdict.state !== 'other') {
+          // A function made for this call: requireRole('admin'), or a wrapper around an inline function
+          if (verdict.state === 'open' && args.length) {
+            const inner = all(args.filter(([a]) => functionAt(skel, a)).map(([a, b]) => expression(file, a, b, depth + 1, more)));
+            if (inner.state !== 'open') return inner;
+          }
+          return { ...leavingOut(file, open, verdict), unless: unlessPaths(own), where: value.file === file ? null : relOf(value.file) };
+        }
+      }
+    }
+    // createMiddleware(async (c, next) => ...), factory.createMiddleware(...), t.middleware(...)
+    if (/(?:^|\.)(?:create|define)?_?middleware$|(?:^|\.)create\w*Middleware$|(?:^|\.)(?:compose|sequence|convert|combine)$/i.test(callee) && args.length) {
+      return all(args.map(([a, b]) => expression(file, a, b, depth + 1, more)));
+    }
+    if (NOT_AUTH_MIDDLEWARE.test(text)) return { state: 'open' };
+    if (isAuthName(callee)) return { state: 'checked', unless: unlessPaths(own), byName: true };
+    return { state: 'other' };
+  };
+
+  /** Middleware that runs one after the other: one check is enough. */
+  const all = (list) => list.find(v => v.state === 'checked' && !v.covers && !v.unless && !v.leaves) || list.find(v => v.state === 'checked') || list.find(v => v.state === 'partly') || list.find(v => v.state === 'other') || { state: 'open' };
+  /** some(a, b): one of them is enough to get in. */
+  const any = (list) => list.length && list.every(v => v.state === 'checked') ? list[0] : list.some(v => v.state !== 'open') ? { state: 'partly' } : { state: 'open' };
+
+  /** The verdict on the functions inside a wrapper that call the handler given to it. */
+  const around = (file, name, at, args, depth) => {
+    const value = names.valueOf(file, name, at);
+    const fn = value && functionAt(getSkeleton(value.file), value.from);
+    if (!fn) return null;
+    const skel = getSkeleton(value.file);
+    const nth = args.findIndex(([a]) => functionAt(getSkeleton(file), a));
+    const param = paramsOf(skel, fn)[nth === -1 ? args.length - 1 : nth];
+    const calls = !param || !/^[\w$]+$/.test(param) ? [] : [...skel.slice(fn.from, fn.to).matchAll(new RegExp(`(?<![\\w$.])${param.replace(/\$/g, '\\$')}\\s*\\(`, 'g'))].map(m => fn.from + m.index);
+    // methods: { POST: { handler } }
+    if (nth === -1) calls.push(...[...skel.slice(fn.from, fn.to).matchAll(/(?:\.\s*|(?<![\w$]))handler\s*\(/g)].map(m => fn.from + m.index));
+    const inner = [];
+    // makeLoader(options) returns the loader
+    const own = innerFunctions(skel, fn);
+    for (const m of skel.slice(fn.from, fn.to).matchAll(/\breturn\s+(?=async\b|function\b|\()|^\s*(?=async\b|\()/g)) {
+      const at = fn.from + m.index + m[0].length;
+      const made = own.some(([a, b]) => a < at && at < b) ? null : functionAt(skel, at);
+      if (made && made.to <= fn.to + 1) inner.push(made);
+    }
+    if (calls.length) for (const m of skel.slice(fn.from, fn.to).matchAll(/(?<![\w$.])(?:async\s+)?(?:function\b|\((?=[^()]*(?:\([^()]*\)[^()]*)*\)\s*(?::[^=;{]+)?=>))/g)) {
+      const made = functionAt(skel, fn.from + m.index);
+      if (made && made.to <= fn.to && calls.some(c => made.from < c && c < made.to)) inner.push(made);
+    }
+    if (!inner.length) return null;
+    const label = `${name}() (${relOf(value.file)})`;
+    let doubt = null;
+    for (const made of inner) {
+      let verdict = body(value.file, made.from, made.to + 1);
+      // const done = await handler(event); await requireUser(event): the work is done by then
+      const first = verdict.checked ? calls.filter(c => made.from < c && c < made.to).sort((a, b) => a - b)[0] : undefined;
+      if (first !== undefined && !/\breturn\s+(?:await\s+)?$/.test(skel.slice(made.from, first)) && !innerFunctions(skel, made).some(([a, b]) => a < first && first < b) && depthAt(skel, made.from, first) === 1) verdict = body(value.file, made.from, first);
+      if (verdict.checked) return { checked: true, helper: label };
+      if (verdict.doubt) doubt = `${label} checks the caller, but not provably on every path to the handler; if it does, list its name under "authIdentifiers"`;
+    }
+    return { checked: false, doubt };
+  };
+
+  /** runChain(c, chain, answer) with chain = [requireAuth, ...]: the name of a list of guards that a handler hands on. */
+  const guardList = (file, fn) => {
+    const own = getSkeleton(file).slice(fn.from, fn.to + 1);
+    for (const m of own.matchAll(/[(,]\s*([A-Za-z_$][\w$]*)\s*(?=[,)])/g)) {
+      const value = names.valueOf(file, m[1], fn.from + m.index);
+      const items = value && getSkeleton(value.file).slice(value.from, value.to).match(/^\s*\[([^\]]*)\]/);
+      if (items && items[1].split(',').some(x => isAuthName(x.trim().replace(/\([\s\S]*$/, '')))) return m[1];
+    }
+    return null;
+  };
+
+  /** The verdict on a handler written as a function. */
+  const ofFunction = (file, fn, options, depth) => {
+    const skel = getSkeleton(file);
+    let verdict = body(file, fn.from, fn.to + 1, options);
+    const own = skel.slice(fn.from, fn.to + 1);
+    // () => listOrders(): what the arrow returns is awaited by whoever calls it
+    if (verdict.floating && new RegExp(`^\\s*(?:[\\w$]+\\.)*${escapeRe(verdict.floating)}\\s*\\(`).test(own)) verdict = { ...verdict, floating: null, checked: true, helper: `${verdict.floating}()` };
+    if (verdict.checked) return verdict;
+    // async (c) => listOrders(c.req.raw): all it does is hand the request over
+    const only = own.match(/^\s*(?:\{\s*return\s+)?(?:await\s+)?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)\s*(?=\()/);
+    const end = only ? closeOf(own, only[0].length) + 1 : -1;
+    if (only && /^\s*;?\s*\}?\s*$/.test(own.slice(end))) {
+      const at = fn.from + only[0].indexOf(only[1]);
+      const onward = handler(file, at, at + only[1].length, options, depth + 1);
+      if (onward) return onward;
+      // const answer = createHandler({ tokens }); (c) => answer(c.req.raw): made by a function that is not read here
+      const given = own.slice(only[0].length + 1, end - 1).trim();
+      if (!verdict.doubt && !verdict.late && /^(?:c\.req\.raw|request|req|event)$/.test(given)) return { ...verdict, doubt: `${only[1]}() is given the whole request, and what it does with it could not be read` };
+    }
+    const list = !verdict.doubt && !verdict.late ? guardList(file, fn) : null;
+    if (list) return { ...verdict, doubt: `${list} is run by the handler itself, and whether it is run for every caller could not be read` };
+    // return worker.fetch(request): another service answers, and only that one can say who is calling
+    if (!verdict.doubt && !verdict.late && FORWARDS.test(own)) return { ...verdict, doubt: 'the request is handed on to another service, and whether that one checks the caller is not visible here' };
+    return verdict;
+  };
+
+  /**
+   * The verdict on a route handler: a function, a name, or a function handed to a wrapper. null when it cannot be read.
+   */
+  const handler = (file, from, to, options = {}, depth = 0) => {
+    if (depth > 4) return null;
+    const skel = getSkeleton(file);
+    const text = skel.slice(from, to);
+    const fn = functionAt(skel, from) || (options.method && depth === 0 ? methodAt(skel, from) : null);
+    if (fn) return ofFunction(file, fn, options, depth);
+    const name = text.match(/^\s*([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)?)\s*(?:\.\s*bind\s*\([\s\S]*\)\s*)?(?:as\s[\s\S]*)?$/);
+    if (name) {
+      const value = names.valueOf(file, name[1], from);
+      if (!value) {
+        // const route = createRoute(...); export const action = route.action
+        const owner = name[1].includes('.') ? names.valueOf(file, name[1].split('.')[0].trim(), from) : null;
+        return owner && /^(?:await\s+)?[A-Za-z_$][\w$.]*\s*[<(]/.test(getSkeleton(owner.file).slice(owner.from)) ? handler(owner.file, owner.from, owner.to, options, depth + 1) : null;
+      }
+      const made = (value.method ? methodAt : functionAt)(getSkeleton(value.file), value.from);
+      if (!made) return handler(value.file, value.from, value.to, options, depth + 1);
+      const verdict = ofFunction(value.file, made, options, depth + 1);
+      return value.file === file || !verdict.checked ? verdict : { ...verdict, helper: `${value.name}() (${relOf(value.file)})${verdict.helper ? `, ${verdict.helper}` : ''}` };
+    }
+    const call = text.match(/^\s*(?:await\s+)?([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)*)\s*(?:<[^()]*>\s*)?\(/);
+    if (!call) return null;
+    const made = project ? helperAuth(project, extraAuth).wrapper(file, text, getCode(file).slice(from, to)) : null;
+    if (made?.checked) return { checked: true, helper: made.label };
+    // createAction({ ... }, handler): what the project's own function does before it calls the handler
+    const own = made ? null : around(file, call[1].replace(/\s+/g, ''), from, argsOf(skel, skel.indexOf('(', from + call[0].length - 1)), depth);
+    if (own?.checked) return own;
+    let verdict = own?.doubt ? own : made ? { checked: false, doubt: `${made.label} checks the caller, but not provably on every path to the handler; if it does, list its name under "authIdentifiers"` } : null;
+    if (!made && isAuthName(call[1]) && !isIdle(file, call[1].replace(/\s+/g, ''), from) && !optsOut(getCode(file).slice(from, from + call[0].length))) return { checked: true, helper: `${call[1].replace(/\s+/g, '')}()` };
+    for (const [a, b] of argsOf(skel, skel.indexOf('(', from + call[0].length - 1))) {
+      const inner = handler(file, a, b, options, depth + 1);
+      if (inner?.checked) return inner;
+      verdict = verdict || inner;
+    }
+    return verdict;
+  };
+
+  /** Judges a hook that lets a request on by returning nothing: Nitro's server/middleware, onRequest, beforeLoad. */
+  const hook = (file, fn, options = {}) => {
+    const skel = getSkeleton(file).slice(fn.from, fn.to + 1);
+    const verdict = body(file, fn.from, fn.to + 1, options);
+    const covers = pathScope(skel, getCode(file).slice(fn.from, fn.to + 1));
+    if (verdict.checked) {
+      const goesOn = GOES_ON.test(skel) ? GOES_ON : LEAVES;
+      const lets = letsPast(skel, goesOn);
+      return lets === 'all' ? { state: 'open' } : { state: lets === 'some' ? 'partly' : 'checked', covers, leaves: methodsLeftOut(skel, getCode(file).slice(fn.from, fn.to + 1), goesOn) };
+    }
+    if (verdict.doubt) return { state: covers ? 'checked' : 'partly', covers, ...(covers ? {} : { why: verdict.doubt }) };
+    return { state: 'open' };
+  };
+
+  const label = (file, from, to) => functionAt(getSkeleton(file), from) ? 'function' : getSkeleton(file).slice(from, to).trim().replace(/\s+/g, ' ').slice(0, 40);
+  const argument = (file, from, to) => ({ ...expression(file, from, to), label: label(file, from, to), line: lineAt(getCode(file), from), file });
+
+  return { argument, handler, hook, body, names, all, extraAuth, isAuthName };
+}

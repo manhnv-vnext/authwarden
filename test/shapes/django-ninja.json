@@ -1,0 +1,984 @@
+[
+  {
+    "name": "django ninja: no auth anywhere",
+    "want": "unprotected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "",
+        "api = NinjaAPI()",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: auth on the API",
+    "want": "protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "from ninja.security import django_auth",
+        "",
+        "api = NinjaAPI(auth=django_auth)",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: auth=None opens one operation again",
+    "want": "unprotected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "from ninja.security import django_auth",
+        "",
+        "api = NinjaAPI(auth=django_auth)",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\", auth=None)",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: auth=None on the router",
+    "want": "unprotected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "from ninja.security import django_auth",
+        "",
+        "api = NinjaAPI(auth=django_auth)",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router(auth=None)",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: bearer class that looks the token up",
+    "want": "protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "",
+        "api = NinjaAPI()",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "from .security import TokenAuth",
+        "",
+        "router = Router(auth=TokenAuth())",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/security.py": [
+        "from ninja.security import HttpBearer",
+        "from .models import ApiToken",
+        "",
+        "",
+        "class TokenAuth(HttpBearer):",
+        "    def authenticate(self, request, token):",
+        "        row = ApiToken.objects.filter(token=token).first()",
+        "        if row:",
+        "            return row.user",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: bearer class that takes any token",
+    "want": "unprotected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "",
+        "api = NinjaAPI()",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "from .security import TokenAuth",
+        "",
+        "router = Router(auth=TokenAuth())",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/security.py": [
+        "from ninja.security import HttpBearer",
+        "from .models import ApiToken",
+        "",
+        "",
+        "class TokenAuth(HttpBearer):",
+        "    def authenticate(self, request, token):",
+        "        return token",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: list of authenticators in a constant",
+    "want": "protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "from .security import API_AUTH",
+        "",
+        "api = NinjaAPI(auth=API_AUTH)",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/security.py": [
+        "from ninja.security import HttpBearer",
+        "from .models import ApiToken",
+        "",
+        "",
+        "class TokenAuth(HttpBearer):",
+        "    def authenticate(self, request, token):",
+        "        row = ApiToken.objects.filter(token=token).first()",
+        "        if row:",
+        "            return row.user",
+        "",
+        "",
+        "API_AUTH = [TokenAuth(), TokenAuth()]",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: one of the authenticators takes everybody",
+    "want": "unprotected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "",
+        "api = NinjaAPI()",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "from .security import TokenAuth, anyone",
+        "",
+        "router = Router(auth=[TokenAuth(), anyone])",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/security.py": [
+        "from ninja.security import HttpBearer",
+        "from .models import ApiToken",
+        "",
+        "",
+        "class TokenAuth(HttpBearer):",
+        "    def authenticate(self, request, token):",
+        "        row = ApiToken.objects.filter(token=token).first()",
+        "        if row:",
+        "            return row.user",
+        "",
+        "",
+        "def anyone(request):",
+        "    return True",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: function as authenticator",
+    "want": "protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "",
+        "api = NinjaAPI()",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "from .security import staff_only",
+        "",
+        "router = Router(auth=staff_only)",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/security.py": [
+        "def staff_only(request):",
+        "    if request.user.is_authenticated and request.user.is_staff:",
+        "        return request.user",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: function that gives an anonymous user",
+    "want": "not protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "",
+        "api = NinjaAPI()",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "from .security import some_user",
+        "",
+        "router = Router(auth=some_user)",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/security.py": [
+        "from django.contrib.auth.models import AnonymousUser",
+        "",
+        "",
+        "def some_user(request):",
+        "    if request.user.is_authenticated:",
+        "        return request.user",
+        "    return AnonymousUser()",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: authenticator from a package not known here",
+    "want": "unknown",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "",
+        "api = NinjaAPI()",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "from company_gateway import GatewayCheck",
+        "",
+        "router = Router(auth=GatewayCheck())",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: auth given where the router is added",
+    "want": "protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from ninja.security import django_auth",
+        "from shop.orders import router as orders_router",
+        "",
+        "api = NinjaAPI()",
+        "api.add_router(\"/orders\", orders_router, auth=django_auth)",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{order_id} protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: router inside a router",
+    "want": "protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from shop import staff",
+        "",
+        "api = NinjaAPI()",
+        "api.add_router(\"/staff\", staff.router)",
+        ""
+      ],
+      "shop/staff.py": [
+        "from ninja import Router",
+        "from ninja.security import django_auth",
+        "from shop.orders import router as orders_router",
+        "",
+        "router = Router(auth=django_auth)",
+        "router.add_router(\"/orders\", orders_router)",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /staff/orders/{order_id} protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: check in the view",
+    "want": "protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "",
+        "api = NinjaAPI()",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    if not request.user.is_authenticated:",
+        "        raise HttpError(401, \"Sign in\")",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja: a missing record answered with 404 is no check",
+    "want": "unprotected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "",
+        "api = NinjaAPI()",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    if not Order.objects.filter(id=order_id).exists():",
+        "        raise HttpError(404, \"No such order\")",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja extra: controller with permissions",
+    "want": "protected",
+    "files": {
+      "shop/orders.py": [
+        "from ninja_extra import NinjaExtraAPI, api_controller, http_delete",
+        "from ninja_extra.permissions import IsAuthenticated",
+        "",
+        "",
+        "@api_controller(\"/orders\", permissions=[IsAuthenticated])",
+        "class OrderController:",
+        "    @http_delete(\"/{order_id}\")",
+        "    def remove(self, order_id: int):",
+        "        Order.objects.filter(id=order_id).delete()",
+        "",
+        "",
+        "api = NinjaExtraAPI()",
+        "api.register_controllers(OrderController)",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{order_id} protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "django ninja extra: AllowAny on one operation",
+    "want": "unprotected",
+    "files": {
+      "shop/orders.py": [
+        "from ninja_extra import NinjaExtraAPI, api_controller, http_delete",
+        "from ninja_extra.permissions import IsAuthenticated, AllowAny",
+        "",
+        "",
+        "@api_controller(\"/orders\", permissions=[IsAuthenticated])",
+        "class OrderController:",
+        "    @http_delete(\"/{order_id}\", permissions=[AllowAny])",
+        "    def remove(self, order_id: int):",
+        "        Order.objects.filter(id=order_id).delete()",
+        "",
+        "",
+        "api = NinjaExtraAPI()",
+        "api.register_controllers(OrderController)",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, ninja: token class that returns the token",
+    "want": "not protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "from shop.auth import TokenAuth",
+        "",
+        "api = NinjaAPI(auth=TokenAuth())",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/auth.py": [
+        "from ninja.security import HttpBearer",
+        "from .models import ApiToken",
+        "",
+        "",
+        "class TokenAuth(HttpBearer):",
+        "    def authenticate(self, request, token):",
+        "        return token",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, ninja: returns a guest",
+    "want": "not protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "from shop.auth import TokenAuth",
+        "",
+        "api = NinjaAPI(auth=TokenAuth())",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/auth.py": [
+        "from ninja.security import HttpBearer",
+        "from .models import ApiToken",
+        "",
+        "",
+        "class TokenAuth(HttpBearer):",
+        "    def authenticate(self, request, token):",
+        "        row = ApiToken.objects.filter(token=token).first()",
+        "        return row.user if row else 'guest'",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, ninja: guest at the end",
+    "want": "not protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "from shop.auth import TokenAuth",
+        "",
+        "api = NinjaAPI(auth=TokenAuth())",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/auth.py": [
+        "from ninja.security import HttpBearer",
+        "from .models import ApiToken",
+        "",
+        "",
+        "class TokenAuth(HttpBearer):",
+        "    def authenticate(self, request, token):",
+        "        row = ApiToken.objects.filter(token=token).first()",
+        "        if row:",
+        "            return row.user",
+        "        return 'guest'",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "ninja: None, then True",
+    "want": "protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "from shop.auth import TokenAuth",
+        "",
+        "api = NinjaAPI(auth=TokenAuth())",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/auth.py": [
+        "from ninja.security import HttpBearer",
+        "from .models import ApiToken",
+        "",
+        "",
+        "class TokenAuth(HttpBearer):",
+        "    def authenticate(self, request, token):",
+        "        if not ApiToken.objects.filter(token=token).exists():",
+        "            return None",
+        "        return True",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, ninja: list with one open entry",
+    "want": "not protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "from shop.auth import TokenAuth, anybody",
+        "",
+        "api = NinjaAPI(auth=[TokenAuth(), anybody])",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/auth.py": [
+        "from ninja.security import HttpBearer",
+        "from .models import ApiToken",
+        "",
+        "",
+        "class TokenAuth(HttpBearer):",
+        "    def authenticate(self, request, token):",
+        "        row = ApiToken.objects.filter(token=token).first()",
+        "        if row:",
+        "            return row.user",
+        "",
+        "",
+        "def anybody(request):",
+        "    return True",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, ninja: user from a header",
+    "want": "not protected",
+    "files": {
+      "shop/api.py": [
+        "from ninja import NinjaAPI",
+        "from django.urls import path",
+        "from shop.auth import by_header",
+        "",
+        "api = NinjaAPI(auth=by_header)",
+        "api.add_router(\"/orders\", \"shop.orders.router\")",
+        "urlpatterns = [path(\"api/\", api.urls)]",
+        ""
+      ],
+      "shop/orders.py": [
+        "from ninja import Router",
+        "from ninja.errors import HttpError",
+        "",
+        "router = Router()",
+        "",
+        "",
+        "@router.delete(\"/{order_id}\")",
+        "def remove_order(request, order_id: int):",
+        "    Order.objects.filter(id=order_id).delete()",
+        "    return {\"ok\": True}",
+        ""
+      ],
+      "shop/__init__.py": [
+        ""
+      ],
+      "shop/auth.py": [
+        "def by_header(request):",
+        "    return request.headers.get(\"X-User\")",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "DELETE /api/orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  }
+]

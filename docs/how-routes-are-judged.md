@@ -1,0 +1,100 @@
+# How routes are judged
+
+AuthWarden labels a route `protected`, `unprotected` or `unknown`. This page says what it takes to be `protected`, how each framework is read, how the labels were checked, and what is known to be missing.
+
+AuthWarden matches patterns; it does not parse or type-check your code. Treat its output as leads for review.
+
+## What makes a route `protected`
+
+A route is `protected` only when all of these hold:
+
+- An auth identifier is found in real code. Comments and the contents of strings are removed first, so a word in a path, a string or a comment never counts.
+- The check enforces something:
+  - In a handler body, an `if` must test that the caller is **not** allowed (`!session`, `user == null`, `role !== 'admin'`) and turn the request away, or a call such as `requireUser()` must reject on its own and not have its error swallowed by a `try/catch`. Within a Pages Router handler, a check counts only for the method branch it sits in. These do not count:
+    - reading `req.user` for a log line;
+    - an unchecked `getSession()`;
+    - a lookup of some other record (`getUser(params.id)`, `getUser(email)`);
+    - a positive branch such as `if (session) { personalise }`, which lets anonymous callers through;
+    - checking only that a token is present, then decoding it without verifying;
+    - an auth SDK's admin API;
+    - a rejection that has nothing to do with the caller.
+  - Middleware written inline is judged by what it does, not by the words it contains.
+  - In JavaScript and TypeScript handlers the check must run before the first database write that every request reaches.
+  - Optional auth does not count: `auth.optional`, `{ auth: false }`, `auth({ authRequired: false })`, `.unless({ path })` for the listed paths, `Depends(get_current_user_optional)`, `HTTPBearer(auto_error=False)`, `@jwt_required(optional=True)`, `@PreAuthorize("permitAll()")`.
+- The guard is shown to apply to this route:
+  - Next.js middleware:
+    - its `matcher`; entries with `has`/`missing` make the result `unknown`;
+    - which paths its own conditions protect and which they let through, including Clerk's `isPublicRoute`;
+    - where the file sits.
+  - Express and Fastify: the receiver, the `app.use` prefix, and the block the guard is declared in.
+  - Spring: each `SecurityFilterChain` in `@Order`, with its `securityMatcher` and its rules in order, per module. Test configuration is ignored.
+  - Django: the `include()` prefix chain that reaches the view, decorator and mixin order (a mixin behind the view class never runs), and for DRF the class `permission_classes` over the settings default; a custom permission class or missing settings make the route `unknown`.
+  - ASP.NET: `[AllowAnonymous]` at any level, base classes in the same project, the minimal-API group chain, and extension methods that are guarded at every call site.
+
+When a guard exists but whether it applies cannot be decided, the route is `unknown`, never `protected`. Findings on `unknown` routes carry `confidence: LOW`. For every framework except Next.js, Spring and ASP.NET Core, `AUTH-002` on an `unknown` route is also `MEDIUM` instead of `HIGH`, so it does not fail a build with `--fail-on high`.
+
+## Framework by framework
+
+- FastAPI: `Depends(...)` and `Security(...)` in a signature, a decorator, a router, the app or `include_router` are followed by name, also into other files: aliases (`CurrentUser = Annotated[User, Depends(get_current_user)]`), nested dependencies and class-based views (`@cbv(router)`). Guards given to a function that builds a router (`build_router(admin_only=admin_only)`) are followed to its callers. The body of a dependency is read too: one that raises for every caller it cannot identify makes the route `protected`, one that may let some through makes it `unknown`. The same goes for an object with `__call__` and for a guard kept in a variable. An object that is told whom to let in, `Gate(allowed={Buyer})`, is judged by the values it was made with. A scheme such as `OAuth2PasswordBearer()` only looks for a credential, so on its own it does not make a route `protected`.
+- FastAPI and Flask: a check that the view makes itself, such as comparing a webhook signature, counts when it comes before any work and refuses everybody else.
+- Flask: `@app.route` / `@bp.route` with `methods=[...]`, `@app.get`-style decorators, blueprints declared in another module, `url_prefix` on the `Blueprint(...)` and a rejecting `before_request` hook are understood. A decorator that the project wrote itself is read: `protected` when its wrapper calls the view only for a signed-in caller, `unknown` when it refuses some callers. A prefix given at `register_blueprint(..., url_prefix=...)` is applied too. Checked against miguelgrinberg/microblog: all 35 routes and their labels match the source.
+- Next.js Pages Router (`pages/api/**`): the default-exported handler, auth wrappers such as `withApiAuthRequired`, `req.method` branches, and branches that hand off to a function imported from another file are understood. `next-connect` method chains are reported as a single `ANY` route.
+- Auth helpers: a check made in a function the handler calls (`await currentUserId()`) counts when that function throws or redirects without a session, or when the handler rejects its empty result. The helper may be in the same file or reached through relative ES imports (named, default or `import * as user`), `@/` or `~/` aliases, `#` aliases from `imports` in the nearest `package.json` (plain `./` targets, not conditional ones), barrel files and `cache()`, up to three calls away. Helpers from `require()` or from a package are not followed: list them in `authIdentifiers`.
+- Handler wrappers: for `export const POST = withTeam(async (req) => { ... })` and `client.action(async () => { ... })`, the body of `withTeam` or the client's `.use()` middleware is read, in Next.js Route Handlers, Pages Router default exports and Server Actions. A wrapper that rejects before it runs the handler makes the route `protected`; one that may let some requests through unchecked makes it `unknown`. In the Pages Router, handlers that the default export dispatches to per method (`if (req.method === 'GET') return getHandler(req, res)`) are followed as well.
+- Django: `urlpatterns` with `path()` / `re_path()` and `include()` prefixes, `@login_required` / `@permission_required` function views, `LoginRequiredMixin` / `PermissionRequiredMixin` class-based views (in an order where their dispatch runs), DRF `permission_classes` including `DEFAULT_PERMISSION_CLASSES` in settings, and `LoginRequiredMiddleware` are understood. A view that a package exports again in `__init__.py` is found. DRF router routes (`include(router.urls)`), decorators and mixins the project wrote itself, and anything that cannot be resolved are reported as `unknown`, never `protected`. List your own decorators under `authIdentifiers`; they count on a function, on a method and inside `@method_decorator(...)`.
+- Connexion (spec-first Flask): operations come from the OpenAPI document. A route is `protected` when the operation declares `security` or its handler rejects callers without a token.
+- Login handlers: one that answers 401 to a wrong password can be labelled `protected`. It is public, and it is meant to be.
+- Hono and Koa: routers are followed from file to file with their mounts and path patterns. A middleware of the project is judged by what it does; `jwt()`, `bearerAuth()` and similar packages are known.
+- NestJS: a guard counts for what its `canActivate()` does, not for its name. It may sit on the method, the class, a composed decorator or the whole app (`APP_GUARD`, `useGlobalGuards`), and `@Public()`-style metadata is followed. `AuthGuard('jwt')` counts unless the project's own `handleRequest()` lets everybody in; the Passport strategy behind it is not read.
+- tRPC and GraphQL: each procedure, query and mutation is listed as a route of its own. A tRPC procedure is followed through the middleware it is built with; a resolver through wrappers, graphql-shield rules, `authScopes` / `authorize` and a context that refuses anonymous callers.
+- SvelteKit, Nuxt / Nitro, React Router / Remix and TanStack Start: file routes, with the hook or middleware in front of them. A `loader` or `beforeLoad` that guards a page does not protect the actions and server functions below it, and is not counted as if it did.
+- Django Ninja: `auth=` of the operation, the router and the API, including `auth=None`. An authenticator that returns whatever it was given does not count.
+- Go: groups, sub-routers and `Use()` are followed through functions, with the rules of each router (in Gin a middleware covers what is added after it, in gorilla/mux the whole router). A middleware has to stop the request, not only write a 401.
+- Laravel and Lumen: route files, groups, resources and middleware aliases, middleware in the controller, form requests and policies. Ruby on Rails: `config/routes.rb`, and `before_action` callbacks with `only`, `except`, `if` and `skip_before_action`, through parents and concerns.
+- These engines were run on 55 open-source projects while they were written, and on 25 others afterwards, which showed more wrong labels; most of them are fixed. Findings and samples of the labels were compared with the source by hand, which is how most of their test cases came about. That is a check, not a measured accuracy: a project with an unusual setup will still show `unknown` routes, and some wrong labels.
+- Not covered: routes that are built at run time (in a loop over data, or by a plugin), Phoenix, Actix / Axum, Symfony, Sinatra, Ktor and Micronaut. If a router of your project is missing from `authwarden routes`, please open an issue. If an engine fails on code it has never seen, the scan goes on and the report says which routes are missing.
+
+## How the labels were checked
+
+### Real projects
+
+Each release is also run against eight public projects (OWASP NodeGoat and Juice Shop, the FastAPI full-stack template, Spring PetClinic, Express, Vercel Commerce, dotnet/eShop, and the RealWorld Express app). What that shows today:
+
+- Route inventory: on NodeGoat (20 routes) and the FastAPI template (23 routes) every route's protected / public status matched a manual read of the source. On Juice Shop 1 of 123 application routes comes out as `unknown`: a file upload behind several project-specific checks. (Its folder of coding-challenge snippets, `data/static/codefixes`, adds 155 more routes unless you ignore it.)
+- Findings: in our own triage of these projects, roughly half of the non-dependency findings needed no action. Typical noise is server actions that are public by design (a shopping cart) and object lookups on public data.
+
+### Adversarial reviews
+
+This labelling has been through four adversarial reviews. Each was done by a separate AI review agent that had not written the code, and that tested these rules with fixtures it wrote itself:
+
+| Release reviewed | Cases written | Reported `protected` without real auth | Wrongly reported unprotected | Missing from the inventory | Super-linear inputs |
+|---|---:|---:|---:|---:|---:|
+| v1.9.x → fixed in v1.10.0 | 42 failing | 35 | 7 | — | — |
+| v1.10.0 → fixed in v1.11.0 | 43 failing | 37 | 3 | — | 3 |
+| v1.11.1 → fixed in v1.12.0 | 42 failing | 29 | 2 | 5 | 6 |
+| v1.12.0 → fixed in v1.13.0 | 40 written, 21 right | **8 of 21** | 8 of 19 | 3 | 0 |
+
+Every failing case is a regression test (`test/labelReview*.test.js`).
+
+**How to read this.** The first three rounds kept only failing cases, and the false-`protected` count did not fall (35, 37, 29). So v1.12.0 changed the rules instead of adding exceptions:
+- Checks are tied to control flow: they need the right polarity and must stop the handler.
+- Checks are tied to the branch and HTTP method they sit in.
+
+The last round, on v1.12.0, was run as a measurement. It used the same method (idioms from library documentation, written in one pass), and recorded every case. Routes wrongly reported `protected` fell to 8 of the 21 cases that should not be. Two costs showed up:
+- The stricter polarity rule rejected some official "if signed in, return; otherwise 401" examples. v1.13.0 recognises that shape again.
+- What still defeats the rules:
+  - errors swallowed by promise chains;
+  - rejections that don't stop the handler;
+  - middleware trusted for its name. Middleware declared in the project is judged by its body (same file since v1.13.0, other files since v1.15.0); middleware from a package is still judged by its name.
+
+`protected` is a much better signal than it was, but still a hint, not a guarantee. When a route matters, read it.
+
+### Regression corpus
+
+The repository ships a labelled corpus (`test/benchmark/corpus.mjs`): 93 small cases, each marked vulnerable or safe for one rule.
+
+```bash
+npm run bench
+```
+
+The current result is 47 of 47 vulnerable cases detected and 1 false positive in 46 safe cases (an object lookup on public data, which cannot be told apart statically). The cases are written by the maintainers and the scanner is tuned against them, so read the numbers as a regression guard, not as real-world precision or recall. `npm test` fails if any case changes outcome.

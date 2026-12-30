@@ -1,0 +1,648 @@
+[
+  {
+    "name": "tanstack start: server function without a check",
+    "want": "unprotected",
+    "files": {
+      "src/orders.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const removeOrder = createServerFn({ method: 'POST' })",
+        "  .validator((input: { id: string }) => input)",
+        "  .handler(async ({ data }) => {",
+        "    await db.order.delete({ where: { id: data.id } });",
+        "  });",
+        ""
+      ]
+    },
+    "result": [
+      "POST removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: middleware that refuses",
+    "want": "protected",
+    "files": {
+      "src/orders.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "import { authMiddleware } from './auth.middleware';",
+        "export const removeOrder = createServerFn({ method: 'POST' })",
+        "  .middleware([authMiddleware])",
+        "  .validator((input: { id: string }) => input)",
+        "  .handler(async ({ data }) => {",
+        "    await db.order.delete({ where: { id: data.id } });",
+        "  });",
+        ""
+      ],
+      "src/auth.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const authMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) => {",
+        "  const session = await getSession(getRequest());",
+        "  if (!session?.user) {",
+        "    throw new Error('UNAUTHORIZED');",
+        "  }",
+        "  return next({ context: { user: session.user } });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST removeOrder protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: middleware that only adds the user",
+    "want": "unprotected",
+    "files": {
+      "src/orders.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "import { authMiddleware } from './auth.middleware';",
+        "export const removeOrder = createServerFn({ method: 'POST' })",
+        "  .middleware([authMiddleware])",
+        "  .validator((input: { id: string }) => input)",
+        "  .handler(async ({ data }) => {",
+        "    await db.order.delete({ where: { id: data.id } });",
+        "  });",
+        ""
+      ],
+      "src/auth.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const authMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) => {",
+        "  const session = await getSession(getRequest());",
+        "  return next({ context: { user: session?.user } });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: middleware built on another one",
+    "want": "protected",
+    "files": {
+      "src/orders.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "import { adminMiddleware } from './admin.middleware';",
+        "export const removeOrder = createServerFn({ method: 'POST' })",
+        "  .middleware([adminMiddleware])",
+        "  .validator((input: { id: string }) => input)",
+        "  .handler(async ({ data }) => {",
+        "    await db.order.delete({ where: { id: data.id } });",
+        "  });",
+        ""
+      ],
+      "src/auth.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const authMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) => {",
+        "  const session = await getSession(getRequest());",
+        "  if (!session?.user) {",
+        "    throw new Error('UNAUTHORIZED');",
+        "  }",
+        "  return next({ context: { user: session.user } });",
+        "});",
+        ""
+      ],
+      "src/admin.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "import { authMiddleware } from './auth.middleware';",
+        "export const adminMiddleware = createMiddleware({ type: 'function' })",
+        "  .middleware([authMiddleware])",
+        "  .server(async ({ next }) => next());",
+        ""
+      ]
+    },
+    "result": [
+      "POST removeOrder protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: a check in the browser half of a middleware",
+    "want": "unprotected",
+    "files": {
+      "src/orders.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "import { authMiddleware } from './auth.middleware';",
+        "export const removeOrder = createServerFn({ method: 'POST' })",
+        "  .middleware([authMiddleware])",
+        "  .validator((input: { id: string }) => input)",
+        "  .handler(async ({ data }) => {",
+        "    await db.order.delete({ where: { id: data.id } });",
+        "  });",
+        ""
+      ],
+      "src/auth.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "export const authMiddleware = createMiddleware({ type: 'function' }).client(async ({ next }) => {",
+        "  if (!getSession()) throw new Error('UNAUTHORIZED');",
+        "  return next();",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: beforeLoad of the page does not cover the function",
+    "want": "AUTH-002",
+    "files": {
+      "src/orders.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const removeOrder = createServerFn({ method: 'POST' })",
+        "  .validator((input: { id: string }) => input)",
+        "  .handler(async ({ data }) => {",
+        "    await db.order.delete({ where: { id: data.id } });",
+        "  });",
+        ""
+      ],
+      "src/routes/orders.tsx": [
+        "import { createFileRoute, redirect } from '@tanstack/react-router';",
+        "import { removeOrder } from '../orders.functions';",
+        "export const Route = createFileRoute('/orders')({",
+        "  beforeLoad: ({ context }) => {",
+        "    if (!context.user) throw redirect({ to: '/login' });",
+        "  },",
+        "  component: Orders,",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: check in a server file the function hands over to",
+    "want": "protected",
+    "files": {
+      "src/admin.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { grantAccess as grantAccessServer } from './admin.server';",
+        "export const grantAccess = createServerFn({ method: 'POST' })",
+        "  .validator((input: { userId: string }) => input)",
+        "  .handler(async ({ data }) => grantAccessServer({ data }));",
+        ""
+      ],
+      "src/admin.server.ts": [
+        "export async function grantAccess({ data }) {",
+        "  const admin = await getGuards().requireCapability(getRequest(), 'admin');",
+        "  await db.user.update({ where: { id: data.userId }, data: { grantedBy: admin.id } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST grantAccess protected"
+    ]
+  },
+  {
+    "name": "tanstack start: the server file it hands over to has no check",
+    "want": "unprotected",
+    "files": {
+      "src/admin.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { grantAccess as grantAccessServer } from './admin.server';",
+        "export const grantAccess = createServerFn({ method: 'POST' })",
+        "  .validator((input: { userId: string }) => input)",
+        "  .handler(async ({ data }) => grantAccessServer({ data }));",
+        ""
+      ],
+      "src/admin.server.ts": [
+        "export async function grantAccess({ data }) {",
+        "  await db.user.update({ where: { id: data.userId }, data: { granted: true } });",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST grantAccess unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "tanstack start: helper from a dynamic import",
+    "want": "protected",
+    "files": {
+      "src/orders.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const removeOrder = createServerFn({ method: 'POST' })",
+        "  .validator((input: { id: string }) => input)",
+        "  .handler(async ({ data }) => {",
+        "    const { requireStaff } = await import('./staff.server');",
+        "    await requireStaff();",
+        "    await db.order.delete({ where: { id: data.id } });",
+        "  });",
+        ""
+      ],
+      "src/staff.server.ts": [
+        "export async function requireStaff() {",
+        "  const session = await getSession(getRequest());",
+        "  if (!session?.user) throw new Error('Not signed in');",
+        "  return session.user;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST removeOrder protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: POST that only reads is not reported",
+    "want": "no AUTH-002",
+    "files": {
+      "src/a.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const searchProducts = createServerFn({ method: 'POST' })",
+        "  .validator((input: { text: string }) => input)",
+        "  .handler(async ({ data }) => db.product.findMany({ where: { name: data.text } }));",
+        ""
+      ]
+    },
+    "result": [
+      "POST searchProducts unprotected"
+    ]
+  },
+  {
+    "name": "tanstack start: route handler without a check",
+    "want": "unprotected",
+    "files": {
+      "src/routes/api/orders.$id.ts": [
+        "import { createFileRoute } from '@tanstack/react-router';",
+        "export const Route = createFileRoute('/api/orders/$id')({",
+        "  server: {",
+        "    handlers: {",
+        "      DELETE: async ({ params }) => {",
+        "        await db.order.delete({ where: { id: params.id } });",
+        "        return new Response(null, { status: 204 });",
+        "      },",
+        "    },",
+        "  },",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: route middleware",
+    "want": "protected",
+    "files": {
+      "src/routes/api/orders.$id.ts": [
+        "import { createFileRoute } from '@tanstack/react-router';",
+        "import { authMiddleware } from '../../auth.middleware';",
+        "export const Route = createFileRoute('/api/orders/$id')({",
+        "  server: {",
+        "    middleware: [authMiddleware],",
+        "    handlers: {",
+        "      DELETE: async ({ params }) => {",
+        "        await db.order.delete({ where: { id: params.id } });",
+        "        return new Response(null, { status: 204 });",
+        "      },",
+        "    },",
+        "  },",
+        "});",
+        ""
+      ],
+      "src/auth.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const authMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) => {",
+        "  const session = await getSession(getRequest());",
+        "  if (!session?.user) {",
+        "    throw new Error('UNAUTHORIZED');",
+        "  }",
+        "  return next({ context: { user: session.user } });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: createHandlers with middleware for one method",
+    "want": "protected",
+    "files": {
+      "src/routes/api/orders.$id.ts": [
+        "import { createFileRoute } from '@tanstack/react-router';",
+        "import { authMiddleware } from '../../auth.middleware';",
+        "export const Route = createFileRoute('/api/orders/$id')({",
+        "  server: {",
+        "    handlers: ({ createHandlers }) =>",
+        "      createHandlers({",
+        "        DELETE: {",
+        "          middleware: [authMiddleware],",
+        "          handler: async ({ params }) => {",
+        "        await db.order.delete({ where: { id: params.id } });",
+        "        return new Response(null, { status: 204 });",
+        "      },",
+        "        },",
+        "      }),",
+        "  },",
+        "});",
+        ""
+      ],
+      "src/auth.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const authMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) => {",
+        "  const session = await getSession(getRequest());",
+        "  if (!session?.user) {",
+        "    throw new Error('UNAUTHORIZED');",
+        "  }",
+        "  return next({ context: { user: session.user } });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: request middleware for the whole app",
+    "want": "protected",
+    "files": {
+      "src/routes/api/orders.$id.ts": [
+        "import { createFileRoute } from '@tanstack/react-router';",
+        "export const Route = createFileRoute('/api/orders/$id')({",
+        "  server: {",
+        "    handlers: {",
+        "      DELETE: async ({ params }) => {",
+        "        await db.order.delete({ where: { id: params.id } });",
+        "        return new Response(null, { status: 204 });",
+        "      },",
+        "    },",
+        "  },",
+        "});",
+        ""
+      ],
+      "src/auth.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const authMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) => {",
+        "  const session = await getSession(getRequest());",
+        "  if (!session?.user) {",
+        "    throw new Error('UNAUTHORIZED');",
+        "  }",
+        "  return next({ context: { user: session.user } });",
+        "});",
+        ""
+      ],
+      "src/start.ts": [
+        "import { createStart } from '@tanstack/react-start';",
+        "import { authMiddleware } from './auth.middleware';",
+        "export const startInstance = createStart(() => ({",
+        "  requestMiddleware: [authMiddleware],",
+        "}));",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: function middleware of the app does not cover route handlers",
+    "want": "unprotected",
+    "files": {
+      "src/routes/api/orders.$id.ts": [
+        "import { createFileRoute } from '@tanstack/react-router';",
+        "export const Route = createFileRoute('/api/orders/$id')({",
+        "  server: {",
+        "    handlers: {",
+        "      DELETE: async ({ params }) => {",
+        "        await db.order.delete({ where: { id: params.id } });",
+        "        return new Response(null, { status: 204 });",
+        "      },",
+        "    },",
+        "  },",
+        "});",
+        ""
+      ],
+      "src/auth.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const authMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) => {",
+        "  const session = await getSession(getRequest());",
+        "  if (!session?.user) {",
+        "    throw new Error('UNAUTHORIZED');",
+        "  }",
+        "  return next({ context: { user: session.user } });",
+        "});",
+        ""
+      ],
+      "src/start.ts": [
+        "import { createStart } from '@tanstack/react-start';",
+        "import { authMiddleware } from './auth.middleware';",
+        "export const startInstance = createStart(() => ({",
+        "  functionMiddleware: [authMiddleware],",
+        "}));",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "tanstack start: the request goes on to another worker",
+    "want": "unknown",
+    "files": {
+      "src/routes/api/orders.$id.ts": [
+        "import { createFileRoute } from '@tanstack/react-router';",
+        "import { forwardTo } from '../../worker.server';",
+        "export const Route = createFileRoute('/api/orders/$id')({",
+        "  server: {",
+        "    handlers: {",
+        "      DELETE: ({ request }) => forwardTo('ORDERS', request),",
+        "    },",
+        "  },",
+        "});",
+        ""
+      ],
+      "src/worker.server.ts": [
+        "export async function forwardTo(name: string, request: Request) {",
+        "  const env = await getRuntimeEnv();",
+        "  const service = env?.[name];",
+        "  if (!service) throw new Error(`${name} is missing`);",
+        "  return service.fetch(request);",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "looks checked, tanstack: middleware goes on without a session",
+    "want": "not protected",
+    "files": {
+      "src/orders.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "import { authMiddleware } from './auth.middleware';",
+        "export const removeOrder = createServerFn({ method: 'POST' })",
+        "  .middleware([authMiddleware])",
+        "  .validator((input: { id: string }) => input)",
+        "  .handler(async ({ data }) => {",
+        "    await db.order.delete({ where: { id: data.id } });",
+        "  });",
+        ""
+      ],
+      "src/auth.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const authMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) => {",
+        "  const session = await getSession(getRequest());",
+        "  if (!session?.user) {",
+        "    console.warn('UNAUTHORIZED');",
+        "  }",
+        "  return next({ context: { user: session?.user } });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, tanstack: guard only in the component",
+    "want": "unprotected",
+    "files": {
+      "src/orders.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const removeOrder = createServerFn({ method: 'POST' })",
+        "  .validator((input: { id: string }) => input)",
+        "  .handler(async ({ data }) => {",
+        "    await db.order.delete({ where: { id: data.id } });",
+        "  });",
+        ""
+      ],
+      "src/routes/orders.tsx": [
+        "import { createFileRoute, redirect } from '@tanstack/react-router';",
+        "export const Route = createFileRoute('/orders')({",
+        "  beforeLoad: ({ context }) => {",
+        "    if (!context.user) throw redirect({ to: '/login' });",
+        "  },",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, tanstack: middleware of another function",
+    "want": "AUTH-002",
+    "files": {
+      "src/orders.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "import { authMiddleware } from './auth.middleware';",
+        "export const other = createServerFn({ method: 'POST' }).middleware([authMiddleware]).handler(async () => {});",
+        "export const removeOrder = createServerFn({ method: 'POST' })",
+        "  .validator((input: { id: string }) => input)",
+        "  .handler(async ({ data }) => {",
+        "    await db.order.delete({ where: { id: data.id } });",
+        "  });",
+        ""
+      ],
+      "src/auth.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "export const authMiddleware = createMiddleware({ type: 'function' }).server(async ({ next }) => {",
+        "  const session = await getSession(getRequest());",
+        "  if (!session?.user) {",
+        "    throw new Error('UNAUTHORIZED');",
+        "  }",
+        "  return next({ context: { user: session.user } });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST other protected",
+      "POST removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, tanstack: client middleware",
+    "want": "not protected",
+    "files": {
+      "src/orders.functions.ts": [
+        "import { createServerFn } from '@tanstack/react-start';",
+        "import { getRequest } from '@tanstack/react-start/server';",
+        "import { authMiddleware } from './auth.middleware';",
+        "export const removeOrder = createServerFn({ method: 'POST' })",
+        "  .middleware([authMiddleware])",
+        "  .validator((input: { id: string }) => input)",
+        "  .handler(async ({ data }) => {",
+        "    await db.order.delete({ where: { id: data.id } });",
+        "  });",
+        ""
+      ],
+      "src/auth.middleware.ts": [
+        "import { createMiddleware } from '@tanstack/react-start';",
+        "export const authMiddleware = createMiddleware({ type: 'function' }).client(async ({ next }) => {",
+        "  const session = await getSession();",
+        "  if (!session?.user) {",
+        "    throw new Error('UNAUTHORIZED');",
+        "  }",
+        "  return next();",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  }
+]

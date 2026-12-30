@@ -203,7 +203,7 @@ app.get('/', (req, res) => res.end());
 `
   });
   const limited = res.stats.coverageScorecard.filter(c => c.status === 'LIMITED').map(c => c.target);
-  assert.deepEqual(limited, ['NestJS']);
+  assert.deepEqual(limited, []);
   assert.ok(res.stats.coverageScorecard.some(c => /Django/.test(c.target) && c.status === 'ACTIVE'), 'Django routing is covered');
 });
 

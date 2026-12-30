@@ -1,0 +1,1015 @@
+[
+  {
+    "name": "nitro: handler without a check",
+    "want": "unprotected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: session required by nuxt-auth-utils",
+    "want": "protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  const { user } = await requireUserSession(event);",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: getUserSession does not refuse",
+    "want": "unprotected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  const { user } = await getUserSession(event);",
+        "  console.log(user?.id);",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: access list asked with the event, answered with 403",
+    "want": "protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "import acl from '~/server/internal/acl';",
+        "export default defineEventHandler(async (h3) => {",
+        "  const allowed = await acl.allowSystem(h3, ['orders:delete']);",
+        "  if (!allowed) throw createError({ statusCode: 403 });",
+        "  await prisma.order.delete({ where: { id: getRouterParam(h3, 'id') } });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: a missing origin answered with 403 is no login",
+    "want": "unprotected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  const origin = getHeader(event, 'origin');",
+        "  if (!origin) throw createError({ statusCode: 403 });",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: a rate limit asked with the event is no login",
+    "want": "unprotected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  const allowed = await rateLimitAllows(event);",
+        "  if (!allowed) throw createError({ statusCode: 403 });",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: a disabled feature answered with 403 is no login",
+    "want": "unprotected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  const enabled = await featureEnabled('delete-orders');",
+        "  if (!enabled) throw createError({ statusCode: 403 });",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: helper of server/utils, there without an import",
+    "want": "protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  await requireStaff(event);",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ],
+      "server/utils/staff.ts": [
+        "export async function requireStaff(event) {",
+        "  const session = await readSession(event);",
+        "  if (!session?.user) throw createError({ statusCode: 401 });",
+        "  return session.user;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: server middleware for /api",
+    "want": "protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ],
+      "server/middleware/auth.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  if (!event.path.startsWith('/api')) return;",
+        "  const session = await readSession(event);",
+        "  if (!session?.user) {",
+        "    throw createError({ statusCode: 401 });",
+        "  }",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: server middleware that only adds the user",
+    "want": "unprotected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ],
+      "server/middleware/user.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  event.context.user = await getUserByCookie(getCookie(event, 'sid'));",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: onRequest of the handler",
+    "want": "protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "import { requireAuth } from '~/server/auth';",
+        "export default defineEventHandler({",
+        "  onRequest: [requireAuth],",
+        "  handler: async (event) => {",
+        "    await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  }",
+        "});",
+        ""
+      ],
+      "server/auth.ts": [
+        "export const requireAuth = defineRequestMiddleware(async (event) => {",
+        "  const session = await readSession(event);",
+        "  if (!session) throw createError({ statusCode: 401 });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: type arguments on the handler",
+    "want": "protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler<{ body: never }, Promise<{ ok: boolean }>>(async (event) => {",
+        "  await requireUserSession(event);",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, nitro: createError without throw",
+    "want": "not protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  const session = await getUserSession(event);",
+        "  if (!session.user) createError({ statusCode: 401 });",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, nitro: requireUserSession without await",
+    "want": "not protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  requireUserSession(event);",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, nitro: sendRedirect and on it goes",
+    "want": "not protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  const session = await getUserSession(event);",
+        "  if (!session.user) await sendRedirect(event, '/login');",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "nitro: sendRedirect with return",
+    "want": "protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  const session = await getUserSession(event);",
+        "  if (!session.user) return sendRedirect(event, '/login');",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, nitro: middleware returns the error object of another kind",
+    "want": "not protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ],
+      "server/middleware/auth.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  const session = await getUserSession(event);",
+        "  if (!session.user) console.error('401 unauthorized');",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, nitro: middleware only for /admin",
+    "want": "unprotected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ],
+      "server/middleware/auth.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  if (!event.path.startsWith('/api/admin')) return;",
+        "  await requireUserSession(event);",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, nitro: middleware for GET only",
+    "want": "not protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ],
+      "server/middleware/auth.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  if (event.method !== 'GET') return;",
+        "  await requireUserSession(event);",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, nitro: caught session error",
+    "want": "not protected",
+    "files": {
+      "server/api/orders/[id].delete.ts": [
+        "export default defineEventHandler(async (event) => {",
+        "  await requireUserSession(event).catch(() => null);",
+        "  await prisma.order.delete({ where: { id: getRouterParam(event, 'id') } });",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "wrapper of the project behind the #server alias",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    const user = await currentCaller(event);",
+        "    return handler({ event, user });",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user: Caller | undefined;",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (sent) {",
+        "    user = await callers.byToken(sent);",
+        "  }",
+        "  if (!user) {",
+        "    throw createError({ status: 401, statusText: 'Sign in' });",
+        "  }",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected"
+    ]
+  },
+  {
+    "name": "wrapper whose helper hands back nobody",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    const user = await currentCaller(event);",
+        "    return handler({ event, user });",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user: Caller | undefined;",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (sent) {",
+        "    user = await callers.byToken(sent);",
+        "  }",
+        "",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "wrapper whose helper throws for another reason",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    const user = await currentCaller(event);",
+        "    return handler({ event, user });",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user: Caller | undefined;",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (sent) {",
+        "    user = await callers.byToken(sent);",
+        "  }",
+        "  if (!user) {",
+        "    throw createError({ status: 503, statusText: 'Try later' });",
+        "  }",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "wrapper that does the work first",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    const done = await handler({ event });",
+        "    await currentCaller(event);",
+        "    return done;",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user: Caller | undefined;",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (sent) {",
+        "    user = await callers.byToken(sent);",
+        "  }",
+        "  if (!user) {",
+        "    throw createError({ status: 401, statusText: 'Sign in' });",
+        "  }",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, user swallowed in the wrapper",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    const user = await currentCaller(event).catch(() => null);",
+        "    return handler({ event, user });",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user: Caller | undefined;",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (sent) {",
+        "    user = await callers.byToken(sent);",
+        "  }",
+        "  if (!user) {",
+        "    throw createError({ status: 401, statusText: 'Sign in' });",
+        "  }",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, user in a try that goes on",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    let user = null;",
+        "    try {",
+        "      user = await currentCaller(event);",
+        "    } catch (e) {",
+        "      console.warn(e);",
+        "    }",
+        "    return handler({ event, user });",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user: Caller | undefined;",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (sent) {",
+        "    user = await callers.byToken(sent);",
+        "  }",
+        "  if (!user) {",
+        "    throw createError({ status: 401, statusText: 'Sign in' });",
+        "  }",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, helper returns early for some",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    const user = await currentCaller(event);",
+        "    return handler({ event, user });",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user: Caller | undefined;",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (isLocal(event)) return null;",
+        "  if (sent) {",
+        "    user = await callers.byToken(sent);",
+        "  }",
+        "  if (!user) {",
+        "    throw createError({ status: 401, statusText: 'Sign in' });",
+        "  }",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, helper makes up a guest",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    const user = await currentCaller(event);",
+        "    return handler({ event, user });",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user: Caller | undefined;",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (sent) {",
+        "    user = await callers.byToken(sent);",
+        "  }",
+        "  user = user ?? { id: 0, guest: true };",
+        "  if (!user) {",
+        "    throw createError({ status: 401, statusText: 'Sign in' });",
+        "  }",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, 401 only in production",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    const user = await currentCaller(event);",
+        "    return handler({ event, user });",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user: Caller | undefined;",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (sent) {",
+        "    user = await callers.byToken(sent);",
+        "  }",
+        "  if (!user && process.env.STRICT) {",
+        "    throw createError({ status: 401, statusText: 'Sign in' });",
+        "  }",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, helper not awaited",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    const user = currentCaller(event);",
+        "    return handler({ event, user });",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user: Caller | undefined;",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (sent) {",
+        "    user = await callers.byToken(sent);",
+        "  }",
+        "  if (!user) {",
+        "    throw createError({ status: 401, statusText: 'Sign in' });",
+        "  }",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, wrapper checks only for GET",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    let user = null;",
+        "    if (event.method === 'GET') {",
+        "      user = await currentCaller(event);",
+        "    }",
+        "    return handler({ event, user });",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user: Caller | undefined;",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (sent) {",
+        "    user = await callers.byToken(sent);",
+        "  }",
+        "  if (!user) {",
+        "    throw createError({ status: 401, statusText: 'Sign in' });",
+        "  }",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, user is the body",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"nuxt\":\"^4.0.0\"}}"
+      ],
+      "server/utils/handler.ts": [
+        "import { defineEventHandler } from 'nuxt/server';",
+        "import { currentCaller } from '#server/callers';",
+        "export function defineOrderHandler<T>(",
+        "  handler: (given: { event: RequestEvent; user: Caller }) => T",
+        ") {",
+        "  return defineEventHandler(async (event) => {",
+        "    const user = await currentCaller(event);",
+        "    return handler({ event, user });",
+        "  });",
+        "}",
+        ""
+      ],
+      "server/callers.ts": [
+        "export async function currentCaller(event: RequestEvent) {",
+        "  let user = await readBody(event);",
+        "  const sent = event.req.headers.get('Authorization');",
+        "  if (sent) {",
+        "    user = event.context.body;",
+        "  }",
+        "  if (!user) {",
+        "    throw createError({ status: 401, statusText: 'Sign in' });",
+        "  }",
+        "  return user;",
+        "}",
+        ""
+      ],
+      "server/api/orders/[id].delete.ts": [
+        "import { defineOrderHandler } from '#server/utils/handler';",
+        "export default defineOrderHandler(async ({ event, user }) => {",
+        "  await orders.remove(getRouterParam(event, 'id'));",
+        "  return { ok: true };",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

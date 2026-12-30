@@ -1,0 +1,49 @@
+import { lineAt } from '../utils/fileContext.js';
+import { bodyEnforces, swallowingTries } from './authContext.js';
+import { helperAuth, firstWrite } from './helperAuth.js';
+
+/**
+ * Judges the body of a JavaScript / TypeScript handler or middleware: does it turn every caller
+ * away that it cannot identify, before it does any work?
+ *
+ * Returns (skel, text, start, options) => verdict, where `start` is the offset of the body in the file
+ * and `skel` / `text` are the same slice of the skeleton and code views. In the verdict:
+ *   checked   the body enforces auth
+ *   helper    the check sits in a function the body calls; names it for the evidence
+ *   late      the body has a check, but only after a database write; line of that write
+ *   doubt     why the check does not cover every anonymous caller (route state 'unknown')
+ *   floating  a check that is called without await
+ * `follow: false` leaves out the functions the body calls (languages other than JavaScript).
+ */
+export function createBodyJudge(file, code, project, extraAuth, { follow = true } = {}) {
+  const helpers = follow ? helperAuth(project, extraAuth) : null;
+  return (skel, text, start, options = {}) => {
+    const verdict = { checked: false, helper: null, late: null, doubt: null, floating: null };
+    let helper = null;
+    const judge = (part, more = {}) => {
+      helper = null;
+      if (bodyEnforces(part, text, extraAuth, { ...options, ...more })) return true;
+      helper = helpers ? helpers.check(file, part, text, more) : null;
+      return Boolean(helper);
+    };
+    if (!judge(skel)) {
+      const some = helpers ? helpers.maybe(file, skel, text) : null;
+      if (some) verdict.doubt = `${some} checks the caller, but not provably on every path; if it does, list its name under "authIdentifiers"`;
+      return verdict;
+    }
+    const write = helpers ? firstWrite(skel) : null;
+    // await db.post.create(...); await requireUser(): the row is there before anyone is turned away
+    if (write && !judge(skel.slice(0, write.end), { swallowed: swallowingTries(skel) })) {
+      verdict.late = lineAt(code, start + write.start);
+      return verdict;
+    }
+    const weak = helpers ? helpers.weakness(file, skel, text, { ...options, ...(write ? { swallowed: swallowingTries(skel) } : {}) }, write ? write.end : skel.length) : null;
+    if (!weak) return { ...verdict, checked: true, helper };
+    const line = () => lineAt(code, start + weak.at);
+    if (weak.kind === 'floating') verdict.floating = weak.name;
+    else if (weak.kind === 'condition') verdict.doubt = `the auth check on line ${line()} applies only under a further condition`;
+    else if (weak.kind === 'unset') verdict.doubt = `the comparison on line ${line()} ${weak.text ? 'accepts "Bearer undefined"' : 'lets a request without a credential through'} while the secret is not set`;
+    else verdict.doubt = `the database write on line ${line()} runs in a catch or finally block, also when the auth check has failed`;
+    return verdict;
+  };
+}

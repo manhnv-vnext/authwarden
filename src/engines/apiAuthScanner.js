@@ -4,8 +4,9 @@ import { nestedRouterGuards } from './expressNesting.js';
 import { helperAuth, firstWrite } from './helperAuth.js';
 import {
   findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, guardCovers, pyHookGuard, pyFunctionBody, importedPyRouter, pyHookGuards,
-  AUTH_IDENT, NON_ENFORCING, bodyEnforces, swallowingTries, guardArgEnforces, unlessPaths
+  AUTH_IDENT, NON_ENFORCING, bodyEnforces, guardArgEnforces, unlessPaths
 } from './authContext.js';
+import { createBodyJudge } from './bodyJudge.js';
 import { createPyDependencies, pyDependencyList } from './fastapiDependencies.js';
 
 /**
@@ -41,14 +42,17 @@ const PUBLIC_ROUTE_SUBSTRING = /login|register|signup|forgot|webhook|callback|he
 const PUBLIC_ROUTE_SEGMENT = /(?:^|[/_.-])(?:auth|logout|signin|sign-in|sign-up|reset\w*|recover\w*|refresh\w*|verify\w*|confirm\w*|oauth\d?|sso|saml|ping|contact|subscribe|unsubscribe|csp-report)(?:[/_.-]|$)/i;
 export const isPublicByDesign = (routePath) => PUBLIC_ROUTE_SUBSTRING.test(routePath) || PUBLIC_ROUTE_SEGMENT.test(routePath);
 
+/** Paths where passwords or tokens are guessed: they need a rate limit. */
+export const isLoginPath = (routePath) => /(?:^|\/)(?:auth\/)?(?:login|signin|token|authenticate|password\/reset)(?:\/|$)/i.test(routePath) && !/crawl|operator|live-login/i.test(routePath);
+
 // POST /users is how most APIs register an account: worth a look, rarely a missing check
-const looksLikeRegistration = (method, routePath) => method === 'POST' && /\/(?:users?|accounts?|members?|customers?)\/?$/i.test(routePath);
-const REGISTRATION_NOTE = ' A POST to this path is usually account registration, which is public by design; confirm it cannot set privileged fields such as a role.';
+export const looksLikeRegistration = (method, routePath) => method === 'POST' && /\/(?:users?|accounts?|members?|customers?)\/?$/i.test(routePath);
+export const REGISTRATION_NOTE = ' A POST to this path is usually account registration, which is public by design; confirm it cannot set privileged fields such as a role.';
 
 // router.post('/users', form) in a browser bundle is an HTTP client call (Inertia), not a route
 const CLIENT_SIDE_FILE = /(?:\bfrom\s*|\brequire\s*\(\s*)['"](?:@inertiajs\/[^'"]+|react|react-dom|vue|svelte)['"]/;
 
-const RATE_LIMIT_SIGNALS = [
+export const RATE_LIMIT_SIGNALS = [
   /ratelimit/i,
   /limiter/i,
   /throttle/i,
@@ -248,7 +252,7 @@ const MW_PASSES = /\bnext\s*\(/;
 const MW_IDENTITY = /jwt|token|session|\buser\b|\brole|\bauth|passport|bearer|api[-_]?key/i;
 
 // Middleware that is plainly not authentication: it should not turn a route into "unknown"
-const NOT_AUTH_MIDDLEWARE = /^(?:validat\w*|celebrate|checkSchema|(?:body|param|query|check|header|cookie)\s*\(|[\w$.]*upload[\w$]*\s*\.\s*(?:single|array|fields|none|any)\s*\(|multer\b|[\w$.]*(?:rate_?limit|limiter|throttle|slowdown)[\w$]*|cors\b|helmet\b|compression\b|morgan\b|(?:express|bodyParser)\s*\.\s*(?:json|urlencoded|raw|text|static)\b|cache\w*)/i;
+export const NOT_AUTH_MIDDLEWARE = /^(?:validat\w*|celebrate|checkSchema|(?:body|param|query|check|header|cookie)\s*\(|[\w$.]*upload[\w$]*\s*\.\s*(?:single|array|fields|none|any)\s*\(|multer\b|[\w$.]*(?:rate_?limit|limiter|throttle|slowdown)[\w$]*|cors\b|helmet\b|compression\b|morgan\b|(?:express|bodyParser)\s*\.\s*(?:json|urlencoded|raw|text|static)\b|cache\w*)/i;
 
 // Seed, migration and fixture scripts act on ids they chose themselves: no caller to scope by
 const DATA_SCRIPT_PATH = /(?:^|\/)(?:seeds?|seeders?|migrations?|fixtures?)\/|(?:^|\/)[^/]*(?:seed|seeder|migration|fixture|datacreator)[^/]*\.[a-z]+$/i;
@@ -416,6 +420,9 @@ export function scanApiAuth(file, ctx = {}) {
   const content = readText(file);
   if (content === null) return findings;
 
+  // app/api/trpc/[trpc]/route.ts: a file that only serves a router whose procedures are listed one by one
+  const served = ctx.mountFiles?.has(file) ? `serves the ${ctx.mountFiles.get(file)} router; each of its procedures is listed on its own` : null;
+
   // Skip test files for auth heuristics
   if (isTestSource(file.relative)) {
     return findings;
@@ -459,37 +466,11 @@ export function scanApiAuth(file, ctx = {}) {
   const uncertain = () => Boolean(viaWrapper || doubt);
   const forget = () => { viaHelper = null; lateCheck = null; viaWrapper = null; doubt = null; floating = null; };
   const partlyChecked = () => doubt || `${viaWrapper.label} checks the caller, but not provably on every path to the handler; if it does, list its name under "authIdentifiers"`;
-  const helperCheck = (skel, text, options) => JS_ROUTE_EXTS.has(file.ext) ? helperAuth(project, extraAuth).check(file, skel, text, options) : null;
+  const judgeBody = createBodyJudge(file, code, project, extraAuth, { follow: JS_ROUTE_EXTS.has(file.ext) });
   const enforces = (skel, text, start, routePath = null) => {
-    viaHelper = null;
-    lateCheck = null;
-    doubt = null;
-    floating = null;
-    const judge = (part, options = {}) => {
-      if (bodyEnforces(part, text, extraAuth, { ...(routePath ? { routePath } : {}), ...options })) return true;
-      viaHelper = helperCheck(part, text, options);
-      return Boolean(viaHelper);
-    };
-    if (!judge(skel)) {
-      const some = JS_ROUTE_EXTS.has(file.ext) ? helperAuth(project, extraAuth).maybe(file, skel, text) : null;
-      if (some) doubt = `${some} checks the caller, but not provably on every path; if it does, list its name under "authIdentifiers"`;
-      return false;
-    }
-    const write = JS_ROUTE_EXTS.has(file.ext) ? firstWrite(skel) : null;
-    // await db.post.create(...); await requireUser(): the row is there before anyone is turned away
-    if (!write || judge(skel.slice(0, write.end), { swallowed: swallowingTries(skel) })) {
-      const weak = JS_ROUTE_EXTS.has(file.ext) ? helperAuth(project, extraAuth).weakness(file, skel, text, { ...(routePath ? { routePath } : {}), ...(write ? { swallowed: swallowingTries(skel) } : {}) }, write ? write.end : skel.length) : null;
-      if (!weak) return true;
-      viaHelper = null;
-      if (weak.kind === 'floating') floating = weak.name;
-      else if (weak.kind === 'condition') doubt = `the auth check on line ${lineOf(code, start + weak.at)} applies only under a further condition`;
-      else if (weak.kind === 'unset') doubt = `the comparison on line ${lineOf(code, start + weak.at)} ${weak.text ? 'accepts "Bearer undefined"' : 'lets a request without a credential through'} while the secret is not set`;
-      else doubt = `the database write on line ${lineOf(code, start + weak.at)} runs in a catch or finally block, also when the auth check has failed`;
-      return false;
-    }
-    viaHelper = null;
-    lateCheck = lineOf(code, start + write.start);
-    return false;
+    const verdict = judgeBody(skel, text, start, routePath ? { routePath } : {});
+    ({ helper: viaHelper, late: lateCheck, doubt, floating } = verdict);
+    return verdict.checked;
   };
   const noAuthEvidence = () => floating ? `${floating}() is not awaited: the handler goes on before it rejects` : lateCheck ? `auth check runs after the database write on line ${lateCheck}` : 'no auth check found';
   const lateNote = () => doubt ? ` It does contain an auth check, but ${doubt}.` : floating ? ` It does call ${floating}(), but without await, so the handler goes on before the call rejects.` : lateCheck ? ` It does contain an auth check, but the check runs after the database write on line ${lateCheck}.` : '';
@@ -729,7 +710,7 @@ export function scanApiAuth(file, ctx = {}) {
       const isUnknown = !hasAuth && (mw?.state === 'unknown' || uncertain());
       recordRoute({
         method, path: routeUrl, line: lineNo, framework: 'Next.js',
-        auth: hasAuth ? 'protected' : isUnknown ? 'unknown' : 'unprotected',
+        auth: hasAuth ? 'protected' : isUnknown || served ? 'unknown' : 'unprotected',
         // Next.js does not treat Proxy (middleware) as an authorization boundary: a route whose only
         // check is there is open to any request that gets past it.
         ...(hasAuth && !inHandler ? { proxyOnly: true } : {}),
@@ -737,8 +718,9 @@ export function scanApiAuth(file, ctx = {}) {
           : hasAuth ? `middleware (${mw.file})`
           : uncertain() ? partlyChecked()
           : isUnknown ? `middleware (${mw.file}): ${mw.reason}`
-          : noAuth
+          : served || noAuth
       });
+      if (served) continue;
 
       if (isAdmin && !hasAuth) {
         findings.push({
@@ -888,17 +870,17 @@ export function scanApiAuth(file, ctx = {}) {
         const methodAuth = hasAuth || Boolean(viaDelegate);
         recordRoute({
           method, path: routeUrl, line: lineNo, framework: 'Next.js Pages Router',
-          auth: methodAuth ? 'protected' : isUnknown || doubts.has(method) ? 'unknown' : 'unprotected',
+          auth: methodAuth ? 'protected' : isUnknown || served || doubts.has(method) ? 'unknown' : 'unprotected',
           ...(hasAuth && !inHandler ? { proxyOnly: true } : {}),
           evidence: inHandler ? (wrapped ? 'auth wrapper on handler' : helper ? `auth check in ${helper}` : 'auth check in handler')
             : hasAuth ? `middleware (${mw.file})`
             : viaDelegate ? `auth check in ${viaDelegate}`
             : partly || doubts.has(method) ? partly || doubts.get(method)
             : isUnknown ? `middleware (${mw.file}): ${mw.reason}`
-            : noAuth
+            : served || noAuth
         });
       }
-      const unguarded = methods.filter(m => !delegated.has(m));
+      const unguarded = served ? [] : methods.filter(m => !delegated.has(m));
       if (isAdmin && !hasAuth && unguarded.length > 0) {
         findings.push({
           ruleId: 'AUTH-001',
@@ -999,7 +981,7 @@ export function scanApiAuth(file, ctx = {}) {
   }
 
   // 3. Express / Fastify routes: (router|app|fastify).(get|post|put|delete|patch)('/path', ...middleware, handler)
-  const receivers = JS_ROUTE_EXTS.has(file.ext) ? routeReceivers(code, skeleton) : null;
+  const receivers = JS_ROUTE_EXTS.has(file.ext) && !ctx?.routedFiles?.has(file) ? routeReceivers(code, skeleton) : null;
   const receiverNames = receivers ? [...receivers.keys()].map(escapeRe).join('|') : '';
   if (receivers && new RegExp(`(?<![\\w$])(?:${receiverNames})\\s*\\.\\s*(?:get|post|put|delete|patch|route)\\s*\\(`, 'i').test(code)) {
     const expressGuards = collectExpressGuards(code, skeleton, isAuthName, project?.expressRouterVars?.get(relPath), extraAuth, localFunction, receivers, importedGuard);
@@ -1138,7 +1120,6 @@ export function scanApiAuth(file, ctx = {}) {
           : lateCheck || floating ? noAuthEvidence()
           : 'no auth middleware found'
       });
-      const isLoginOrAuth = /(?:^|\/)(?:auth\/)?(?:login|signin|token|authenticate|password\/reset)(?:\/|$)/i.test(routePath) && !/crawl|operator|live-login/i.test(routePath);
 
       if (isAdmin && !hasAuth) {
         findings.push({
@@ -1175,6 +1156,7 @@ export function scanApiAuth(file, ctx = {}) {
         });
       }
 
+      const isLoginOrAuth = isLoginPath(routePath);
       // A limiter applied where the router is mounted (app.use('/v1/auth', authLimiter)) covers the route
       const hasRateLimit = fileRateLimit || projectRateLimits.global ||
         projectRateLimits.prefixes.some(p => prefixCovers(p, routePath, { caseInsensitive: true }));
@@ -1194,7 +1176,7 @@ export function scanApiAuth(file, ctx = {}) {
   }
 
   // 4. FastAPI / Python Route Patterns
-  if (file.ext === '.py') {
+  if (file.ext === '.py' && !ctx?.routedFiles?.has(file)) {
     const pyDependencies = project?.pyDependencies || createPyDependencies([file], extraAuth);
     const routerAt = collectFastApiRouters(file, pyDependencies, extraAuth);
     const importedRouters = new Map(); // memo: receiver name -> imported router declaration

@@ -1,0 +1,1482 @@
+[
+  {
+    "name": "hono: jwt() on the path",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { jwt } from 'hono/jwt';",
+        "const app = new Hono();",
+        "app.use('/orders/*', jwt({ secret: process.env.KEY! }));",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hono: jwt() on another path",
+    "want": "unprotected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { jwt } from 'hono/jwt';",
+        "const app = new Hono();",
+        "app.use('/admin/*', jwt({ secret: process.env.KEY! }));",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hono: jwt() added after the route",
+    "want": "unprotected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { jwt } from 'hono/jwt';",
+        "const app = new Hono();",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        "app.use('/orders/*', jwt({ secret: process.env.KEY! }));",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hono: only logger and cors",
+    "want": "unprotected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { logger } from 'hono/logger';",
+        "import { cors } from 'hono/cors';",
+        "const app = new Hono();",
+        "app.use('*', logger(), cors());",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hono: own middleware that answers 401",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.use('/orders/*', async (c, next) => {",
+        "  const user = await getUserByToken(c.req.header('authorization'));",
+        "  if (!user) return c.json({ error: 'no' }, 401);",
+        "  c.set('user', user);",
+        "  await next();",
+        "});",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hono: middleware only stores the user",
+    "want": "unprotected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.use('/orders/*', async (c, next) => {",
+        "  const user = await getUserByToken(c.req.header('authorization'));",
+        "  c.set('user', user);",
+        "  await next();",
+        "});",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hono: middleware only looks whether a header is there",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.use('/orders/*', async (c, next) => {",
+        "  const token = c.req.header('authorization');",
+        "  if (!token) return c.json({ error: 'no' }, 401);",
+        "  await next();",
+        "});",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hono: middleware refuses after next()",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.use('/orders/*', async (c, next) => {",
+        "  await next();",
+        "  const user = await getUserByToken(c.req.header('authorization'));",
+        "  if (!user) return c.json({ error: 'no' }, 401);",
+        "});",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hono: middleware compares a header with a tested secret",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.use('/orders/*', async (c, next) => {",
+        "  const secret = process.env.CRON_SECRET;",
+        "  if (!secret || c.req.header('authorization') !== `Bearer ${secret}`) return c.text('Unauthorized', 401);",
+        "  return next();",
+        "});",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hono: middleware compares a header with a secret that may be unset",
+    "want": "unknown",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.use('/orders/*', async (c, next) => {",
+        "  if (c.req.header('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {",
+        "    console.warn('refused');",
+        "    return c.text('Unauthorized', 401);",
+        "  }",
+        "  return next();",
+        "});",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hono: session read by context, checked in the handler",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.post('/orders', async (c) => {",
+        "  const user = c.get('user');",
+        "  if (!user) return c.json({ error: 'no' }, 401);",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({});",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hono: session read by context, not checked",
+    "want": "unprotected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.post('/orders', async (c) => {",
+        "  const user = c.get('user');",
+        "  if (user) console.log(user.id);",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({});",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hono: HTTPException in the handler",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { HTTPException } from 'hono/http-exception';",
+        "const app = new Hono();",
+        "app.post('/orders', async (c) => {",
+        "  const session = await auth.api.getSession({ headers: c.req.raw.headers });",
+        "  if (!session) throw new HTTPException(401);",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({});",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hono: chained calls on new Hono()",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { bearerAuth } from 'hono/bearer-auth';",
+        "export const orders = new Hono()",
+        "  .use(bearerAuth({ token: process.env.TOKEN! }))",
+        "  .post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hono: a base path set with basePath()",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { jwt } from 'hono/jwt';",
+        "const app = new Hono().basePath('/api');",
+        "app.use('/orders/*', jwt({ secret: process.env.KEY! }));",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "hono: router mounted under a checked path in another file",
+    "want": "protected",
+    "files": {
+      "src/orders.ts": [
+        "import { Hono } from 'hono';",
+        "const orders = new Hono();",
+        "orders.post('/:id', async (c) => {",
+        "  await db.order.delete({ where: { id: c.req.param('id') } });",
+        "  return c.json({ ok: true });",
+        "});",
+        "export default orders;",
+        ""
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { jwt } from 'hono/jwt';",
+        "import orders from './orders';",
+        "const app = new Hono();",
+        "app.use('/admin/*', jwt({ secret: process.env.KEY! }));",
+        "app.route('/admin/orders', orders);",
+        "export default app;",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "hono: router mounted before the check",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import { Hono } from 'hono';",
+        "const orders = new Hono();",
+        "orders.post('/:id', async (c) => {",
+        "  await db.order.delete({ where: { id: c.req.param('id') } });",
+        "  return c.json({ ok: true });",
+        "});",
+        "export default orders;",
+        ""
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { jwt } from 'hono/jwt';",
+        "import orders from './orders';",
+        "const app = new Hono();",
+        "app.route('/admin/orders', orders);",
+        "app.use('/admin/*', jwt({ secret: process.env.KEY! }));",
+        "export default app;",
+        ""
+      ]
+    },
+    "result": [
+      "POST /admin/orders/:id unprotected",
+      "AUTH-001 CRITICAL MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "hono: routes added by a function that gets the app",
+    "want": "protected",
+    "files": {
+      "src/orders.ts": [
+        "import type { api } from './index';",
+        "export function registerOrders(app: typeof api) {",
+        "  return app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        "}",
+        ""
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { registerOrders } from './orders';",
+        "import { requireUser } from './auth';",
+        "export const api = new Hono();",
+        "api.use('*', requireUser);",
+        "registerOrders(api);",
+        ""
+      ],
+      "src/auth.ts": [
+        "export const requireUser = async (c, next) => {",
+        "  const session = await getSession(c.req.raw);",
+        "  if (!session) return c.json({}, 401);",
+        "  await next();",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hono: some() with a way in for everybody",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { some } from 'hono/combine';",
+        "import { bearerAuth } from 'hono/bearer-auth';",
+        "import { publicAccess } from './public';",
+        "const app = new Hono();",
+        "app.use('*', some(publicAccess, bearerAuth({ token: 'x' })));",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hono: zod-openapi route with middleware",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { OpenAPIHono, createRoute } from '@hono/zod-openapi';",
+        "import { createMiddleware } from 'hono/factory';",
+        "const requireUser = createMiddleware(async (c, next) => {",
+        "  const user = await getCurrentUser(c.req.raw);",
+        "  if (!user) return c.json({}, 401);",
+        "  await next();",
+        "});",
+        "const create = createRoute({ method: 'post', path: '/orders/{id}', middleware: [requireUser] as const, responses: {} });",
+        "const app = new OpenAPIHono();",
+        "app.openapi(create, async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id protected"
+    ]
+  },
+  {
+    "name": "hono: middleware lets one path through",
+    "want": "unprotected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.use('*', async (c, next) => {",
+        "  if (c.req.path.startsWith('/orders')) return next();",
+        "  const user = await getCurrentUser(c.req.raw);",
+        "  if (!user) return c.json({}, 401);",
+        "  await next();",
+        "});",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hono: middleware added only in production",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { jwt } from 'hono/jwt';",
+        "const app = new Hono();",
+        "if (process.env.LOCK === '1') {",
+        "  app.use('*', jwt({ secret: process.env.KEY! }));",
+        "}",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hono: handler hands over to a function that checks",
+    "want": "protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { createOrder } from './create';",
+        "const app = new Hono();",
+        "app.post('/orders', (c) => createOrder(c.req.raw));",
+        ""
+      ],
+      "src/create.ts": [
+        "import { auth } from './auth';",
+        "export async function createOrder(req) {",
+        "  const session = await auth();",
+        "  if (!session) return new Response(null, { status: 401 });",
+        "  await db.order.create({ data: await req.json() });",
+        "  return Response.json({});",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "hono: requireAuth that does nothing",
+    "want": "unprotected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { requireAuth } from './auth';",
+        "const app = new Hono();",
+        "app.use('*', requireAuth);",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ],
+      "src/auth.ts": [
+        "export const requireAuth = async (c, next) => {",
+        "  await next();",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hono: middleware from a tsconfig alias",
+    "want": "protected",
+    "files": {
+      "tsconfig.json": [
+        "{",
+        "  // paths",
+        "  \"compilerOptions\": { \"paths\": { \"@srv/*\": [\"./src/*\"], } }",
+        "}"
+      ],
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { gate } from '@srv/gate';",
+        "const app = new Hono();",
+        "app.use('*', gate);",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ],
+      "src/gate.ts": [
+        "export const gate = async (c, next) => {",
+        "  const session = await getSession(c.req.raw);",
+        "  if (!session) return c.json({}, 401);",
+        "  await next();",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "koa: koa-jwt on the router",
+    "want": "protected",
+    "files": {
+      "src/app.js": [
+        "const Koa = require('koa');",
+        "const Router = require('@koa/router');",
+        "const jwt = require('koa-jwt');",
+        "const app = new Koa();",
+        "const router = new Router({ prefix: '/api' });",
+        "router.use(jwt({ secret: process.env.KEY }));",
+        "router.post('/orders', async (ctx) => {",
+        "  await db.order.create(ctx.request.body);",
+        "  ctx.body = {};",
+        "});",
+        "app.use(router.routes());",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "koa: koa-jwt with passthrough",
+    "want": "not protected",
+    "files": {
+      "src/app.js": [
+        "const Koa = require('koa');",
+        "const Router = require('@koa/router');",
+        "const jwt = require('koa-jwt');",
+        "const app = new Koa();",
+        "const router = new Router({ prefix: '/api' });",
+        "router.use(jwt({ secret: process.env.KEY, passthrough: true }));",
+        "router.post('/orders', async (ctx) => {",
+        "  await db.order.create(ctx.request.body);",
+        "  ctx.body = {};",
+        "});",
+        "app.use(router.routes());",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "koa: jwt().unless() with the path",
+    "want": "not protected",
+    "files": {
+      "src/app.js": [
+        "const Koa = require('koa');",
+        "const Router = require('@koa/router');",
+        "const jwt = require('koa-jwt');",
+        "const app = new Koa();",
+        "const router = new Router({ prefix: '/api' });",
+        "app.use(jwt({ secret: process.env.KEY }).unless({ path: ['/api/orders'] }));",
+        "router.post('/orders', async (ctx) => {",
+        "  await db.order.create(ctx.request.body);",
+        "  ctx.body = {};",
+        "});",
+        "app.use(router.routes());",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "koa: ctx.throw(401) in own middleware",
+    "want": "protected",
+    "files": {
+      "src/app.js": [
+        "const Koa = require('koa');",
+        "const Router = require('@koa/router');",
+        "const app = new Koa();",
+        "const router = new Router({ prefix: '/api' });",
+        "router.use(async (ctx, next) => {",
+        "  const user = await findSession(ctx.cookies.get('sid'));",
+        "  if (!user) ctx.throw(401);",
+        "  ctx.state.user = user;",
+        "  await next();",
+        "});",
+        "router.post('/orders', async (ctx) => {",
+        "  await db.order.create(ctx.request.body);",
+        "  ctx.body = {};",
+        "});",
+        "app.use(router.routes());",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "koa: error handler with a 401 is not a check",
+    "want": "unprotected",
+    "files": {
+      "src/app.js": [
+        "const Koa = require('koa');",
+        "const Router = require('@koa/router');",
+        "const app = new Koa();",
+        "const router = new Router({ prefix: '/api' });",
+        "app.use(async (ctx, next) => {",
+        "  try {",
+        "    await next();",
+        "  } catch (err) {",
+        "    if (err.status === 401) ctx.body = { error: 'Unauthorized' };",
+        "    throw err;",
+        "  }",
+        "});",
+        "router.post('/orders', async (ctx) => {",
+        "  await db.order.create(ctx.request.body);",
+        "  ctx.body = {};",
+        "});",
+        "app.use(router.routes());",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "koa: middleware factory in the route",
+    "want": "protected",
+    "files": {
+      "src/app.js": [
+        "const Koa = require('koa');",
+        "const Router = require('@koa/router');",
+        "const requireLogin = () => async (ctx, next) => {",
+        "  if (!ctx.state.user) ctx.throw(401);",
+        "  await next();",
+        "};",
+        "const app = new Koa();",
+        "const router = new Router({ prefix: '/api' });",
+        "router.post('/orders', requireLogin(), async (ctx) => {",
+        "  await db.order.create(ctx.request.body);",
+        "  ctx.body = {};",
+        "});",
+        "app.use(router.routes());",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "koa: ctx.state.user checked in the handler",
+    "want": "protected",
+    "files": {
+      "src/app.js": [
+        "const Koa = require('koa');",
+        "const Router = require('@koa/router');",
+        "const app = new Koa();",
+        "const router = new Router({ prefix: '/api' });",
+        "router.post('/orders', async (ctx) => {",
+        "  if (!ctx.state.user) ctx.throw(401);",
+        "  await db.order.create(ctx.request.body);",
+        "});",
+        "app.use(router.routes());",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "koa: nested routers",
+    "want": "protected",
+    "files": {
+      "src/orders.js": [
+        "const Router = require('@koa/router');",
+        "const router = new Router();",
+        "router.post('/orders', async (ctx) => {",
+        "  await db.order.create(ctx.request.body);",
+        "  ctx.body = {};",
+        "});",
+        "module.exports = router;",
+        ""
+      ],
+      "src/app.js": [
+        "const Koa = require('koa');",
+        "const Router = require('@koa/router');",
+        "const jwt = require('koa-jwt');",
+        "const orders = require('./orders');",
+        "const app = new Koa();",
+        "const api = new Router({ prefix: '/api' });",
+        "api.use('/v1', jwt({ secret: process.env.KEY }), orders.routes(), orders.allowedMethods());",
+        "app.use(api.routes());",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/v1/orders protected"
+    ]
+  },
+  {
+    "name": "koa: no middleware",
+    "want": "unprotected",
+    "files": {
+      "src/app.js": [
+        "const Koa = require('koa');",
+        "const Router = require('@koa/router');",
+        "const app = new Koa();",
+        "const router = new Router({ prefix: '/api' });",
+        "router.post('/orders', async (ctx) => {",
+        "  await db.order.create(ctx.request.body);",
+        "  ctx.body = {};",
+        "});",
+        "app.use(router.routes());",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hono: the request is given to a handler made elsewhere",
+    "want": "unknown",
+    "files": {
+      "src/rpc.ts": [
+        "import { Hono } from 'hono';",
+        "import { createRpcHandler } from '@company/rpc';",
+        "const answer = createRpcHandler({ tokens: env.RPC_TOKENS });",
+        "export const app = new Hono().post('/rpc/*', (c) => answer(c.req.raw));",
+        ""
+      ]
+    },
+    "result": [
+      "POST /rpc/* unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hono: the handler runs a list of middleware by itself",
+    "want": "unknown",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { requireAuth, slowDown } from './auth';",
+        "const app = new Hono();",
+        "const signedIn = [slowDown, requireAuth];",
+        "app.post('/orders', (c) => runAll(c, signedIn, createOrder));",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "hono: a list without a guard in it",
+    "want": "unprotected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { slowDown } from './limits';",
+        "const app = new Hono();",
+        "const before = [slowDown];",
+        "app.post('/orders', (c) => runAll(c, before, createOrder));",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, hono: next before the check",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.use('/orders/*', async (c, next) => {",
+        "  await next();",
+        "  if (!c.get('user')) return c.json({}, 401);",
+        "});",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, hono: json 401 not returned",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.use('/orders/*', async (c, next) => {",
+        "  if (!c.get('user')) c.json({}, 401);",
+        "  await next();",
+        "});",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, hono: middleware of the same path after the route",
+    "want": "unprotected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        "app.use('/orders/*', async (c, next) => {",
+        "  if (!c.get('user')) return c.json({}, 401);",
+        "  await next();",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, hono: guest header",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "app.use('/orders/*', async (c, next) => {",
+        "  if (!c.get('user') && !c.req.header('x-guest')) return c.json({}, 401);",
+        "  await next();",
+        "});",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, hono: a good name, and a guest header",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "const requireAuth = async (c, next) => {",
+        "  if (!c.get('user') && !c.req.header('x-guest')) return c.json({}, 401);",
+        "  await next();",
+        "};",
+        "app.use('/orders/*', requireAuth);",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, hono: a good name that only logs",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "const requireAuth = async (c, next) => {",
+        "  if (!c.get('user')) console.warn('UNAUTHORIZED 401');",
+        "  await next();",
+        "};",
+        "app.use('/orders/*', requireAuth);",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, hono: a good name that lets debug through",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "const app = new Hono();",
+        "const authMiddleware = async (c, next) => {",
+        "  if (c.req.query('debug')) return next();",
+        "  const user = await getUser(c);",
+        "  if (!user) return c.json({}, 401);",
+        "  await next();",
+        "};",
+        "app.use('/orders/*', authMiddleware);",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "looks checked, hono: every() inside some()",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { some } from 'hono/combine';",
+        "import { bearerAuth } from 'hono/bearer-auth';",
+        "const app = new Hono();",
+        "app.use('/orders/*', some(async (c, next) => { await next(); }, bearerAuth({ token: process.env.T! })));",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "looks checked, hono: verifyToken always true",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { bearerAuth } from 'hono/bearer-auth';",
+        "const app = new Hono();",
+        "app.use('/orders/*', bearerAuth({ verifyToken: async () => true }));",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, hono: another prefix",
+    "want": "unprotected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { jwt } from 'hono/jwt';",
+        "const app = new Hono();",
+        "app.use('/order/*', jwt({ secret: process.env.KEY! }));",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, hono: on GET only",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { jwt } from 'hono/jwt';",
+        "const app = new Hono();",
+        "app.on('GET', '/orders/*', jwt({ secret: process.env.KEY! }));",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders/* unprotected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, hono: jwt decode without verify",
+    "want": "not protected",
+    "files": {
+      "src/app.ts": [
+        "import { Hono } from 'hono';",
+        "import { decode } from 'hono/jwt';",
+        "const app = new Hono();",
+        "app.use('/orders/*', async (c, next) => {",
+        "  const { payload } = decode(c.req.header('authorization')?.slice(7) ?? '');",
+        "  if (!payload.sub) return c.json({}, 401);",
+        "  await next();",
+        "});",
+        "app.post('/orders', async (c) => {",
+        "  await db.order.create({ data: await c.req.json() });",
+        "  return c.json({ ok: true });",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Hono: a key of the project, and 403 without it",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"hono\":\"^4.0.0\"}}"
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { timingSafeEqual } from 'node:crypto';",
+        "",
+        "const app = new Hono();",
+        "const isValidKey = (sent: string | undefined): boolean => {",
+        "  const key = process.env.ORDERS_KEY;",
+        "  if (!key || !sent) return false;",
+        "  return timingSafeEqual(Buffer.from(sent), Buffer.from(key));",
+        "};",
+        "app.use(async (c, next) => {",
+        "  if (c.req.path === '/health') return next();",
+        "  const sent = c.req.header('X-Orders-Key');",
+        "  if (!isValidKey(sent)) return c.json({ message: 'Wrong key' }, 403);",
+        "  return next();",
+        "});",
+        "app.delete('/orders/:id', async (c) => {",
+        "  await orders.remove(c.req.param('id'));",
+        "  return c.body(null, 204);",
+        "});",
+        "export default app;",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "Hono: a 403 that is about the origin",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"hono\":\"^4.0.0\"}}"
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { timingSafeEqual } from 'node:crypto';",
+        "",
+        "const app = new Hono();",
+        "const isValidKey = (sent: string | undefined): boolean => {",
+        "  const key = process.env.ORDERS_KEY;",
+        "  if (!key || !sent) return false;",
+        "  return timingSafeEqual(Buffer.from(sent), Buffer.from(key));",
+        "};",
+        "app.use(async (c, next) => {",
+        "  if (c.req.path === '/health') return next();",
+        "  const sent = c.req.header('X-Orders-Key');",
+        "  if (!isValidOrigin(c.req.header('Origin'))) return c.json({ message: 'Wrong key' }, 403);",
+        "  return next();",
+        "});",
+        "app.delete('/orders/:id', async (c) => {",
+        "  await orders.remove(c.req.param('id'));",
+        "  return c.body(null, 204);",
+        "});",
+        "export default app;",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Hono: a key asked for only when there is one",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"hono\":\"^4.0.0\"}}"
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { timingSafeEqual } from 'node:crypto';",
+        "",
+        "const app = new Hono();",
+        "const isValidKey = (sent: string | undefined): boolean => {",
+        "  const key = process.env.ORDERS_KEY;",
+        "  if (!key || !sent) return false;",
+        "  return timingSafeEqual(Buffer.from(sent), Buffer.from(key));",
+        "};",
+        "app.use(async (c, next) => {",
+        "  if (c.req.path === '/health') return next();",
+        "  const sent = c.req.header('X-Orders-Key');",
+        "  if (sent && !isValidKey(sent)) return c.json({ message: 'Wrong key' }, 403);",
+        "  return next();",
+        "});",
+        "app.delete('/orders/:id', async (c) => {",
+        "  await orders.remove(c.req.param('id'));",
+        "  return c.body(null, 204);",
+        "});",
+        "export default app;",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Hono: session check of @hono/stytch-auth",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"hono\":\"^4.0.0\"}}"
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { timingSafeEqual } from 'node:crypto';",
+        "import { Consumer } from '@hono/stytch-auth';",
+        "const app = new Hono();",
+        "const isValidKey = (sent: string | undefined): boolean => {",
+        "  const key = process.env.ORDERS_KEY;",
+        "  if (!key || !sent) return false;",
+        "  return timingSafeEqual(Buffer.from(sent), Buffer.from(key));",
+        "};",
+        "app.use('/orders/*', Consumer.authenticateSessionRemote());",
+        "app.delete('/orders/:id', async (c) => {",
+        "  await orders.remove(c.req.param('id'));",
+        "  return c.body(null, 204);",
+        "});",
+        "export default app;",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "looks checked, path left out is the order path",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"hono\":\"^4.0.0\"}}"
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { timingSafeEqual } from 'node:crypto';",
+        "",
+        "const app = new Hono();",
+        "const isValidKey = (sent: string | undefined): boolean => {",
+        "  const key = process.env.ORDERS_KEY;",
+        "  if (!key || !sent) return false;",
+        "  return timingSafeEqual(Buffer.from(sent), Buffer.from(key));",
+        "};",
+        "app.use(async (c, next) => {",
+        "  if (c.req.path !== '/health') return next();",
+        "  const sent = c.req.header('X-Orders-Key');",
+        "  if (!isValidKey(sent)) return c.json({ message: 'Wrong key' }, 403);",
+        "  return next();",
+        "});",
+        "app.delete('/orders/:id', async (c) => {",
+        "  await orders.remove(c.req.param('id'));",
+        "  return c.body(null, 204);",
+        "});",
+        "export default app;",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, forgets to return",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"hono\":\"^4.0.0\"}}"
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { timingSafeEqual } from 'node:crypto';",
+        "",
+        "const app = new Hono();",
+        "const isValidKey = (sent: string | undefined): boolean => {",
+        "  const key = process.env.ORDERS_KEY;",
+        "  if (!key || !sent) return false;",
+        "  return timingSafeEqual(Buffer.from(sent), Buffer.from(key));",
+        "};",
+        "app.use(async (c, next) => {",
+        "  if (c.req.path === '/health') return next();",
+        "  const sent = c.req.header('X-Orders-Key');",
+        "  if (!isValidKey(sent)) c.json({ message: 'Wrong key' }, 403);",
+        "  return next();",
+        "});",
+        "app.delete('/orders/:id', async (c) => {",
+        "  await orders.remove(c.req.param('id'));",
+        "  return c.body(null, 204);",
+        "});",
+        "export default app;",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, the wrong way round",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"hono\":\"^4.0.0\"}}"
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { timingSafeEqual } from 'node:crypto';",
+        "",
+        "const app = new Hono();",
+        "const isValidKey = (sent: string | undefined): boolean => {",
+        "  const key = process.env.ORDERS_KEY;",
+        "  if (!key || !sent) return false;",
+        "  return timingSafeEqual(Buffer.from(sent), Buffer.from(key));",
+        "};",
+        "app.use(async (c, next) => {",
+        "  if (c.req.path === '/health') return next();",
+        "  const sent = c.req.header('X-Orders-Key');",
+        "  if (isValidKey(sent)) return c.json({ message: 'Wrong key' }, 403);",
+        "  return next();",
+        "});",
+        "app.delete('/orders/:id', async (c) => {",
+        "  await orders.remove(c.req.param('id'));",
+        "  return c.body(null, 204);",
+        "});",
+        "export default app;",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, stytch client that does not authenticate",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"hono\":\"^4.0.0\"}}"
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { timingSafeEqual } from 'node:crypto';",
+        "import { Consumer } from '@hono/stytch-auth';",
+        "const app = new Hono();",
+        "const isValidKey = (sent: string | undefined): boolean => {",
+        "  const key = process.env.ORDERS_KEY;",
+        "  if (!key || !sent) return false;",
+        "  return timingSafeEqual(Buffer.from(sent), Buffer.from(key));",
+        "};",
+        "app.use('/orders/*', Consumer.getClient);",
+        "app.delete('/orders/:id', async (c) => {",
+        "  await orders.remove(c.req.param('id'));",
+        "  return c.body(null, 204);",
+        "});",
+        "export default app;",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, next first",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"hono\":\"^4.0.0\"}}"
+      ],
+      "src/index.ts": [
+        "import { Hono } from 'hono';",
+        "import { timingSafeEqual } from 'node:crypto';",
+        "",
+        "const app = new Hono();",
+        "const isValidKey = (sent: string | undefined): boolean => {",
+        "  const key = process.env.ORDERS_KEY;",
+        "  if (!key || !sent) return false;",
+        "  return timingSafeEqual(Buffer.from(sent), Buffer.from(key));",
+        "};",
+        "app.use(async (c, next) => {",
+        "  if (c.req.path === '/health') return next();",
+        "  await next();",
+        "  const sent = c.req.header('X-Orders-Key');",
+        "  if (!isValidKey(sent)) return c.json({ message: 'Wrong key' }, 403);",
+        "  return next();",
+        "});",
+        "app.delete('/orders/:id', async (c) => {",
+        "  await orders.remove(c.req.param('id'));",
+        "  return c.body(null, 204);",
+        "});",
+        "export default app;",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

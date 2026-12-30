@@ -27,6 +27,7 @@ Adding a new rule is straightforward:
    - `src/engines/expressNesting.js`: Express routers mounted on another router of the same file.
    - `src/engines/djangoScanner.js`: Django / DRF URL confs and views.
    - `src/engines/connexionScanner.js`: Connexion routes from an OpenAPI document.
+   - `src/engines/frameworks/`: One file for each framework that has an engine of its own (Hono and Koa, NestJS, tRPC, GraphQL, SvelteKit, Nitro, React Router, TanStack Start, Django Ninja, Go, Laravel, Rails). See "Adding a framework" below.
 
    Read files through `src/utils/fileContext.js` so content is loaded once per scan. Three aligned views are available: raw (`readText`), `getCode` (comments removed) and `getSkeleton` (comments and the contents of string literals removed). Decide whether auth is present on the skeleton only, so a word in a string or comment can never make a route look protected.
 
@@ -51,7 +52,7 @@ Adding a new rule is straightforward:
 
 5. **Add a vulnerable and a safe case to `test/benchmark/corpus.mjs`** and check the result with `npm run bench`.
 
-6. **Check that no result changed by accident:** `npm run shapes`. The files in `test/shapes/` hold about 650 small projects with the right answer and today's result, and `npm test` fails when a result changes. Add the shapes your change is about (`name`, `want`, `files`), then record them with `npm run shapes -- --update`. A shape that was right and is wrong now is reported as a regression and is not recorded: fix the scanner instead.
+6. **Check that no result changed by accident:** `npm run shapes`. The files in `test/shapes/` hold about 1,200 small projects with the right answer and today's result, and `npm test` fails when a result changes. Add the shapes your change is about (`name`, `want`, `files`), then record them with `npm run shapes -- --update`. A shape that was right and is wrong now is reported as a regression and is not recorded: fix the scanner instead.
 
 7. **Run the test suite:**
    ```bash
@@ -59,6 +60,17 @@ Adding a new rule is straightforward:
    ```
 
 8. **Submit a Pull Request** with a brief description and link to any relevant CVE or OWASP category!
+
+## Adding a framework
+
+An engine is one file in `src/engines/frameworks/`; `djangoNinja.js` and `nitro.js` are short ones to start from.
+
+1. Export `scanX(files, ctx)` and add it to the list in `index.js`. Return early when no file imports the framework.
+2. For each route call `route({ file, line, framework, method, path, auth, evidence, fix })` from `createReporter(ctx)` in `report.js`. It fills the inventory and writes the findings, the same way for every framework.
+3. Judge a guard by what it does, never by its name alone. For JavaScript and TypeScript, `jsGuards.js` reads middleware and handlers; `routerTree.js` works out which guards reach a route when routers are mounted on each other.
+4. When you cannot tell, the answer is `unknown`. A wrong `protected` hides a hole and is the worst mistake this tool can make.
+5. Add shapes in `test/shapes/<framework>.json`: guarded routes, open ones, and routes that look guarded and are not (the check is not awaited, it writes a 401 and goes on, it runs after the change).
+6. Run `authwarden routes` on two or three real projects and compare the result with their source.
 
 ---
 

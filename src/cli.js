@@ -325,7 +325,7 @@ function printRoutes(scanResult, options) {
   console.log(colors.bold(`Route inventory: ${summary.total} route(s), ${summary.protected - proxyOnly} protected${proxyOnly ? `, ${proxyOnly} Proxy only` : ''}, ${summary.unprotected} without detected auth, ${summary.unknown || 0} unknown`));
   console.log(colors.gray('─'.repeat(72)));
   if (routes.length === 0) {
-    console.log(colors.gray('  No routes discovered (supported: Next.js, Express, Fastify, FastAPI, Flask, Django, Connexion, ASP.NET Core, Spring).'));
+    console.log(colors.gray('  No routes discovered (supported: Next.js, Express, Fastify, NestJS, Hono, Koa, SvelteKit, Nuxt, React Router, TanStack Start, tRPC, GraphQL, FastAPI, Flask, Django, Django Ninja, Connexion, Go, Laravel, Rails, ASP.NET Core, Spring).'));
   }
   const rank = (r) => r.auth === 'unprotected' ? 0 : r.auth === 'unknown' ? 1 : r.proxyOnly ? 2 : 3;
   const sorted = [...routes].sort((a, b) => (rank(a) - rank(b)) || a.path.localeCompare(b.path));
@@ -359,7 +359,7 @@ function getArgValue(args, flag) {
 
 function printHelp() {
   console.log(`
-${colors.bold(colors.cyan('AuthWarden'))} - Lightning-fast Static API & Authorization Vulnerability Scanner
+${colors.bold(colors.cyan('AuthWarden'))} - find the API routes that never check who is calling
 
 ${colors.bold('USAGE:')}
   authwarden scan [path] [options]
