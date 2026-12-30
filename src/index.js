@@ -12,7 +12,7 @@ import { scanApiSpecs } from './engines/apiSpecScanner.js';
 import { verifySecret } from './verifier/secretVerifier.js';
 import { enrichFinding } from './rules/catalog.js';
 import { loadCustomRules, runCustomRules } from './utils/customRules.js';
-import { getLines, getCodeLines, readText } from './utils/fileContext.js';
+import { getLines, getCodeLines, isBundled, readText } from './utils/fileContext.js';
 import { buildProjectAuthContext } from './engines/authContext.js';
 import { scanOsv } from './engines/osvScanner.js';
 import { scanConnexion } from './engines/connexionScanner.js';
@@ -167,7 +167,7 @@ export async function runScan(targetPath = '.', options = {}) {
 
   for (const file of files) {
     // 1. API & Auth Scanner
-    if (['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.py', '.cs', '.java'].includes(file.ext)) {
+    if (!isBundled(file) && ['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.py', '.cs', '.java'].includes(file.ext)) {
       const apiFindings = scanApiAuth(file, authCtx);
       allFindings.push(...apiFindings);
     }

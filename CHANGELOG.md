@@ -15,6 +15,7 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - **Spring in Kotlin**: controllers, `router { }` and `coRouter { }`, and the Kotlin DSL of Spring Security.
 - **ASP.NET over the whole project**: conventional routes, areas, inherited controllers and actions, constants in templates, route attributes of the project, Minimal API groups followed through extension methods, `MapMethods`, SignalR hubs, ASP.NET MVC 5 and Web API.
 - ASP.NET: filters, endpoint filters and attributes derived from `[Authorize]` are judged by what they do. Controllers of a library are judged by the applications that host them.
+- Go: routes set up behind a `main` that does not import the framework, `Resource{}.Routes()`, tables of routes, `fmt.Sprintf` and `path.Join` paths, and routers of the project's own around chi (Gitea's, with groups, `Combo` and guards on a context type of its own).
 - Next.js: handlers that a route file re-exports or imports are read where they stand; `basePath`; handlers made by a call are listed as `unknown`.
 - NestJS: `RouterModule`, several versions of one controller, versions and prefixes from constants, `exclude` with a method.
 - Spring: functional routers, mappings inherited from interfaces and base classes, composed annotations, `configurePathMatch` prefixes, `${...}` of `application.yml`, the context path, WebFlux security, `HandlerInterceptor`s that refuse, Shiro and Sa-Token annotations, and the API that Spring Data REST makes from repositories.
@@ -23,6 +24,8 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 ### Changed
 - Express and Fastify: the paths of routers are followed through every file they are mounted in. A router that is mounted twice is listed once for each place, each with the guards in front of that place.
 - Spring: an application without a `SecurityFilterChain` of its own is judged by the one of a module it depends on. Permitted paths that come from `application.yml` are read.
+- Go: a function that makes a router gives another one each time, so prefixes no longer get lost; looking users up is not taken for a check of the caller.
+- Scans no longer take minutes on projects that carry a bundled JavaScript library or large generated files.
 - JavaScript: a constant is not mixed up with a local variable of the same name in another function.
 - Next.js: an application in a folder called `app`, and Nuxt in a folder below `server/api`, get the right paths.
 - ASP.NET: `[AllowAnonymous]` on a group wins over `.RequireAuthorization()` on the endpoint, as in the framework. Endpoints of an extension method are listed once for each place that maps it.

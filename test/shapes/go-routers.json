@@ -1,0 +1,821 @@
+[
+  {
+    "name": "go: chi, Resource{}.Routes() mounted behind auth",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "orders/orders.go": [
+        "package orders",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "",
+        "type Resource struct{}",
+        "",
+        "func (rs Resource) Routes() chi.Router {",
+        "\tr := chi.NewRouter()",
+        "\tr.Post(\"/\", rs.Create)",
+        "\treturn r",
+        "}",
+        "",
+        "func (rs Resource) Create(w http.ResponseWriter, r *http.Request) { store.Save(r.FormValue(\"item\")) }"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/shop/orders\"",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(requireUser)",
+        "\tr.Mount(\"/orders\", orders.Resource{}.Routes())",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := users.FromToken(r.Header.Get(\"Authorization\"))",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: chi, a table of routes behind auth",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "",
+        "type route struct {",
+        "\tmethod  string",
+        "\tpath    string",
+        "\thandler http.HandlerFunc",
+        "}",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(requireUser)",
+        "\troutes := []route{",
+        "\t\t{\"POST\", \"/orders\", createOrder},",
+        "\t}",
+        "\tfor _, rt := range routes {",
+        "\t\tr.MethodFunc(rt.method, rt.path, rt.handler)",
+        "\t}",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func createOrder(w http.ResponseWriter, r *http.Request) { store.Save(r.FormValue(\"item\")) }",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := users.FromToken(r.Header.Get(\"Authorization\"))",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: chi, Resource{}.Routes() mounted without auth",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "orders/orders.go": [
+        "package orders",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "",
+        "type Resource struct{}",
+        "",
+        "func (rs Resource) Routes() chi.Router {",
+        "\tr := chi.NewRouter()",
+        "\tr.Post(\"/\", rs.Create)",
+        "\treturn r",
+        "}",
+        "",
+        "func (rs Resource) Create(w http.ResponseWriter, r *http.Request) { store.Save(r.FormValue(\"item\")) }"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/shop/orders\"",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Mount(\"/orders\", orders.Resource{}.Routes())",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := users.FromToken(r.Header.Get(\"Authorization\"))",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: chi, a table of routes without auth",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "",
+        "type route struct {",
+        "\tmethod  string",
+        "\tpath    string",
+        "\thandler http.HandlerFunc",
+        "}",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\troutes := []route{",
+        "\t\t{\"POST\", \"/orders\", createOrder},",
+        "\t}",
+        "\tfor _, rt := range routes {",
+        "\t\tr.MethodFunc(rt.method, rt.path, rt.handler)",
+        "\t}",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}",
+        "",
+        "func createOrder(w http.ResponseWriter, r *http.Request) { store.Save(r.FormValue(\"item\")) }",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := users.FromToken(r.Header.Get(\"Authorization\"))",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: echo, a main that does not import it, group with auth",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "router/router.go": [
+        "package router",
+        "",
+        "import \"github.com/labstack/echo/v4\"",
+        "",
+        "func New() *echo.Echo { return echo.New() }"
+      ],
+      "handler/handler.go": [
+        "package handler",
+        "",
+        "import \"github.com/labstack/echo/v4\"",
+        "",
+        "type Handler struct{}",
+        "",
+        "func (h *Handler) Register(g *echo.Group) {",
+        "\tg.POST(\"/orders\", h.create)",
+        "}",
+        "",
+        "func (h *Handler) create(c echo.Context) error { return store.Save(c.FormValue(\"item\")) }"
+      ],
+      "handler/auth.go": [
+        "package handler",
+        "",
+        "import \"github.com/labstack/echo/v4\"",
+        "",
+        "func RequireUser(next echo.HandlerFunc) echo.HandlerFunc {",
+        "\treturn func(c echo.Context) error {",
+        "\t\tif c.Get(\"user\") == nil {",
+        "\t\t\treturn echo.ErrUnauthorized",
+        "\t\t}",
+        "\t\treturn next(c)",
+        "\t}",
+        "}"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"example.com/shop/handler\"",
+        "\t\"example.com/shop/router\"",
+        ")",
+        "",
+        "func main() {",
+        "\te := router.New()",
+        "\tapi := e.Group(\"/api\", handler.RequireUser)",
+        "\t(&handler.Handler{}).Register(api)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "go: echo, a main that does not import it, group without auth",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "router/router.go": [
+        "package router",
+        "",
+        "import \"github.com/labstack/echo/v4\"",
+        "",
+        "func New() *echo.Echo { return echo.New() }"
+      ],
+      "handler/handler.go": [
+        "package handler",
+        "",
+        "import \"github.com/labstack/echo/v4\"",
+        "",
+        "type Handler struct{}",
+        "",
+        "func (h *Handler) Register(g *echo.Group) {",
+        "\tg.POST(\"/orders\", h.create)",
+        "}",
+        "",
+        "func (h *Handler) create(c echo.Context) error { return store.Save(c.FormValue(\"item\")) }"
+      ],
+      "handler/auth.go": [
+        "package handler",
+        "",
+        "import \"github.com/labstack/echo/v4\"",
+        "",
+        "func RequireUser(next echo.HandlerFunc) echo.HandlerFunc {",
+        "\treturn func(c echo.Context) error {",
+        "\t\tif c.Get(\"user\") == nil {",
+        "\t\t\treturn echo.ErrUnauthorized",
+        "\t\t}",
+        "\t\treturn next(c)",
+        "\t}",
+        "}"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"example.com/shop/handler\"",
+        "\t\"example.com/shop/router\"",
+        ")",
+        "",
+        "func main() {",
+        "\te := router.New()",
+        "\tapi := e.Group(\"/api\")",
+        "\t(&handler.Handler{}).Register(api)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: router of the project's own, group with the guard behind it",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "web/router.go": [
+        "package web",
+        "",
+        "import \"github.com/go-chi/chi/v5\"",
+        "",
+        "type Router struct{ mux chi.Router }",
+        "",
+        "func NewRouter() *Router { return &Router{mux: chi.NewRouter()} }",
+        "",
+        "func (r *Router) Group(pattern string, fn func(), middlewares ...any) {}",
+        "func (r *Router) Post(pattern string, h ...any)                      {}",
+        "func (r *Router) Combo(pattern string, h ...any) *Combo              { return &Combo{} }",
+        "",
+        "type Combo struct{}",
+        "",
+        "func (c *Combo) Post(h ...any) *Combo { return c }"
+      ],
+      "web/context.go": [
+        "package web",
+        "",
+        "type Context struct {",
+        "\tIsSigned bool",
+        "\tDoer     *User",
+        "}",
+        "",
+        "type User struct{ IsAdmin bool }"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import \"example.com/shop/web\"",
+        "",
+        "func reqToken() func(ctx *web.Context) {",
+        "\treturn func(ctx *web.Context) {",
+        "\t\tif ctx.IsSigned {",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tctx.APIError(http.StatusUnauthorized, \"token is required\")",
+        "\t}",
+        "}",
+        "",
+        "func createOrder(ctx *web.Context) { store.Save(ctx.FormString(\"item\")) }",
+        "",
+        "func Routes() *web.Router {",
+        "\tm := web.NewRouter()",
+        "\tm.Group(\"/orders\", func() {",
+        "\t\tm.Post(\"\", createOrder)",
+        "\t}, reqToken())",
+        "\treturn m",
+        "}",
+        "",
+        "func main() { serve(Routes()) }"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: router of the project's own, Combo with a guard",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "web/router.go": [
+        "package web",
+        "",
+        "import \"github.com/go-chi/chi/v5\"",
+        "",
+        "type Router struct{ mux chi.Router }",
+        "",
+        "func NewRouter() *Router { return &Router{mux: chi.NewRouter()} }",
+        "",
+        "func (r *Router) Group(pattern string, fn func(), middlewares ...any) {}",
+        "func (r *Router) Post(pattern string, h ...any)                      {}",
+        "func (r *Router) Combo(pattern string, h ...any) *Combo              { return &Combo{} }",
+        "",
+        "type Combo struct{}",
+        "",
+        "func (c *Combo) Post(h ...any) *Combo { return c }"
+      ],
+      "web/context.go": [
+        "package web",
+        "",
+        "type Context struct {",
+        "\tIsSigned bool",
+        "\tDoer     *User",
+        "}",
+        "",
+        "type User struct{ IsAdmin bool }"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import \"example.com/shop/web\"",
+        "",
+        "func reqToken() func(ctx *web.Context) {",
+        "\treturn func(ctx *web.Context) {",
+        "\t\tif ctx.IsSigned {",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tctx.APIError(http.StatusUnauthorized, \"token is required\")",
+        "\t}",
+        "}",
+        "",
+        "func createOrder(ctx *web.Context) { store.Save(ctx.FormString(\"item\")) }",
+        "",
+        "func Routes() *web.Router {",
+        "\tm := web.NewRouter()",
+        "\tm.Combo(\"/orders\").Post(reqToken(), createOrder)",
+        "\treturn m",
+        "}",
+        "",
+        "func main() { serve(Routes()) }"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: router of the project's own, a guard that only looks at those who ask for sudo",
+    "want": "unknown",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "web/router.go": [
+        "package web",
+        "",
+        "import \"github.com/go-chi/chi/v5\"",
+        "",
+        "type Router struct{ mux chi.Router }",
+        "",
+        "func NewRouter() *Router { return &Router{mux: chi.NewRouter()} }",
+        "",
+        "func (r *Router) Group(pattern string, fn func(), middlewares ...any) {}",
+        "func (r *Router) Post(pattern string, h ...any)                      {}",
+        "func (r *Router) Combo(pattern string, h ...any) *Combo              { return &Combo{} }",
+        "",
+        "type Combo struct{}",
+        "",
+        "func (c *Combo) Post(h ...any) *Combo { return c }"
+      ],
+      "web/context.go": [
+        "package web",
+        "",
+        "type Context struct {",
+        "\tIsSigned bool",
+        "\tDoer     *User",
+        "}",
+        "",
+        "type User struct{ IsAdmin bool }"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import \"example.com/shop/web\"",
+        "",
+        "func sudo() func(ctx *web.Context) {",
+        "\treturn func(ctx *web.Context) {",
+        "\t\tname := ctx.FormString(\"sudo\")",
+        "\t\tif len(name) > 0 {",
+        "\t\t\tif ctx.IsSigned && ctx.Doer.IsAdmin {",
+        "\t\t\t\tctx.Doer = findUser(name)",
+        "\t\t\t} else {",
+        "\t\t\t\tctx.JSON(http.StatusForbidden, \"only administrators\")",
+        "\t\t\t\treturn",
+        "\t\t\t}",
+        "\t\t}",
+        "\t}",
+        "}",
+        "",
+        "func createOrder(ctx *web.Context) { store.Save(ctx.FormString(\"item\")) }",
+        "",
+        "func Routes() *web.Router {",
+        "\tm := web.NewRouter()",
+        "\tm.Group(\"/orders\", func() {",
+        "\t\tm.Post(\"\", createOrder)",
+        "\t}, sudo())",
+        "\treturn m",
+        "}",
+        "",
+        "func main() { serve(Routes()) }"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "go: router of the project's own, a guard that only writes to the log",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "web/router.go": [
+        "package web",
+        "",
+        "import \"github.com/go-chi/chi/v5\"",
+        "",
+        "type Router struct{ mux chi.Router }",
+        "",
+        "func NewRouter() *Router { return &Router{mux: chi.NewRouter()} }",
+        "",
+        "func (r *Router) Group(pattern string, fn func(), middlewares ...any) {}",
+        "func (r *Router) Post(pattern string, h ...any)                      {}",
+        "func (r *Router) Combo(pattern string, h ...any) *Combo              { return &Combo{} }",
+        "",
+        "type Combo struct{}",
+        "",
+        "func (c *Combo) Post(h ...any) *Combo { return c }"
+      ],
+      "web/context.go": [
+        "package web",
+        "",
+        "type Context struct {",
+        "\tIsSigned bool",
+        "\tDoer     *User",
+        "}",
+        "",
+        "type User struct{ IsAdmin bool }"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import \"example.com/shop/web\"",
+        "",
+        "func reqToken() func(ctx *web.Context) {",
+        "\treturn func(ctx *web.Context) {",
+        "\t\tif !ctx.IsSigned {",
+        "\t\t\tlog.Info(\"not signed in\")",
+        "\t\t}",
+        "\t}",
+        "}",
+        "",
+        "func createOrder(ctx *web.Context) { store.Save(ctx.FormString(\"item\")) }",
+        "",
+        "func Routes() *web.Router {",
+        "\tm := web.NewRouter()",
+        "\tm.Group(\"/orders\", func() {",
+        "\t\tm.Post(\"\", createOrder)",
+        "\t}, reqToken())",
+        "\treturn m",
+        "}",
+        "",
+        "func main() { serve(Routes()) }"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: router of the project's own, a guard made with SignInRequired: true",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "web/router.go": [
+        "package web",
+        "",
+        "import \"github.com/go-chi/chi/v5\"",
+        "",
+        "type Router struct{ mux chi.Router }",
+        "",
+        "func NewRouter() *Router { return &Router{mux: chi.NewRouter()} }",
+        "",
+        "func (r *Router) Group(pattern string, fn func(), middlewares ...any) {}",
+        "func (r *Router) Post(pattern string, h ...any)                      {}",
+        "func (r *Router) Combo(pattern string, h ...any) *Combo              { return &Combo{} }",
+        "",
+        "type Combo struct{}",
+        "",
+        "func (c *Combo) Post(h ...any) *Combo { return c }"
+      ],
+      "web/context.go": [
+        "package web",
+        "",
+        "type Context struct {",
+        "\tIsSigned bool",
+        "\tDoer     *User",
+        "}",
+        "",
+        "type User struct{ IsAdmin bool }"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import \"example.com/shop/web\"",
+        "",
+        "func verify(options *Options) func(ctx *web.Context) {",
+        "\treturn func(ctx *web.Context) {",
+        "\t\tif options.SignInRequired && !ctx.IsSigned {",
+        "\t\t\tctx.RedirectForLogin(\"/login\")",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t}",
+        "}",
+        "",
+        "type Options struct{ SignInRequired bool }",
+        "",
+        "func createOrder(ctx *web.Context) { store.Save(ctx.FormString(\"item\")) }",
+        "",
+        "func Routes() *web.Router {",
+        "\tm := web.NewRouter()",
+        "\tm.Group(\"/orders\", func() {",
+        "\t\tm.Post(\"\", createOrder)",
+        "\t}, verify(&Options{SignInRequired: true}))",
+        "\treturn m",
+        "}",
+        "",
+        "func main() { serve(Routes()) }"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "go: router of the project's own, a guard made with SignInRequired: false",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "web/router.go": [
+        "package web",
+        "",
+        "import \"github.com/go-chi/chi/v5\"",
+        "",
+        "type Router struct{ mux chi.Router }",
+        "",
+        "func NewRouter() *Router { return &Router{mux: chi.NewRouter()} }",
+        "",
+        "func (r *Router) Group(pattern string, fn func(), middlewares ...any) {}",
+        "func (r *Router) Post(pattern string, h ...any)                      {}",
+        "func (r *Router) Combo(pattern string, h ...any) *Combo              { return &Combo{} }",
+        "",
+        "type Combo struct{}",
+        "",
+        "func (c *Combo) Post(h ...any) *Combo { return c }"
+      ],
+      "web/context.go": [
+        "package web",
+        "",
+        "type Context struct {",
+        "\tIsSigned bool",
+        "\tDoer     *User",
+        "}",
+        "",
+        "type User struct{ IsAdmin bool }"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import \"example.com/shop/web\"",
+        "",
+        "func verify(options *Options) func(ctx *web.Context) {",
+        "\treturn func(ctx *web.Context) {",
+        "\t\tif options.SignInRequired && !ctx.IsSigned {",
+        "\t\t\tctx.RedirectForLogin(\"/login\")",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t}",
+        "}",
+        "",
+        "type Options struct{ SignInRequired bool }",
+        "",
+        "func createOrder(ctx *web.Context) { store.Save(ctx.FormString(\"item\")) }",
+        "",
+        "func Routes() *web.Router {",
+        "\tm := web.NewRouter()",
+        "\tm.Group(\"/orders\", func() {",
+        "\t\tm.Post(\"\", createOrder)",
+        "\t}, verify(&Options{SignInRequired: false}))",
+        "\treturn m",
+        "}",
+        "",
+        "func main() { serve(Routes()) }"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "go: router of the project's own, a guard that lets everyone see what is public",
+    "want": "unknown",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "go 1.22"
+      ],
+      "web/router.go": [
+        "package web",
+        "",
+        "import \"github.com/go-chi/chi/v5\"",
+        "",
+        "type Router struct{ mux chi.Router }",
+        "",
+        "func NewRouter() *Router { return &Router{mux: chi.NewRouter()} }",
+        "",
+        "func (r *Router) Group(pattern string, fn func(), middlewares ...any) {}",
+        "func (r *Router) Post(pattern string, h ...any)                      {}",
+        "func (r *Router) Combo(pattern string, h ...any) *Combo              { return &Combo{} }",
+        "",
+        "type Combo struct{}",
+        "",
+        "func (c *Combo) Post(h ...any) *Combo { return c }"
+      ],
+      "web/context.go": [
+        "package web",
+        "",
+        "type Context struct {",
+        "\tIsSigned bool",
+        "\tDoer     *User",
+        "}",
+        "",
+        "type User struct{ IsAdmin bool }"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import \"example.com/shop/web\"",
+        "",
+        "func reqVisible(ctx *web.Context) {",
+        "\tif !isProfileVisibleToDoer(ctx, ctx.ContextUser, ctx.Doer) {",
+        "\t\tctx.NotFound()",
+        "\t\treturn",
+        "\t}",
+        "}",
+        "",
+        "func createOrder(ctx *web.Context) { store.Save(ctx.FormString(\"item\")) }",
+        "",
+        "func Routes() *web.Router {",
+        "\tm := web.NewRouter()",
+        "\tm.Group(\"/orders\", func() {",
+        "\t\tm.Post(\"\", createOrder)",
+        "\t}, reqVisible)",
+        "\treturn m",
+        "}",
+        "",
+        "func main() { serve(Routes()) }"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  }
+]

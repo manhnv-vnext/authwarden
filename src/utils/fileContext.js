@@ -90,6 +90,17 @@ export function isTestSource(relPath) {
   return isTestPath(p) || E2E_DIR.test(p) || TEST_FILE.test(p) || (/\.(?:spec|test)\.[cm]?[jt]sx?$/i.test(p) && !/(?:^|\/)pages\/api\//.test(p));
 }
 
+const bundledMemo = new WeakMap();
+/** swagger-ui.bundle.js, scalar.standalone.js: a library in one file, with lines nobody wrote by hand. */
+export function isBundled(file) {
+  if (!/^\.[cm]?js$/.test(file.ext || '')) return false;
+  if (!bundledMemo.has(file)) {
+    const text = readText(file) || '';
+    bundledMemo.set(file, text.length > 100000 && text.length / text.split('\n').length > 400);
+  }
+  return bundledMemo.get(file);
+}
+
 const HASH_COMMENT_EXTS = new Set(['.py', '.rb', '.sh', '.yml', '.yaml', '.tf', '.php', '.ex', '.exs']);
 const SLASH_COMMENT_EXTS = new Set([
   '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.cs', '.java', '.go', '.php', '.dart', '.kt', '.swift', '.rs'

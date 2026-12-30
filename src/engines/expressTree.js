@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { getCode, getSkeleton, balancedRange, braceBlocks, enclosingBlock, isTestSource, lineAt } from '../utils/fileContext.js';
+import { isBundled, getCode, getSkeleton, balancedRange, braceBlocks, enclosingBlock, isTestSource, lineAt } from '../utils/fileContext.js';
 import { JS_EXTS, argsOf, chainFrom, classesOf, escapeRe, expressionEnd, functionAt, literalAt, methodAt, propertiesOf, relOf, skipSpace, skipTypeArgs, startOfChain } from './frameworks/jsSource.js';
 import { createJsGuards } from './frameworks/jsGuards.js';
 import { walkRouters, stateOf } from './frameworks/routerTree.js';
@@ -50,7 +50,7 @@ const isBundle = (name, code) => /\.(?:min|bundle|chunk)\.[cm]?js$/.test(name) |
 const joinPaths = (a, b) => `${a.replace(/\/+$/, '')}/${b.replace(/^\/+/, '')}`;
 
 function buildTree(project, routedElsewhere) {
-  const files = [...project.filesByRel.values()].filter(f => JS_EXTS.has(f.ext));
+  const files = [...project.filesByRel.values()].filter(f => JS_EXTS.has(f.ext) && !isBundled(f));
   const guards = createJsGuards(project);
   const { names } = guards;
   const infos = new Map(); // file -> what is known about it
@@ -91,6 +91,25 @@ function buildTree(project, routedElsewhere) {
   };
 
   const blocksOf = (info) => info.blocks || (info.blocks = braceBlocks(info.skel));
+  /** The blocks an offset stands in, innermost first. */
+  const blocksAround = (info, at) => {
+    if (!info.nested) {
+      const all = [...blocksOf(info)].sort((a, b) => a[0] - b[0]);
+      const open = [];
+      info.nested = all.map((b, i) => {
+        while (open.length && all[open[open.length - 1]][1] < b[0]) open.pop();
+        const parent = open.length ? open[open.length - 1] : -1;
+        open.push(i);
+        return { block: b, parent };
+      });
+    }
+    let low = 0;
+    let high = info.nested.length;
+    while (low < high) { const mid = (low + high) >> 1; if (info.nested[mid].block[0] < at) low = mid + 1; else high = mid; }
+    const out = [];
+    for (let i = low - 1; i >= 0; i = info.nested[i].parent) if (at < info.nested[i].block[1]) out.push(info.nested[i].block);
+    return out;
+  };
   const scopeAt = (info, at) => enclosingBlock(blocksOf(info), at, info.skel.length);
   const classesIn = (info) => info.classes || (info.classes = /\bclass\b/.test(info.skel) ? classesOf(info.skel) : []);
   const classAt = (info, at) => classesIn(info).filter(c => c.open < at && at < c.close).sort((a, b) => b.open - a.open)[0] || null;
@@ -120,8 +139,7 @@ function buildTree(project, routedElsewhere) {
   /** The functions around an offset, innermost first: { open, names: [{ name, index, key }] }. */
   const functionsAround = (info, at) => {
     const out = [];
-    for (const [open, close] of blocksOf(info)) {
-      if (!(open < at && at < close)) continue;
+    for (const [open, close] of blocksAround(info, at)) {
       if (!info.functions.has(open)) info.functions.set(open, paramsBefore(info.skel, open));
       const fn = info.functions.get(open);
       if (fn) out.push({ ...fn, scope: [open, close] });

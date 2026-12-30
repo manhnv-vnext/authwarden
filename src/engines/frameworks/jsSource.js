@@ -310,21 +310,22 @@ function openBracket(text) {
   return depth > 0;
 }
 
+const blockEnds = new WeakMap(); // file -> Map(place -> end of the block around it)
 /** Whether the block around a declaration is still open at a later place, or it stands at the top of the file. */
-function sameScope(skel, at, seenFrom) {
-  let depth = 0;
-  for (let i = at; i < seenFrom; i++) {
-    const ch = skel[i];
-    if (ch === '{') depth++;
-    else if (ch === '}' && --depth < 0) return false;
+function sameScope(file, skel, at, seenFrom) {
+  if (!blockEnds.has(file)) blockEnds.set(file, new Map());
+  const known = blockEnds.get(file);
+  if (!known.has(at)) {
+    let depth = 0;
+    let i = at;
+    for (; i < skel.length; i++) {
+      if (skel[i] === '{') depth++;
+      else if (skel[i] === '}' && --depth < 0) break;
+    }
+    known.set(at, i < skel.length ? i : Infinity);
   }
-  if (at < seenFrom) return true;
   // Used before it is declared: fine at the top of the file
-  for (let i = at; i < skel.length; i++) {
-    if (skel[i] === '{') depth++;
-    else if (skel[i] === '}' && --depth < 0) return false;
-  }
-  return true;
+  return at < seenFrom ? known.get(at) >= seenFrom : known.get(at) === Infinity;
 }
 
 /** Looks names up across the files of a project. */
@@ -393,7 +394,7 @@ export function jsNames(project) {
     }
     const found = bindingsNamed(file, skel, name);
     // Of several with this name, one that can be seen from there: not a local of another function
-    const seen = found.length > 1 ? found.filter(m => sameScope(skel, m.index, Math.min(before, skel.length))) : found;
+    const seen = found.length > 1 ? found.filter(m => sameScope(file, skel, m.index, Math.min(before, skel.length))) : found;
     const near = seen.length ? seen : found;
     const best = near.filter(m => m.index < before).pop() || near[0];
     if (best) {
@@ -502,7 +503,7 @@ export function jsNames(project) {
   const textOf = (file, from, to, lookup = null, depth = 0) => {
     const skel = getSkeleton(file);
     const code = getCode(file);
-    to -= (skel.slice(from, to).match(/\s+as\s+(?:const|string)\s*$/) || [''])[0].length;
+    to -= (skel.slice(Math.max(from, to - 40), to).match(/\s+as\s+(?:const|string)\s*$/) || [''])[0].length;
     const plain = literalAt(skel, code, from, to);
     if (plain !== null) return plain;
     const named = (name) => {

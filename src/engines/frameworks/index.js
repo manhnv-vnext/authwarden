@@ -1,3 +1,4 @@
+import { isBundled } from '../../utils/fileContext.js';
 import { scanAspnet } from './aspnet.js';
 import { scanDjangoNinja } from './djangoNinja.js';
 import { scanGo } from './go.js';
@@ -27,6 +28,7 @@ const ENGINES = [scanHonoKoa, scanNest, scanTrpc, scanGraphql, scanSvelteKit, sc
 export function scanFrameworks(files, ctx) {
   ctx.routedFiles = ctx.routedFiles || new Set();
   ctx.mountFiles = ctx.mountFiles || new Map(); // file that serves the routes of an engine -> name of the framework
+  files = files.filter(f => !isBundled(f));
   return ENGINES.flatMap(engine => {
     const before = ctx.routes?.length || 0;
     try {

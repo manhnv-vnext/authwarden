@@ -37,6 +37,7 @@ const REFUSAL = /\b[45]\d\d\b|Unauthori[sz]ed|Forbidden|NotFound|Redirect|\b[eE]
 const SIGN_IN = /\b401\b|Unauthori[sz]ed|Unauthenticated|NotAuthenticated|[aA]uthErr|NoAuth/;
 const COMPARES = /(?:&&|\|\||[=!<>]=|(?<!<)<(?![-<])|(?<![->])>(?!>))/;
 const ANSWERS = /\.\s*(?:I?JSON|XML|HTML|String|Blob|Data|File|Render|Execute(?:Template)?|Encode|Write|WriteString|SendString|Stream)\s*\(/;
+const WRITES = /\bhttp\.(?:Error|Redirect|NotFound)\s*\(|\b(?:c|ctx|context)\s*\.\s*(?:\w*(?:Error|NotFound|Redirect|Forbidden|Unauthori[sz]ed|Denied)\w*|Status|(?:I?JSON|XML|HTML|String|Blob|PlainText|Render|WriteHeader|Write))\s*\(/;
 const REFUSED = /\b40[13]\b|Unauthori[sz]ed|Forbidden|NoAuth|[dD]enied/;
 const CHANGES = /(?<!\b(?:session|sess|log|logger|c|ctx|w|audit|cookie|cache|metrics|span)\s*)\.\s*(?:Delete|Destroy|Remove|Insert|Create|Update|Exec|Save)\w*\s*\(/;
 
@@ -152,6 +153,9 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
       if (Object.hasOwn(STATUS, code)) return [{ k: 'text', v: STATUS[code] }];
       if (/^http\.Method(\w+)$/.test(code)) return [{ k: 'text', v: code.slice(11).toUpperCase() }];
       if (own?.k === 'context' && segs.length === 1 && /^(?:Current)?(?:User|Session|Account|Claims|Auth|Viewer|Member|Principal|Identity)(?:I[dD])?$/.test(segs[0].name)) return [USER];
+      // ctx.IsSigned, ctx.Doer.IsAdmin on a context of the project's own
+      if (own?.k === 'context' && segs.length === 1 && /^(?:Is)?(?:Signed(?:In)?|Authenticated|LoggedIn)$/.test(segs[0].name)) return [{ k: 'bool', ...NO }];
+      if (own?.k === 'context' && segs[0].kind === 'field' && segs[0].name === 'Doer') return segs.length === 1 ? [USER] : segs.length === 2 && /^Is[A-Z]\w*(?:Admin|Owner)?$/.test(segs[1].name || '') ? [{ k: 'bool', ...NO }] : [USER];
       if (own?.k === 'session') return [/Values$/.test(code) || last.kind === 'index' ? (last.kind === 'index' ? USER : SESSION) : /IsNew$/.test(code) ? { k: 'bool', ...YES } : USER];
       if (last.kind === 'index' && /\bpublic|allow|skip|open|exempt|white/i.test(base)) {
         const list = valueOf(scope, from, from + base.length);
@@ -240,9 +244,16 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
       const asks = USER_NAME.test(name) && !NOT_ASKING.test(name);
       const found = go.lookup(scope, dotted).slice(0, 4).map(fn => given(fn, at.args, scope)?.map(x => asks && (x.k === 'other' || (x.k === 'bool' && x.v === 'U')) ? { ...x, asks } : x));
       if (found.length && found.every(x => x)) {
+        if (/visible|viewable|readable|public/i.test(name)) return [ASKED, ASKED];
         if (found.every(x => same(x, found[0]))) return found[0];
         return [OTHER, OTHER];
       }
+    }
+    // ctx.IsUserSiteAdmin(): a method of the project's own context
+    if (own?.k === 'context' && segs.length === 2 && scope.depth < 4) {
+      const [fn, more] = go.lookup(scope, dotted);
+      const out = fn && !more && fn.self ? given(fn, at.args, scope, own) : null;
+      if (out) return out;
     }
     // ExtractAPIKey(w, r, cfg)
     if (PURE.test(name) && has('context') && !has('raw', 'data') && USER_NAME.test(name)) return [ASKED, ASKED, ASKED];
@@ -251,8 +262,13 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     const whole = [...segs.filter(s => s.kind === 'call').flatMap(s => s.args)].map(r => valueOf(scope, ...r));
     const error = after.some(s => s.kind === 'field' && /^(?:Error|Err)$/.test(s.name)) || /^Err$/.test(name);
     if (whole.some(x => x.k === 'raw') && FINDS.test(dotted) && !/log|print/i.test(base)) return error ? [USER_ERR] : [USER, USER_ERR];
+    if (has('user') && /visible|viewable|readable|public/i.test(name)) return [ASKED, ASKED];
     if (!has('data') && has('context', 'raw', 'user', 'session') && USER_NAME.test(dotted) && !NOT_ASKING.test(name) && args.every(x => x.k !== 'function')) {
       if (NEGATIVE.test(name)) return [OTHER, OTHER];
+      // user_model.SearchUsers(ctx, options), IsProfileVisible(ctx, owner, doer): about users, not about who is asking
+      if (/^(?:Search|List|Count)|two_?factor|2fa/i.test(name) || (/^(?:Find|Get|Load|Query)\w*s$/.test(name) && args.some(x => x.k === 'other'))) return [OTHER, OTHER];
+      if (/visible|viewable|readable|public|scope/i.test(name)) return [ASKED, ASKED];
+      if (args.some((x, i) => x.k === 'other' && !literalAt(skel, ...at.args[i])) && !USER_NAME.test(name) && go.lookup(scope, dotted).length) return [ASKED, ASKED];
       // users.Get(ctx, id): what is looked up is not the caller; FromContext(ctx) is
       const plain = at.args.every((r, i) => args[i].k !== 'other' || !/(?:^|\.)(?:id|\w*(?:I[dD]|[eE]mail|[nN]ame|[sS]lug|[uU]uid))$/.test(skel.slice(...r)));
       if (plain) return ABSENT.test(name) ? [{ k: 'bool', ...YES }] : [USER, USER_ERR];
@@ -334,9 +350,10 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
   };
 
   /** What a function of the project returns to this caller: kinds of its values, or null when that cannot be told. */
-  const given = (fn, args, from) => {
+  const given = (fn, args, from, self = null) => {
     if (!fn.body) return null;
     const scope = { file: fn.file, fn, env: bind(from, fn.params, args, from), path: from.path, method: from.method, kind: from.kind, depth: from.depth + 1 };
+    if (self) scope.env.set(fn.self, self);
     const key = `${fn.file.relative}:${fn.at}:${[...scope.env.values()].map(v => `${v.k}${v.v ?? ''}${v.asks ? '?' : ''}${originOf(v)}`).join()}`;
     return once(key, scope, null, () => returned(scope, fn.body, fn.result));
   };
@@ -501,7 +518,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
   };
   /** Whether a block that is not taken would have carried on. */
   const quiet = (scope, walk, node) => {
-    const probe = newWalk(walk.mode, { gin: walk.gin, probe: true });
+    const probe = newWalk(walk.mode, { gin: walk.gin, plain: walk.plain, probe: true });
     const st = start();
     return inside({ ...scope }, probe, st, node, {}).falls && !probe.pass;
   };
@@ -647,7 +664,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     if (walk.mode === 'guard') keeps(scope, st, from, to);
     if (walk.mode === 'guard') onward(scope, walk, st, from, to);
     if (walk.gin && walk.mode === 'guard') {
-      if (/\.\s*Abort(?:With\w+)?\s*\(/.test(text)) st.aborted = st.forced ? 'user' : st.aborted || 'other';
+      if ((walk.plain ? WRITES : /\.\s*Abort(?:With\w+)?\s*\(/).test(text)) st.aborted = st.forced ? 'user' : st.aborted || 'other';
       else {
         // authHelper(c, minRole)
         const chain = chainOf(skel, ...(set ? set.value : [from, to]));
@@ -656,7 +673,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
           const dotted = [chain.base, ...chain.segs.filter(x => x.kind === 'field').map(x => x.name)].join('.');
           const [fn, more] = go.lookup(scope, dotted);
           if (fn?.body && !more && env(scope, chain.base)?.k !== 'context') {
-            const inner = newWalk('guard', { gin: true });
+            const inner = newWalk('guard', { gin: true, plain: walk.plain });
             const verdict = walked(inner, { ...scope, file: fn.file, fn, env: bind(scope, fn.params, call.args, scope), depth: scope.depth + 1 }, fn.body);
             if (verdict === 'stop') st.aborted = 'user';
             // abortWithMessage(c, 401, ...): always
@@ -717,7 +734,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     if (segs.length === i + 1 && !/HandlerFunc$/.test(dotted)) {
       const [fn, more] = go.lookup(scope, dotted);
       if (fn?.body && !more && fn.params.some(p => isContext(p.type)) && scope.depth < 4) {
-        const inner = newWalk('guard', { gin: walk.gin });
+        const inner = newWalk('guard', { gin: walk.gin, plain: walk.plain });
         const verdict = walked(inner, { ...scope, file: fn.file, fn, env: bind(scope, fn.params, segs[i].args, scope), depth: scope.depth + 1 }, fn.body);
         if (verdict === 'stop') walk.stop++; else if (verdict === 'maybe') { walk.stop++; walk.maybe++; } else passes(walk, st);
         return true;
@@ -822,7 +839,9 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     const inner = { ...scope, env: own };
     if (params.some(p => DIRECT.test(p.type) || OWN_CONTEXT.test(p.type))) {
       const gin = params.some(p => /\bgin\.Context\b/.test(p.type));
-      const w = newWalk('guard', { gin });
+      // func(ctx *Context) in a router of the project's own: the request goes on, unless this has answered it
+      const plain = !gin && params.length === 1 && OWN_CONTEXT.test(params[0].type) && ![...own.values()].some(v => v.k === 'next') && !/\.\s*Next\s*\(/.test(getSkeleton(inner.file).slice(...body));
+      const w = newWalk('guard', { gin: gin || plain, plain });
       const v = walked(w, inner, body);
       const leaves = w.leaves?.size ? { leaves: w.leaves } : {};
       return v === 'stop' ? { state: 'checked' } : v === 'maybe' ? { state: 'other', why: 'it only refuses under some conditions', ...leaves } : v === 'asked' ? { state: 'other', why: 'what it asks could not be read', ...leaves } : v === 'ended' && shuts(inner.file, body) ? SHUT : { state: 'open', ...leaves };

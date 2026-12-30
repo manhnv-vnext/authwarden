@@ -274,6 +274,29 @@ export function createGo(files) {
     }
     return null;
   };
+  /** The fields of a struct in their order: [{ name, type }]; null when it is not one of the project. */
+  const structFields = (dir, name) => {
+    for (const file of byDir.get(dir) || []) {
+      const at = (readText(file) || '').search(new RegExp(`^(?:type[ \\t]+|\\t)${name}[ \\t]+struct[ \\t]*\\{`, 'm'));
+      if (at === -1) continue;
+      const skel = getSkeleton(file);
+      const open = skel.indexOf('{', at);
+      return fieldsIn(skel, open, closeAt(skel, open));
+    }
+    return null;
+  };
+  const embedMemo = new Map();
+  /** Folders of the structs that structs of a folder embed: type Orders struct { *core.Controller } */
+  const embeds = (dir) => {
+    if (embedMemo.has(dir)) return embedMemo.get(dir);
+    const out = new Set();
+    embedMemo.set(dir, out);
+    for (const file of byDir.get(dir) || []) for (const m of (getSkeleton(file) || '').matchAll(/^\t\*?(\w+)\.([A-Z]\w*)[ \t]*$/gm)) {
+      const there = importsOf(file).get(m[1])?.dir;
+      if (there !== null && there !== undefined && there !== dir && structFields(there, m[2])) out.add(there);
+    }
+    return out;
+  };
   const fieldType = (dir, name) => {
     const key = `${dir}#${name}`;
     if (fieldMemo.has(key)) return fieldMemo.get(key);
@@ -393,7 +416,17 @@ export function createGo(files) {
   const all = () => [...functions.values()].flat();
   /** The folder that declares the type of a.b, as far as that can be told. */
   const typeFolder = (scope, dotted) => { const parts = dotted.split('.'); return typeOf(scope, parts, importsOf(scope.file).get(parts[0]))?.dir ?? null; };
-  return { files: own, byDir, dirOf, all, opened, importsOf, variable, lookup, functions, typeFolder, fieldType, declaredType, methodOfResult };
+  return { files: own, byDir, dirOf, all, opened, importsOf, variable, lookup, functions, typeFolder, fieldType, declaredType, methodOfResult, structFields, embeds };
+}
+
+/** The fields between the braces of a struct: `a, b string` gives two. */
+export function fieldsIn(skel, open, close) {
+  return split(skel, open + 1, close, '\n').flatMap(([a, b]) => split(skel, a, b, ';')).flatMap(([a, b]) => {
+    const m = /^(\w+(?:\s*,\s*\w+)*)\s+(\S[^`"]*)/.exec(skel.slice(a, b));
+    if (m) return m[1].split(',').map(name => ({ name: name.trim(), type: m[2].trim() }));
+    const alone = /^\*?(?:\w+\.)?(\w+)$/.exec(skel.slice(a, b).trim());
+    return alone ? [{ name: alone[1], type: skel.slice(a, b).trim() }] : [];
+  });
 }
 
 function lastTopLine(skel, index) {
@@ -431,10 +464,23 @@ export function textOf(go, file, from, to, depth = 0) {
  */
 export function chainOf(skel, from, to) {
   while (from < to && /[&*\s]/.test(skel[from])) from++;
+  // (&Orders{}).Register(g)
+  if (skel[from] === '(') {
+    const close = closeAt(skel, from, to);
+    const inner = chainOf(skel, from + 1, close);
+    if (!inner || inner.end < trim(skel, from + 1, close)[1]) return null;
+    const rest = close + 1 < to ? segmentsOf(skel, close + 1, to) : { segs: [], end: to };
+    return rest && { base: inner.base, segs: [...inner.segs, ...rest.segs], end: rest.end };
+  }
   const base = /^[A-Za-z_]\w*/.exec(skel.slice(from, from + 80));
   if (!base || base[0] === 'func') return null;
+  const rest = segmentsOf(skel, from + base[0].length, to);
+  return rest && { base: base[0], ...rest };
+}
+
+function segmentsOf(skel, from, to) {
   const segs = [];
-  let i = from + base[0].length;
+  let i = from;
   while (i < to) {
     const gap = /^\s*/.exec(skel.slice(i, i + 200))[0].length;
     const ch = skel[i];
@@ -458,7 +504,7 @@ export function chainOf(skel, from, to) {
       segs.push({ kind: 'field', name: name[0] });
       i += name[0].length;
     } else if (skel.slice(i, i + 3) === '...') i += 3;
-    else return i + gap >= to ? { base: base[0], segs, end: i } : null;
+    else return i + gap >= to ? { segs, end: i } : null;
   }
-  return { base: base[0], segs, end: i };
+  return { segs, end: i };
 }
