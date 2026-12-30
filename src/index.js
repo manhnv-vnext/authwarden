@@ -16,6 +16,7 @@ import { getLines, getCodeLines, readText } from './utils/fileContext.js';
 import { buildProjectAuthContext } from './engines/authContext.js';
 import { scanOsv } from './engines/osvScanner.js';
 import { scanConnexion } from './engines/connexionScanner.js';
+import { attachRequirements } from './routes/requirements.js';
 import { scanDjango } from './engines/djangoScanner.js';
 import { scanFrameworks } from './engines/frameworks/index.js';
 import { DEPENDENCY_FILES } from './engines/dependencies.js';
@@ -394,6 +395,7 @@ export async function runScan(targetPath = '.', options = {}) {
   }
 
   const routes = authCtx.routes;
+  attachRequirements(routes, filesByRel);
   const protectedRoutes = routes.filter(r => r.auth === 'protected').length;
   const unknownRoutes = routes.filter(r => r.auth === 'unknown').length;
 

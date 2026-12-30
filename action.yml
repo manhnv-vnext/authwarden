@@ -34,6 +34,10 @@ inputs:
     description: 'File path to write report'
     required: false
     default: ''
+  diff:
+    description: 'Compare the routes with this git ref (e.g. origin/main) and fail when a check was removed or a route is open to more callers. Needs fetch-depth: 0. Then `fail-on` takes names of changes, such as auth-removed,added-open'
+    required: false
+    default: ''
   staged:
     description: 'Whether to scan only staged git changes'
     required: false

@@ -7,7 +7,9 @@ import { printTerminalReport } from './reporters/terminalReporter.js';
 import { generateSarif, generateMarkdown, generateJson } from './reporters/sarifReporter.js';
 import { generateHtml } from './reporters/htmlReporter.js';
 import { colors } from './utils/colors.js';
-import { createStagedSnapshot, gitHooksDir } from './utils/git.js';
+import { CHANGES, DEFAULT_FAIL, TITLES, describe, diffMarkdown, diffRoutes } from './routes/diff.js';
+import { toOpenApi } from './routes/openapi.js';
+import { createRefSnapshot, createStagedSnapshot, gitHooksDir } from './utils/git.js';
 import { watchTree, isRelevantChange, coalesceRuns } from './utils/watcher.js';
 import { loadConfig } from './utils/config.js';
 import { saveBaseline, applyBaseline } from './utils/baseline.js';
@@ -35,11 +37,17 @@ export async function cli(args = []) {
     return listRules();
   }
 
-  const routesOnly = command === 'routes';
+  // The GitHub Action has no commands: its `diff` input asks for the comparison of routes
+  const diffBase = getArgValue(args, '--diff') || process.env.INPUT_DIFF || null;
+  const routesOnly = command === 'routes' || (!command && Boolean(diffBase));
+  if (diffBase && !routesOnly) {
+    console.error(colors.red('--diff compares routes: use "authwarden routes --diff <ref>".'));
+    return 2;
+  }
 
   // Parse options and positional target argument. A mistyped flag (--stagd) or a flag left
   // without its value must stop the run: ignoring it silently changes what gets scanned or gated.
-  const valFlags = new Set(['--format', '--output', '--fail-on', '--baseline', '--save-baseline', '--config']);
+  const valFlags = new Set(['--format', '--output', '--fail-on', '--baseline', '--save-baseline', '--config', '--diff']);
   const boolFlags = new Set(['--watch', '--staged', '--online', '--untrusted', '--verify', '--show-all']);
   const positionals = [];
   for (let i = 0; i < args.length; i++) {
@@ -144,12 +152,31 @@ export async function cli(args = []) {
     untrusted
   };
 
-  const FORMATS = ['terminal', 'html', 'sarif', 'markdown', 'md', 'json'];
+  const FORMATS = diffBase ? ['terminal', 'markdown', 'md', 'json']
+    : routesOnly ? ['terminal', 'markdown', 'md', 'json', 'openapi'] : ['terminal', 'html', 'sarif', 'markdown', 'md', 'json'];
   if (!FORMATS.includes(String(options.format).toLowerCase())) {
-    console.error(colors.red(`Unknown --format "${options.format}". Use one of: terminal, html, sarif, markdown, json.`));
+    console.error(colors.red(`Unknown --format "${options.format}". Use one of: ${FORMATS.filter(f => f !== 'md').join(', ')}.`));
     return 2;
   }
   options.format = String(options.format).toLowerCase();
+  if (diffBase) {
+    // `fail-on` of the action and of a config file is a severity: here only names of changes count
+    const asked = getArgValue(args, '--fail-on') || [process.env['INPUT_FAIL-ON'], process.env.INPUT_FAIL_ON].find(v => v && v.split(',').every(c => CHANGES.includes(c.trim())));
+    const failOn = asked === 'none' ? [] : asked ? asked.split(',').map(s => s.trim()).filter(Boolean) : DEFAULT_FAIL;
+    const wrong = failOn.find(c => !CHANGES.includes(c));
+    if (wrong) {
+      console.error(colors.red(`Unknown --fail-on "${wrong}". With --diff use: ${CHANGES.join(', ')}, or none.`));
+      return 2;
+    }
+    try {
+      return await runDiff(targetDir, diffBase, failOn, options);
+    } catch (err) {
+      console.error(colors.red(`Error during scan: ${err.message}`));
+      return 2;
+    } finally {
+      if (tempZipDir) fs.rmSync(tempZipDir, { recursive: true, force: true });
+    }
+  }
   const FAIL_LEVELS = ['critical', 'high', 'medium', 'low'];
   if (!FAIL_LEVELS.includes(String(options.failOn).trim().toLowerCase())) {
     console.error(colors.red(`Unknown --fail-on "${options.failOn}". Use one of: critical, high, medium, low.`));
@@ -304,12 +331,81 @@ async function startWatchMode(targetDir, options) {
   }
 }
 
+/** The routes of the working tree next to those of a git ref, or of a saved `routes --format json`. */
+async function runDiff(targetDir, base, failOn, options) {
+  let before;
+  let from = base;
+  if (/\.json$/i.test(base) && fs.existsSync(base)) {
+    before = JSON.parse(fs.readFileSync(base, 'utf8')).routes;
+    if (!Array.isArray(before)) throw new Error(`${base} is not a route inventory: save one with "authwarden routes --format json --output ${base}"`);
+  } else {
+    const snapshot = createRefSnapshot(targetDir, base);
+    if (snapshot.error) throw new Error(snapshot.error);
+    try {
+      before = (await runScan(snapshot.scanDir, options)).routes;
+    } finally {
+      snapshot.cleanup();
+    }
+    from = `${base} (${snapshot.commit.slice(0, 7)})`;
+  }
+  const { routes } = await runScan(targetDir, options);
+  const changes = diffRoutes(before, routes);
+  const failed = changes.filter(d => failOn.includes(d.change));
+  const markdown = () => diffMarkdown(changes, from);
+  if (options.format === 'terminal') printDiff(changes, from);
+  else {
+    const text = options.format === 'json' ? JSON.stringify({ base: from, failOn, failed: failed.length > 0, changes }, null, 2) : markdown();
+    if (options.output) {
+      fs.writeFileSync(path.resolve(options.output), text, 'utf8');
+      console.log(colors.green(`Report saved to ${options.output}`));
+    } else console.log(text);
+  }
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    try {
+      fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `\n\n${markdown()}\n`, 'utf8');
+    } catch {
+      // ignore if not writable
+    }
+  }
+  return failed.length ? 1 : 0;
+}
+
+function printDiff(changes, from) {
+  console.log('');
+  console.log(colors.bold(changes.length ? `${changes.length} route(s) changed since ${from}` : `No route changed its access since ${from}`));
+  console.log(colors.gray('─'.repeat(72)));
+  let last = null;
+  for (const d of changes) {
+    const paint = d.change === 'auth-removed' || d.change === 'access-widened' ? colors.red
+      : d.change === 'auth-unclear' || d.change === 'added-open' ? colors.yellow : colors.green;
+    if (d.change !== last) console.log(paint(`  ${TITLES[d.change]} (${d.change})`));
+    last = d.change;
+    console.log(`    ${colors.bold(d.method.padEnd(7))}${d.path}`);
+    console.log(colors.gray(`            ${d.file}:${d.line} · ${describe(d)}`));
+  }
+  console.log('');
+}
+
+/** Routes by what they ask of the caller: the lines of an access matrix. */
+function routesMarkdown(routes, summary) {
+  const cell = (text) => '`' + String(text).replace(/[\r\n]+/g, ' ').replace(/`/g, "'").replace(/\|/g, '\\|') + '`';
+  const out = ['## Route inventory', '', `${summary.total} routes: ${summary.protected} protected, ${summary.unprotected} without detected auth, ${summary.unknown} unknown.`, '', '| Route | State | Asks for | Where | Why |', '|---|---|---|---|---|'];
+  for (const r of routes) out.push(`| ${cell(`${r.method} ${r.path}`)} | ${r.proxyOnly ? 'proxy only' : r.auth} | ${(r.requires || []).map(cell).join(' ')} | ${cell(`${r.file}:${r.line}`)} | ${cell(r.evidence)} |`);
+  return [...out, ''].join('\n');
+}
+
 function printRoutes(scanResult, options) {
   const routes = scanResult.routes || [];
   const summary = scanResult.stats.routes || { total: 0, protected: 0, unprotected: 0, unknown: 0 };
 
-  if (options.format === 'json') {
-    const text = JSON.stringify({ summary, routes }, null, 2);
+  if (options.format !== 'terminal') {
+    let text;
+    if (options.format === 'json') text = JSON.stringify({ summary, routes }, null, 2);
+    else if (options.format === 'openapi') {
+      const { document, left } = toOpenApi(routes, { title: path.basename(path.resolve(scanResult.targetDir || '.')), version: VERSION });
+      text = JSON.stringify(document, null, 2);
+      if (left.length) console.error(colors.gray(`${left.length} route(s) without a URL of their own (GraphQL, tRPC, server functions) are not in the document.`));
+    } else text = routesMarkdown(routes, summary);
     if (options.output) {
       fs.writeFileSync(path.resolve(options.output), text, 'utf8');
       console.log(colors.green(`Route inventory saved to ${options.output}`));
@@ -333,7 +429,7 @@ function printRoutes(scanResult, options) {
     const status = r.proxyOnly ? colors.cyan('PROXY ONLY ')
       : r.auth === 'protected' ? colors.green('PROTECTED  ') : r.auth === 'unknown' ? colors.cyan('UNKNOWN    ') : colors.yellow('UNPROTECTED');
     console.log(`  ${status} ${colors.bold(r.method.padEnd(7))}${r.path}`);
-    console.log(colors.gray(`              ${r.file}:${r.line} · ${r.framework} · ${r.evidence}`));
+    console.log(colors.gray(`              ${r.file}:${r.line} · ${r.framework} · ${r.evidence}${r.requires ? ` · asks for ${r.requires.join(', ')}` : ''}`));
   }
   console.log('');
   console.log(colors.gray('  "Unprotected" means no auth was detected statically; public endpoints such as login or health checks are expected here.'));
@@ -363,7 +459,8 @@ ${colors.bold(colors.cyan('AuthWarden'))} - find the API routes that never check
 
 ${colors.bold('USAGE:')}
   authwarden scan [path] [options]
-  authwarden routes [path] [--format json]
+  authwarden routes [path] [--format json|markdown|openapi]
+  authwarden routes [path] --diff <ref> [--fail-on <changes>]
   authwarden init-hook
   authwarden rules
 
@@ -376,6 +473,9 @@ ${colors.bold('OPTIONS:')}
   --baseline <file>   Filter out historical findings from baseline file
   --save-baseline <f> Save current scan findings to baseline snapshot file
   --config <file>     Path to custom configuration file (.authwardenrc.json)
+  --diff <ref>        routes: who may call what, compared with a git ref or a saved routes.json.
+                      Exits with 1 on auth-removed and access-widened; --fail-on takes a list of
+                      auth-removed, access-widened, auth-unclear, added-open, added, auth-added, removed, none
   --staged            Scan only staged git changes (fast for pre-commit hooks)
   --online            Look up dependency versions on OSV.dev (sends package names and versions only)
   --untrusted         Treat the scanned repo as input only: ignore its config, rules/, inline
@@ -394,6 +494,8 @@ ${colors.bold('EXAMPLES:')}
   $ npx authwarden-cli scan . --online
   $ npx authwarden-cli scan --staged
   $ npx authwarden-cli routes . --format json --output routes.json
+  $ npx authwarden-cli routes . --format openapi --output openapi.json
+  $ npx authwarden-cli routes . --diff origin/main
   $ npx authwarden-cli init-hook
 `);
 }
