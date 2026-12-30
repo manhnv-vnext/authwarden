@@ -29,6 +29,7 @@ It is a static scanner without dependencies. It works offline wherever Node.js 1
 ```bash
 npx authwarden-cli routes .   # every route, and whether it checks the caller
 npx authwarden-cli scan .     # the findings; exits with 1 on high and critical ones
+npx authwarden-cli routes . --diff origin/main   # what this branch changes about who may call what
 ```
 
 There is nothing to set up. To install it for good, use `npm install -g authwarden-cli`; the command is then `authwarden`.
@@ -49,6 +50,28 @@ When in doubt, the answer is `unknown`, not `protected`. If a guard of your own 
 
 A Next.js route that is only checked in `proxy.ts` / `middleware.ts` is shown as `PROXY ONLY` (`"proxyOnly": true` in JSON). Next.js does not treat Proxy as an authorization boundary, so check the session in the handler as well.
 
+### What a route asks for
+
+Where a route names a role, permission, scope or policy, the list shows it: `asks for role:admin`, and `"requires": ["role:admin"]` in JSON. It is read from the declaration of the route (decorators, middleware arguments, the groups around it), so a rule that is set somewhere else is not in it. `--format markdown` prints all routes as a table, an access matrix to paste into a review.
+
+`--format openapi` writes the routes as an OpenAPI 3.1 document, for gateways, API clients and dynamic scanners. It has paths, methods, path parameters and whether the caller is checked; bodies and responses are not read from the code.
+
+### What a change does to access
+
+```bash
+npx authwarden-cli routes . --diff origin/main
+```
+
+This compares the working tree with the commit where the branch began, or with a file saved by `routes --format json`. It exits with 1 when a route lost its check (`auth-removed`) or still has one but no longer asks for a role, permission, scope or policy (`access-widened`), also for a `GET` route that has no finding of its own. `--fail-on` takes a list to choose others:
+
+| Change | Meaning |
+|:---|:---|
+| `auth-removed` | Was `protected`, is `unprotected` |
+| `access-widened` | Still `protected`, but open to more callers |
+| `auth-unclear` | The check that was there can no longer be shown |
+| `added-open` | A new route that is `unprotected` or `unknown` |
+| `added`, `auth-added`, `removed` | A new protected route, a new check, a route that is gone |
+
 ## Supported frameworks
 
 | Language | Frameworks |
@@ -56,9 +79,11 @@ A Next.js route that is only checked in `proxy.ts` / `middleware.ts` is shown as
 | **JavaScript, TypeScript** | Next.js (App Router, Pages Router, Server Actions), Express, Fastify, NestJS, Hono, Koa, SvelteKit, Nuxt / Nitro, React Router / Remix, TanStack Start, tRPC, GraphQL (Apollo Server, GraphQL Yoga, Mercurius, Pothos, Nexus, TypeGraphQL) |
 | **Python** | FastAPI, Flask, Django, Django REST Framework, Django Ninja, Connexion |
 | **Go** | net/http, Gin, Echo, Fiber, chi, gorilla/mux |
-| **PHP** | Laravel, Lumen |
+| **PHP** | Laravel, Lumen, Symfony |
 | **Ruby** | Ruby on Rails |
-| **Java, C#** | Spring Boot, ASP.NET Core (controllers and Minimal APIs) |
+| **Java, Kotlin, C#** | Spring Boot, Ktor, ASP.NET Core (controllers and Minimal APIs) |
+| **Rust** | Axum, Actix Web, Rocket |
+| **Elixir** | Phoenix, with LiveView |
 
 Guards are followed to where they are declared: `router.use(auth)`, a global NestJS guard, a FastAPI router dependency, a Rails `before_action`, a Spring `SecurityFilterChain`. [How routes are judged](https://github.com/manhnv-vnext/authwarden/blob/main/docs/how-routes-are-judged.md) has the details and the limits of each framework.
 
@@ -145,7 +170,18 @@ jobs:
           sarif_file: results.sarif
 ```
 
-Inputs: `path`, `format` (`terminal`, `html`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. The job summary always gets a Markdown table of the findings.
+To fail a pull request that opens a route to more callers, add a second step. It needs the history of the repository (`fetch-depth: 0` in `actions/checkout`):
+
+```yaml
+      - name: Compare access with the target branch
+        if: github.event_name == 'pull_request'
+        uses: manhnv-vnext/authwarden@v1
+        with:
+          diff: origin/${{ github.base_ref }}
+          fail-on: auth-removed,access-widened,added-open
+```
+
+Inputs: `path`, `diff`, `format` (`terminal`, `html`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. The job summary always gets a Markdown table of the findings.
 
 ### GitLab CI
 
@@ -186,12 +222,25 @@ npx authwarden-cli scan . --baseline .authwarden-baseline.json
 
 A finding matches the baseline by rule, file and code, not by line number, so moving code does not bring it back. One entry covers one finding: a second copy of the same line is reported.
 
+### Coding agents
+
+`authwarden mcp` is an [MCP](https://modelcontextprotocol.io) server, so that an agent can check the routes it has just written. It offers `list_routes`, `diff_routes` and `scan_findings`, only reads files below the directory it is started for, and opens no connection.
+
+```json
+{
+  "mcpServers": {
+    "authwarden": { "command": "npx", "args": ["-y", "authwarden-cli", "mcp", "."] }
+  }
+}
+```
+
 ## Options
 
 | Option | What it does |
 |:---|:---|
 | `--fail-on <level>` | Exit with 1 from this severity on: `critical`, `high` (default), `medium`, `low` |
-| `--format <type>` | `terminal` (default), `html`, `sarif`, `markdown`, `json` |
+| `--diff <ref>` | With `routes`: compare access with a git ref or a saved inventory, see [above](#what-a-change-does-to-access) |
+| `--format <type>` | `terminal` (default), `html`, `sarif`, `markdown`, `json`; with `routes` also `openapi`, and no `html` or `sarif` |
 | `--output <file>` | Write the report to a file |
 | `--baseline <file>`, `--save-baseline <file>` | Leave out known findings; save the current ones |
 | `--staged` | Scan what is staged in git, as it would be committed |
@@ -247,10 +296,11 @@ AuthWarden is narrow on purpose and meant to run beside them.
 | | [Semgrep CE](https://github.com/semgrep/semgrep) | [OWASP Noir](https://github.com/owasp-noir/noir) | [TruffleHog](https://github.com/trufflesecurity/trufflehog) | **AuthWarden** |
 |:---|:---:|:---:|:---:|:---:|
 | Lists all routes | — | ✓ | — | ✓ |
-| Frameworks for routes | — | about 290 | — | 28 |
+| Frameworks for routes | — | 294 | — | 34 |
 | Says whether a route checks the caller | custom rules | ✓ with taggers | — | ✓ |
-| Roles that may call a route | — | ✓ | — | — |
-| Access compared between two branches | — | ✓ | — | — |
+| Roles that may call a route | — | ✓ | — | ✓ named at the route |
+| Access compared between two branches | — | ✓ | — | ✓ |
+| OpenAPI export of the routes | — | ✓ | — | ✓ paths only |
 | Reports queries without an owner condition | custom rules | — | — | ✓ |
 | Understands syntax | ✓ | partly | n/a | — |
 | Checks whether a secret is live | paid | — | ✓ | ✓ five providers |

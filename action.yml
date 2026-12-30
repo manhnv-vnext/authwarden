@@ -1,5 +1,5 @@
 name: 'AuthWarden Security Scanner'
-description: 'Find API routes with missing authorization (BOLA/IDOR) in Next.js, Express, NestJS, FastAPI, Django, Go, Laravel, Rails, ...'
+description: 'Find API routes with missing authorization (BOLA/IDOR) in Next.js, Express, NestJS, FastAPI, Django, Go, Laravel, Symfony, Rails, Phoenix, Axum, ...'
 author: 'AuthWarden Contributors'
 branding:
   icon: 'shield'

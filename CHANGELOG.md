@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
+
+### Added
+- `authwarden routes --diff <ref>` compares who may call which route with a git ref or a saved inventory. It exits with 1 when a check was removed or a route is open to more callers; `--fail-on` chooses other changes. The GitHub Action has a `diff` input.
+- `requires`: the roles, permissions, scopes and policies named where a route is declared.
+- `routes --format openapi` (OpenAPI 3.1) and `routes --format markdown`.
+- `authwarden mcp`, an MCP server for coding agents.
+- Route inventory and missing-auth findings for **Symfony**, **Phoenix**, **Axum**, **Actix Web**, **Rocket** and **Ktor**.
+- The routes of Django REST Framework routers, one by one, with permission classes of the project and `get_permissions()`.
+
+### Changed
+- Go: middleware that leaves an error in the context, or asks another service about the token, is followed.
+- Next.js: `export const POST = wrapper(handler)` reads the named handler.
+- NestJS and FastAPI: global prefixes, and routers re-exported by `__init__.py`, are resolved in more places.
+- `routes` refuses `--format html` and `--format sarif`, which it used to ignore.
+
 ## 1.22.0
 
 Projects in these frameworks had no route inventory until now, so the first scan after the update can show new findings and fail a build that uses `--fail-on`.
