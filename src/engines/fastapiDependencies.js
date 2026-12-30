@@ -314,13 +314,34 @@ export function createPyDependencies(files, extraAuth = null) {
   };
 
   /**
+   * def get_current_user(token=Depends(scheme)): ... return None. Whatever its name says, it refuses nobody:
+   * it gives back None, raises nothing, and depends on nothing but schemes that let everybody in.
+   */
+  const refusesNobody = (d) => {
+    if (d?.index === undefined || !d.params) return false;
+    const fn = scopes.functionAt(d.file, d.index);
+    if (!fn) return false;
+    const skeleton = getSkeleton(d.file);
+    const from = d.index + skeleton.slice(d.index).indexOf(d.params) + d.params.length;
+    const line = skeleton.lastIndexOf('\n', d.index) + 1;
+    const indent = d.index - line;
+    const end = skeleton.slice(from).search(new RegExp(`\\n[ \\t]{0,${indent}}[^\\s)\\]}]`));
+    const body = skeleton.slice(from, end === -1 ? skeleton.length : from + end);
+    if (!/\breturn\s+None\b|\breturn[ \t]*(?:\n|$)/.test(body) || /\b(?:raise|abort|assert)\b/.test(body)) return false;
+    const asked = [...d.params.matchAll(/\b(?:Depends|Security)\s*\(\s*([\w.]*)/g)].map(m => m[1]);
+    if (asked.some(n => !schemesOf(d.file).has(n) && !definitionsOf(d.file, n).some(x => x?.scheme))) return false;
+    // what it calls may raise
+    return ![...body.matchAll(/(?<![\w.])([A-Za-z_][\w.]*)\s*\(/g)].some(m => /require|ensure|verify|check|enforce|authori[sz]e/i.test(m[1]) || definitionsOf(d.file, m[1]).some(x => x?.index !== undefined && /\braise\b/.test(getSkeleton(x.file).slice(x.index, x.index + 3000))));
+  };
+
+  /**
    * Schemes among the names a text depends on, also when they are imported. They only look for a
    * credential (or not even that, with auto_error=False), so they say nothing about the user.
    */
   const schemesIn = (file, text) => {
     const local = schemesOf(file);
     const names = [...text.matchAll(DEPENDS_ON)].map(m => m[1]);
-    return new Set([...local, ...names.filter(n => !local.has(n) && definitionsOf(file, n).some(d => d?.scheme))]);
+    return new Set([...local, ...names.filter(n => !local.has(n) && definitionsOf(file, n).some(d => d?.scheme || refusesNobody(d)))]);
   };
 
   /** True when an alias such as TokenDep is known to accept anonymous callers, whatever its name says. */

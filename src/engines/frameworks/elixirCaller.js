@@ -174,7 +174,8 @@ const found = (auth, evidence) => ({ auth, evidence });
  * `doubt`: it could not be told, or depends on something else.
  */
 export function createElixirCaller(ex, extraAuth) {
-  const HALT = /\bhalt\b(?!ed)/;
+  // basic_auth(conn, username: ..., password: ...) of Plug.BasicAuth halts by itself
+  const HALT = /\bhalt\b(?!ed)|(?<![\w:])basic_auth\s*\(/;
   const outcomeOf = (range, file, mod, ctx) => {
     const list = ex.statements(file, range[0], range[1]);
     if (!list.length) return 'pass';
@@ -309,7 +310,14 @@ export function createElixirCaller(ex, extraAuth) {
   const run = (list, halt, first = null, last = null) => {
     const asked = { v: false };
     const out = clauses(list, { halt, first, last, depth: 0, seen: new Set([list]), asked });
-    return { out, asked: asked.v, may: mayHalt(list, halt) };
+    return { out, asked: asked.v, may: mayHalt(list, halt), unverified: unverified(deep(list)) };
+  };
+  /** It takes a credential out of the request, and any would do */
+  const unverified = (text) => {
+    if (/\bpeek_(?:payload|claims|protected)\b/.test(text)) return 'reads a token without verifying it';
+    if (!/\bget_req_header\b|\breq_headers\b|\breq_cookies\b|\bconn\.params\b/.test(text) || /\bcurrent_\w+|\bbasic_auth\b/.test(text)) return null;
+    const rest = text.replace(/\b(?:get_req_header|get_session|get_resp_header|fetch_\w*(?:cookies|session|params))\b/g, '');
+    return /\w*(?:verif|valid|decode|decrypt|compare|authenticate|authori[sz]e|lookup|find|fetch|load|check|exchange|introspect|_by_?)\w*[?!]?\s*\(|\bget\w*\s*\(|\bRepo\.|==/.test(rest.replace(/\b(?:Map|Keyword|Application|System)\.\w+[?!]?\s*\(/g, '')) ? null : 'only looks whether there is a credential';
   };
   /** Is there a halt anywhere in it, or in what it calls? */
   const reach = new Map();
@@ -329,7 +337,7 @@ export function createElixirCaller(ex, extraAuth) {
 
   const answer = (r, label, where) => {
     if (!r.may) return null;
-    if (r.out === 'stop' && r.asked) return found('protected', `${label} (${where})`);
+    if (r.out === 'stop' && r.asked) return r.unverified ? found('unknown', `${label} ${r.unverified}`) : found('protected', `${label} (${where})`);
     if (r.out === 'pass' || !r.asked) return null;
     return found('unknown', `${label} halts some requests, and could not be shown to halt those of callers who are not signed in`);
   };

@@ -544,6 +544,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null } = {}) 
     const self = e.obj.k === 'var' && e.obj.name === 'this';
     const o = value(e.obj, st);
     const args = e.args.map(a => value(a.e, st));
+    // Doctrine: $em->remove($order); $this->entityManager->flush();
+    if (/^(?:persist|remove|flush)$/.test(name) && /^(?:em|om|\w*(?:entity|object|document)_?manager|manager|doctrine)$/i.test(e.obj.name || '')) { wrote(st, e); return CHOICE; }
     if (!name) return CHOICE;
     const low = name.toLowerCase();
     if (o.nul && o.why === 'caller' && !o.soft) { if (e.safe) return NOBODY; return stop(st, 'null'); }

@@ -179,7 +179,7 @@ function readProviders(files) {
           const from = v.index + v[0].length - 1;
           const inner = body.slice(from, closeOf(body, from) + 1);
           // null, a lookup, or the session itself: somebody can be refused. UserIdPrincipal(it.name) alone: nobody is
-          const decides = /\bnull\b|\?\.|\?:|\bif\b|\bwhen\b|\btakeIf\b/.test(inner);
+          const decides = /\bnull\b|\?\.|\?:|\bif\b|\bwhen\b|\btakeIf\b|\w\s*\[[^\]]*\]/.test(inner);
           const looks = /\b(?:find|get|verify|check|validate|authenticate|lookup|auth|load|by)\w*\s*\(/i.test(inner);
           state = decides || looks ? 'checked' : m[1] === 'session' ? 'checked' : 'open';
         }

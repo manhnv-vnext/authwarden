@@ -142,6 +142,9 @@ export function scanNest(files, ctx) {
       if ((passed || used) && !/\bcatch\s*(?:\([^)]*\)\s*)?\{[^{}]*\breturn\s+true\b/.test(body)) return plain('checked', rest);
       return plain('partly', { ...rest, why: `${cls.name} does not always pass on the answer of the guard it extends` });
     }
+    // const valid = this.auth.validate(token); if (!valid) throw ...: a promise is always there
+    const unawaited = refuses && promiseTested(body);
+    if (unawaited) return plain('partly', { ...rest, why: `${cls.name} tests the promise of ${unawaited}(), which is not awaited` });
     const judged = judgeMethod(file, cls, run, { more: ['request.user', 'req.user'].map(n => n.replace('.', '\\??\\.')) });
     // if (request.headers['x-debug']) return true: whoever writes that gets in
     const early = [...body.matchAll(/\bif\s*\(/g)].some(m => {
@@ -164,6 +167,26 @@ export function scanNest(files, ctx) {
     if (caller && (AUTHISH.test(cls.name) || /\b(?:Unauthorized|Forbidden)\w*Exception\b/.test(code))) return plain('checked', rest);
     if (caller || AUTHISH.test(cls.name)) return plain('partly', rest);
     return asksElsewhere(file, cls, from, to) ? plain('other', rest) : plain('open');
+  };
+
+  /** The name of an async method of the project whose promise is tested as if it were the answer, or null */
+  const promiseTested = (body) => {
+    const isAsync = (name) => {
+      let all = 0;
+      let waits = 0;
+      for (const f of files) {
+        const skel = getSkeleton(f);
+        if (!skel.includes(name)) continue;
+        for (const m of skel.matchAll(new RegExp(`(?:^|\\n)[ \\t]*((?:(?:public|private|protected|static|override|async)\\s+)*)${escapeRe(name)}\\s*\\([^()]*\\)\\s*(?::\\s*([^{;=]+))?\\{`, 'g'))) { all++; if (/\basync\b/.test(m[1]) || /^Promise\s*</.test(m[2] || '')) waits++; }
+      }
+      return all > 0 && all === waits;
+    };
+    for (const m of body.matchAll(/\b(?:const|let)\s+(\w+)\s*(?::[^=;]+)?=\s*this\s*\.\s*(?:\w+\s*\.\s*)*(\w+)\s*\(/g)) {
+      const v = escapeRe(m[1]);
+      if (new RegExp(`\\bif\\s*\\(\\s*!\\s*${v}\\s*\\)`).test(body) && !new RegExp(`\\bawait\\s+${v}\\b|\\b${v}\\s*\\.\\s*then\\b|\\breturn\\s+${v}\\b`).test(body) && isAsync(m[2])) return m[2];
+    }
+    for (const m of body.matchAll(/\bif\s*\(\s*!\s*this\s*\.\s*(?:\w+\s*\.\s*)*(\w+)\s*\(/g)) if (isAsync(m[1])) return m[1];
+    return null;
   };
 
   /**

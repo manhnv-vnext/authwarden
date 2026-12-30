@@ -2,11 +2,11 @@ import { getCode, getSkeleton } from '../../utils/fileContext.js';
 import { closeOf, relOf } from './jsSource.js';
 import { chainAt, split } from './rust.js';
 
-const REFUSES = /\bUNAUTHORIZED\b|\bFORBIDDEN\b|\b(?:Error)?Unauthori[sz]ed\b|\bForbidden\b|\bNot_?Logged_?In\b|\bIncorrectLogin\b|\bUnauthenticated\b|\b(?:Missing|Invalid|Bad|Wrong|No|Expired)_?(?:Auth\w*|Token|Credentials?|Session|Jwt|Login|Key|ApiKey|Bearer)\b|\bAccessDenied\b|\bAuthError\b|\bPermissionDenied\b|\bfrom_u16\s*\(\s*40[13]\s*\)|\berr_handler!|\bRedirect::(?:to|temporary|to_login)\b/i;
+const REFUSES = /\bUNAUTHORIZED\b|\bFORBIDDEN\b|\b(?:Error)?Unauthori[sz]ed\b|\bForbidden\b|\bNot_?Logged_?In\b|\bIncorrectLogin\b|\bUnauthenticated\b|\b(?:Missing|Invalid|Bad|Wrong|No|Expired)_?(?:Auth\w*|Token|Credentials?|Session|Jwt|Login|Key|ApiKey|Bearer)\b|\bAccessDenied\b|\bAuth(?:entication)?Error\b|\bPermissionDenied\b|\bfrom_u16\s*\(\s*40[13]\s*\)|\berr_handler!|\bRedirect::(?:to|temporary|to_login)\b/i;
 const ASKS = /\bAUTHORIZATION\b|"(?:authorization|x-api-key|api-key|x-auth-token|x-[\w-]*(?:token|secret|key))"|\bcookies?\b|\bsession|\btoken|\bbearer\b|\bjwt\b|\bclaims\b|\bapi_?key|\bcurrent_?user|\bextensions(?:_mut)?\s*\(\)\s*\.\s*get\b/i;
 const CHECKS = /\b\w*(?:decode|verify|valid|compare|ct_eq|constant_time|authenticate|lookup|find|fetch|load|select|query|get_user|get_session|by_token|by_id|check)\w*\s*(?:::<[^>]*>)?\s*[(!]|[!=]=|\bextensions(?:_mut)?\s*\(\)|\bget_private\b|\bsession\b/i;
-const SETTING = /\bif\s+!?\s*[\w.:]*(?:config|settings?|cfg|opts|options)\b[\w.:()]*|\b(?:disable|enable|skip|no)_?auth\w*|\bauth_(?:disabled|enabled|required)|\bcfg!\s*\(|\benv::var\b|\bdebug_assertions\b/i;
-const ANYBODY = /\bOk\s*\(\s*(?:(?:Self|\w+)\s*(?:\(|\{[^{}]*?:)?\s*)?None\b|\bunwrap_or_default\s*\(|\bDefault::default\s*\(|\banonymous\b|\bguest\b|\bOutcome::Success\s*\(\s*(?:\w+\s*\(\s*)?None\b/i;
+const SETTING = /\bif\s+!?\s*[\w.:]*(?:config|settings?|cfg|opts|options)\b[\w.:()]*|\b(?:disable|enable|skip|no)_?auth\w*|\bauth_(?:disabled|enabled|required)|\bcfg!\s*\(|\benv::var\b(?!\s*\([^()]*\)\s*(?:\?|\.\s*(?:expect|unwrap|map_err|context|with_context|ok_or(?:_else)?)\s*\())|\bdebug_assertions\b/i;
+const ANYBODY = /\bOk\s*\(\s*(?:(?:Self|\w+)\s*(?:\(|\{[^{}]*?:)?\s*)?None\b|(?<!<\s*\w*Config\s*>\s*\(\s*\)\s*\.\s*cloned\s*\(\s*\)\s*\.\s*)\bunwrap_or_default\s*\(|\bDefault::default\s*\(|\banonymous\b|\bguest\b|\bOutcome::Success\s*\(\s*(?:\w+\s*\(\s*)?None\b/i;
 const CALLER_TYPE = /user|claims|auth|identity|session|principal|account|token|jwt|bearer|admin|login|member|operator|caller/i;
 const HARMLESS = /^(?:TraceLayer|CorsLayer|CompressionLayer|DecompressionLayer|TimeoutLayer|Cors|Logger|Compress|NormalizePath|SessionMiddleware|SessionManagerLayer|AuthManagerLayerBuilder|IdentityMiddleware|Extension|DefaultBodyLimit|RequestBodyLimitLayer|SetResponseHeaderLayer|SetRequestIdLayer|PropagateRequestIdLayer|SetSensitive\w+|GovernorLayer|Governor|CatchPanicLayer|ConcurrencyLimitLayer|RateLimitLayer|TracingLogger|ErrorHandlers|DefaultHeaders|PrometheusMetrics\w*|HandleErrorLayer|BufferLayer|LoadShedLayer|OtelAxumLayer|OtelInResponseLayer|CookieManagerLayer|MethodOverrideLayer|NormalizePathLayer|CsrfLayer|Condition|RequestTracing)$/;
 const NEXT = /\bnext\s*\.\s*(?:run|call|clone)\s*\(|\b(?:service|svc|inner|srv)\s*\.\s*call\s*\(/g;
@@ -57,7 +57,15 @@ export function createRustCaller(project, extraAuth) {
       out.push(at);
     };
     const text = code.slice(open, close);
-    for (const m of text.matchAll(new RegExp(REFUSES.source, 'gi'))) add(open + m.index);
+    for (const m of text.matchAll(new RegExp(REFUSES.source, 'gi'))) {
+      const at = open + m.index;
+      const before = skel.slice(Math.max(open, skel.lastIndexOf(';', at), skel.lastIndexOf('{', at), skel.lastIndexOf('}', at)) + 1, at);
+      // tracing::warn!("unauthorized request"), let message = "unauthorized": nobody is refused by that
+      if (/\b(?:trace|debug|info|warn|error|event|e?println|instrument|span)!\s*\([^)]*$/.test(before)) continue;
+      const word = /\w+/.exec(m[0]);
+      if (!/\w/.test(skel[at + (word?.index || 0)] || '') && !/\bErr\s*\(|\breturn\b|\bok_or|\bmap_err\b|\b(?:bail|anyhow|ensure|err_handler|abort)!|Response|Status|Error|Outcome/.test(before)) continue;
+      add(at);
+    }
     // authenticate(&headers).await?
     for (const m of skel.slice(open, close).matchAll(/(?<![\w!])((?:\w+::)*[a-z_]\w*)\s*\(/g)) {
       const end = closeOf(skel, open + m.index + m[0].length - 1);
@@ -84,7 +92,7 @@ export function createRustCaller(project, extraAuth) {
     return out;
   };
   /** What a refusing body leaves open: a reason, or null */
-  const loophole = (file, range, text) => SETTING.test(deciding(file, range)) ? 'may be switched off by a setting' : ANYBODY.test(deciding(file, range)) ? 'also lets callers through without a user' : !CHECKS.test(text) ? 'was not seen to verify the credential' : null;
+  const loophole = (file, range, text) => /insecure_(?:disable_signature|decode)|\bdangerous\w*::insecure|\bdecode_header\b(?![\s\S]*\bdecode\s*(?:::<|\())/.test(text) ? 'reads a token without verifying it' : SETTING.test(deciding(file, range)) ? 'may be switched off by a setting' : ANYBODY.test(deciding(file, range)) ? 'also lets callers through without a user' : !CHECKS.test(text) ? 'was not seen to verify the credential' : null;
 
   /** The body of a middleware, up to where it hands the request on */
   const middleware = (file, range, label, nextRe = NEXT) => {

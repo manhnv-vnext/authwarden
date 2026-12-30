@@ -299,6 +299,19 @@ function axumTrees(project) {
       if (!seen.has(head)) { seen.clear(); routes = evaluate(file, m.index, seen); }
       trees.push({ head, seen, routes });
     }
+    // let app = web::router().layer(...), fn app() -> Router { api::router().layer(...) }
+    const starts = [...skel.matchAll(/\blet\s+(?:mut\s+)?\w+\s*(?::[^=;]*)?=\s*(?=(?:\w+::)*\w+\s*\()/g)].map(m => m.index + m[0].length);
+    for (const fn of [...project.functions.values()].flat()) if (fn.file === file && fn.body && /Router/.test(fn.result)) { const tail = tailOf(skel, fn.body); if (tail !== null && tail !== undefined) starts.push(tail); }
+    for (const start of starts) {
+      if (start > project.tests.get(file) || done.has(start)) continue;
+      const chain = chainAt(skel, start);
+      const made = chain?.args && !chain.bang ? project.resolve(file, chain.head) : null;
+      if (!made?.body || !/Router/.test(made.result) || !chain.calls.length) continue;
+      done.add(start);
+      const seen = new Set();
+      const routes = evaluate(file, start, seen);
+      if (routes.length) trees.push({ head: `${relOf(file)}:${start}`, seen, routes });
+    }
   }
   return trees;
 }

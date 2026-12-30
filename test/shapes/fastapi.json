@@ -2803,8 +2803,8 @@
       ]
     },
     "result": [
-      "POST /orders unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -3741,8 +3741,8 @@
       ]
     },
     "result": [
-      "POST /orders unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
