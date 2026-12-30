@@ -15,8 +15,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         node-version: [18.x, 20.x, 22.x, 24.x]
+        # One job on macOS: GitHub often has no runner for four, and cancels the ones that wait too long
+        include:
+          - os: macos-latest
+            node-version: 24.x
 
     steps:
       - uses: actions/checkout@v4
