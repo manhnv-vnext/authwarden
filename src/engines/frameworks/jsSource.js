@@ -278,6 +278,22 @@ const importMemo = new WeakMap(); // file -> { packages, bindings }, for one pro
 
 const namedMemo = new WeakMap(); // file -> Map(name -> matches)
 
+/** The places in front of a name where a declaration of it may start: const, function *, exports., class; or a comma. */
+function startsOf(skel, name) {
+  const heads = [];
+  let comma = false;
+  for (let at = skel.indexOf(name); at !== -1; at = skel.indexOf(name, at + name.length)) {
+    if (/[\w$]/.test(skel[at + name.length] || '')) continue;
+    let i = at - 1;
+    while (i >= 0 && /\s/.test(skel[i])) i--;
+    if (skel[i] === ',') comma = true;
+    if (skel[i] !== '*' && skel[i] !== '.' && !(i < at - 1 && /[trns]/.test(skel[i] || ''))) continue;
+    const m = /\b(?:const|let|var|class|(?:async\s+)?function\s*\*?|exports\s*\.)$/.exec(skel.slice(Math.max(0, i - 60), i + 1));
+    if (m) heads.push(Math.max(0, i - 60) + m.index);
+  }
+  return { heads, comma };
+}
+
 /** Where a file declares a name: matches of `const x =`, `function x(`, `exports.x =`, `class x`. */
 function bindingsNamed(file, skel, name) {
   if (!namedMemo.has(file)) namedMemo.set(file, new Map());
@@ -285,11 +301,17 @@ function bindingsNamed(file, skel, name) {
   if (known.has(name)) return known.get(name);
   const word = escapeRe(name);
   const found = [];
-  if (skel.includes(name)) {
-    found.push(...skel.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${word}(?![\\w$])\\s*(?::(?:[^=;]|=>)+?)?=(?![=>])\\s*|\\b(?:async\\s+)?function\\s*\\*?\\s*${word}\\s*(?:<[^(]*>)?\\(|\\bexports\\s*\\.\\s*${word}\\s*=(?![=>])\\s*|\\bclass\\s+${word}(?![\\w$])`, 'g')));
+  const { heads, comma } = startsOf(skel, name);
+  if (heads.length || comma) {
+    const declares = heads.length ? new RegExp(`\\b(?:const|let|var)\\s+${word}(?![\\w$])\\s*(?::(?:[^=;]|=>)+?)?=(?![=>])\\s*|\\b(?:async\\s+)?function\\s*\\*?\\s*${word}\\s*(?:<[^(]*>)?\\(|\\bexports\\s*\\.\\s*${word}\\s*=(?![=>])\\s*|\\bclass\\s+${word}(?![\\w$])`, 'y') : null;
+    for (const at of heads) {
+      declares.lastIndex = at;
+      const m = declares.exec(skel);
+      if (m) found.push(m);
+    }
     // var a = 1,
     //     name = require('./x');
-    if (!found.length) {
+    if (!found.length && comma) {
       for (const m of skel.matchAll(new RegExp(`,(\\s*)${word}\\s*=(?![=>])\\s*`, 'g'))) {
         const head = skel.slice(Math.max(0, m.index - 3000), m.index).match(/\b(?:const|let|var)\s[^;]*$/);
         if (head && !openBracket(head[0])) found.push(Object.assign([m[0].slice(1 + m[1].length)], { index: m.index + 1 + m[1].length }));

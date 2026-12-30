@@ -541,16 +541,22 @@ export function scanSAST(file) {
   const docLines = file.ext === '.py' ? pythonDocstringLines(content) : null;
   const relPath = file.relative.replace(/\\/g, '/');
 
+  // Lines of code: no comments, docstrings, or patterns of a rule
+  const usable = [];
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    const line = codeLines[i] ?? lines[i];
+    if (!line.trim() || docLines?.has(i) || trimmed.startsWith('//') || trimmed.startsWith('#') || trimmed.startsWith('/*') || trimmed.startsWith('*') || /^\s*(?:regex|pattern)\s*[:=]/i.test(line)) continue;
+    usable.push({ i, line, trimmed });
+  }
+
   // 1. Direct Pattern Rules
   for (const rule of SAST_RULES) {
     if (!rule.languages.includes(file.ext)) continue;
 
-    for (let i = 0; i < lines.length; i++) {
-      const trimmed = lines[i].trim();
-      const line = codeLines[i] ?? lines[i];
-      if (!line.trim() || docLines?.has(i) || trimmed.startsWith('//') || trimmed.startsWith('#') || trimmed.startsWith('/*') || trimmed.startsWith('*') || /^\s*(?:regex|pattern)\s*[:=]/i.test(line)) {
-        continue;
-      }
+    for (const { i, line, trimmed } of usable) {
+      const hit = line.match(rule.regex);
+      if (!hit) continue;
 
       if (rule.id === 'SAST-006' && (/DOMPurify\.sanitize/i.test(line) || (line.includes('__html') && isSanitized(line, codeLines.join('\n'))))) {
         continue;
@@ -573,29 +579,26 @@ export function scanSAST(file) {
         continue;
       }
 
-      const hit = line.match(rule.regex);
-      if (hit && rule.id === 'SAST-001' && !rule.regex.test(withoutSafeSql(line, codeLines.join('\n')))) continue;
+      if (rule.id === 'SAST-001' && !rule.regex.test(withoutSafeSql(line, codeLines.join('\n')))) continue;
       // `verify=False` is Python's requests/httpx keyword; the rule is case-insensitive for the other
       // forms, so without this `const verify = false` in JS or C# would count
-      if (hit && rule.id === 'SAST-008' && /^verify\b/i.test(hit[0]) && (file.ext !== '.py' || !/False/.test(hit[0]))) continue;
-      if (hit && rule.id === 'SAST-004' && !/\breq\.|\brequest\.|\$_(?:GET|POST|REQUEST)/.test(line) && hasFixedHost(line.slice(hit.index), codeLines.join('\n'))) continue;
-      if (hit) {
-        // Nothing on the line comes from a request: worth a look, not an open door
-        const lower = (rule.id === 'SAST-001' && ONE_OFF_SQL.test(relPath) && !/\breq\.|\brequest\.|\$_(?:GET|POST|REQUEST)/.test(line)) ||
-          // CSS in a <style> element runs no script in the browser; it can leave the element only when the server renders it
-          (rule.id === 'SAST-006' && /<style\b[^>]*$/.test(lines.slice(Math.max(0, i - 2), i).join(' ') + ' ' + line.slice(0, hit.index)));
-        findings.push({
-          ruleId: rule.id,
-          severity: lower ? 'MEDIUM' : rule.severity,
-          ...(lower ? { confidence: 'LOW' } : {}),
-          title: rule.title,
-          file: relPath,
-          line: i + 1,
-          snippet: trimmed,
-          description: rule.description,
-          remediation: rule.remediation
-        });
-      }
+      if (rule.id === 'SAST-008' && /^verify\b/i.test(hit[0]) && (file.ext !== '.py' || !/False/.test(hit[0]))) continue;
+      if (rule.id === 'SAST-004' && !/\breq\.|\brequest\.|\$_(?:GET|POST|REQUEST)/.test(line) && hasFixedHost(line.slice(hit.index), codeLines.join('\n'))) continue;
+      // Nothing on the line comes from a request: worth a look, not an open door
+      const lower = (rule.id === 'SAST-001' && ONE_OFF_SQL.test(relPath) && !/\breq\.|\brequest\.|\$_(?:GET|POST|REQUEST)/.test(line)) ||
+        // CSS in a <style> element runs no script in the browser; it can leave the element only when the server renders it
+        (rule.id === 'SAST-006' && /<style\b[^>]*$/.test(lines.slice(Math.max(0, i - 2), i).join(' ') + ' ' + line.slice(0, hit.index)));
+      findings.push({
+        ruleId: rule.id,
+        severity: lower ? 'MEDIUM' : rule.severity,
+        ...(lower ? { confidence: 'LOW' } : {}),
+        title: rule.title,
+        file: relPath,
+        line: i + 1,
+        snippet: trimmed,
+        description: rule.description,
+        remediation: rule.remediation
+      });
     }
   }
 

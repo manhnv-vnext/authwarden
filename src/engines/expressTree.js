@@ -597,7 +597,7 @@ function buildTree(project, routedElsewhere) {
       const open = skel.slice(at).match(/^(?:require\s*\([^)]*\)\s*(?:\.\s*Router\s*)?|[\w$.\s]+?(?:<[^()]*>\s*)?)\(/);
       if (open) read(node, null, balancedRange(skel, at + open[0].length - 1)[1] + 1);
     }
-    for (const m of skel.matchAll(/([\w$]+)\s*\??\s*:\s*(?:Fastify\w*|Express|Application|I?Router)\b/g)) wanted.add(m[1]);
+    if (/Fastify|Express|Application|Router/.test(skel)) for (const m of skel.matchAll(/(?<![\w$])([\w$]+)\s*\??\s*:\s*(?:Fastify\w*|Express|Application|I?Router)\b/g)) wanted.add(m[1]);
     for (const m of skel.matchAll(/\.\s*register\s*\(\s*(?:async\s+)?(?:function\s*[\w$]*\s*)?(?:\(\s*([\w$]+)|([\w$]+)\s*=>)/g)) wanted.add(m[1] || m[2]);
     // registerRoutes(app): the function adds routes to the router it is given
     for (const m of skel.matchAll(/[(,{]\s*(this\s*\.\s*)?([A-Za-z_$][\w$]*)(?=\s*[,)}]|\s+as\s)/g)) {

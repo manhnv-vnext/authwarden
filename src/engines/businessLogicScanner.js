@@ -10,6 +10,17 @@ import { readText, getLines, getCodeLines, isTestPath } from '../utils/fileConte
  * - LOGIC-005: Client-Only Logout / Missing Server Session Revocation
  */
 
+/** A line of a rule or a lesson about the flaw, not the flaw. */
+const isSample = (line) => /^\s*['"`]/.test(line) || /(?:vulnerableCode|content|example|sample|snippet|pattern|description|hypothesis|title|lineNumber|isTarget)\s*[:=]/i.test(line);
+
+let moneyText = null;
+let moneyFound = false;
+/** Whether a file has a balance or a coupon at all; asked for each of its lines. */
+const hasMoney = (content) => {
+  if (content !== moneyText) [moneyText, moneyFound] = [content, /balance|coupon/i.test(content)];
+  return moneyFound;
+};
+
 const LOGIC_RULES = [
   {
     id: 'LOGIC-001',
@@ -19,8 +30,7 @@ const LOGIC_RULES = [
     remediation: 'Enforce a server-side state machine. Never allow client payloads to set payment or approval status directly.',
     test: (line, content) => {
       if (line.includes('test(') || line.includes('ruleId')) return false;
-      if (/^\s*['"`]/.test(line) || /(?:vulnerableCode|content|example|sample|snippet|pattern|description|hypothesis|title|lineNumber|isTarget)\s*[:=]/i.test(line)) return false;
-      return /(?:req\.body\.(?:is_?paid|payment_?status|approved|is_?verified)|order\.(?:isPaid|status)\s*=\s*req\.body)/i.test(line);
+      return /(?:req\.body\.(?:is_?paid|payment_?status|approved|is_?verified)|order\.(?:isPaid|status)\s*=\s*req\.body)/i.test(line) && !isSample(line);
     }
   },
   {
@@ -31,6 +41,7 @@ const LOGIC_RULES = [
     remediation: 'Use database transactions with row-level locks (e.g. SELECT FOR UPDATE) or atomic conditional updates (e.g. UPDATE coupons SET used=true WHERE id=? AND used=false).',
     test: (line, content, lines, idx) => {
       if (line.includes('test(') || line.includes('ruleId')) return false;
+      if (!hasMoney(content)) return false;
       const window = lines.slice(idx, Math.min(lines.length, idx + 10)).join('\n');
       const m = /(?:if\s*\([^)]*balance\s*>=?[^)]*\)[\s\S]{0,120}balance\s*-=|coupon\.isUsed\s*===\s*false[\s\S]{0,120}coupon\.isUsed\s*=\s*true)/i.exec(window);
       // Every window that reaches the check would match; report only the line the check starts on
@@ -82,8 +93,7 @@ const LOGIC_RULES = [
     remediation: 'Always enable signature verification and expiration: ValidateIssuerSigningKey = true, RequireSignedTokens = true, and ValidateLifetime = true.',
     test: (line, content) => {
       if (line.includes('test(') || line.includes('ruleId')) return false;
-      if (/^\s*['"`]/.test(line) || /(?:vulnerableCode|content|example|sample|snippet|pattern|description|hypothesis|title|lineNumber|isTarget)\s*[:=]/i.test(line)) return false;
-      return /(?:ValidateIssuerSigningKey\s*=\s*false|RequireSignedTokens\s*=\s*false|ValidateLifetime\s*=\s*false)/i.test(line);
+      return /(?:ValidateIssuerSigningKey\s*=\s*false|RequireSignedTokens\s*=\s*false|ValidateLifetime\s*=\s*false)/i.test(line) && !isSample(line);
     }
   }
 ];

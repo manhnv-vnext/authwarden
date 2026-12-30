@@ -174,6 +174,12 @@ export function createPyDependencies(files, extraAuth = null) {
   const byRel = new Map(files.filter(f => f.ext === '.py').map(f => [f.relative.replace(/\\/g, '/'), f]));
   const rels = [...byRel.keys()];
   const relOf = (file) => file.relative.replace(/\\/g, '/');
+  const byName = new Map(); // last part of a module name -> files
+  for (const r of rels) {
+    const last = r.replace(/\/__init__\.py$|\.py$/, '').split('/').pop();
+    if (!byName.has(last)) byName.set(last, []);
+    byName.get(last).push(r);
+  }
   const schemes = new Map();
   const imports = new Map();
   const modules = new Map();
@@ -199,7 +205,7 @@ export function createPyDependencies(files, extraAuth = null) {
       while (i < a.length && a[i] === b[i]) i++;
       return i;
     };
-    const hits = rels.filter(r => [tail + '.py', tail + '/__init__.py'].some(t => r === t || r.endsWith('/' + t)));
+    const hits = (byName.get(tail.split('/').pop()) || []).filter(r => [tail + '.py', tail + '/__init__.py'].some(t => r === t || r.endsWith('/' + t)));
     const best = Math.max(...hits.map(near));
     const nearest = hits.filter(r => near(r) === best);
     return nearest.length === 1 ? byRel.get(nearest[0]) : null;
