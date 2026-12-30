@@ -397,7 +397,7 @@ export async function runScan(targetPath = '.', options = {}) {
     coverageScorecard.push({
       target: 'Kotlin',
       status: 'LIMITED',
-      detail: 'Auth (Spring, JAX-RS, Quarkus, Micronaut, Javalin, Spark, Vert.x, servlets, Ktor), secrets & IaC (SAST in roadmap)'
+      detail: 'Auth (Spring, JAX-RS, Quarkus, Micronaut, Javalin, Spark, Vert.x, http4k, servlets, Ktor), secrets & IaC (SAST in roadmap)'
     });
   }
   if (detectedExts.has('.rb') || files.some(f => f.name === 'Gemfile')) {

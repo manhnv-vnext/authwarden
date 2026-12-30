@@ -469,7 +469,11 @@ export function createJvmGuards(names) {
           continue;
         }
         if (s.body) { const inner = sub(s.body); if (inner.refused || inner.doubt) st.doubt = true; if (inner.open) st.open = true; continue; }
+        // find(token)?.let { next(it) } ?: Response(UNAUTHORIZED)
+        const either = passes?.test(t) && /^([\s\S]+?)\s*\?\.\s*let\s*\{[\s\S]*\}\s*\?:/.exec(t);
+        if (either && refusesText([r[0] + either[0].length, r[1]])) { const left = [r[0], r[0] + either[1].length]; if (isIdentity(left) || asks(left)) return closed(); }
         if (passes?.test(t)) { st.open = true; return false; }
+        if (kotlin && passes && /^Response\s*\(/.test(t) && refusesText(r)) { st.refused = true; continue; }
         if (/\b(?:abortWith|skipRemainingHandlers|halt)\s*\(/.test(t) && (said || refusesText(r))) return closed(false);
         if (/\b(?:sendError|setStatus|setStatusCode|status|fail|setRawStatus|sendRedirect|redirect)\s*\(|\bstatus\s*=|\bsend\w*\s*\(/.test(t) && refusesText(r) && !passes?.test(t)) { said = true; if (passes) st.refused = true; continue; }
         if (raises(r)) { bind(s); return closed(); }
