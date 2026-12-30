@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.22.0
 
 Projects in these frameworks had no route inventory until now, so the first scan after the update can show new findings and fail a build that uses `--fail-on`.
 
