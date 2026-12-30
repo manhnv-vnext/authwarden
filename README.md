@@ -81,7 +81,7 @@ This compares the working tree with the commit where the branch began, or with a
 | **Go** | net/http, Gin, Echo, Fiber, chi, gorilla/mux, httprouter, Hertz, Iris, GoFrame, Beego, go-zero, Huma |
 | **PHP** | Laravel, Lumen, Symfony |
 | **Ruby** | Ruby on Rails, Sinatra, Padrino, Grape, Roda, Hanami |
-| **Java, Kotlin, C#** | Spring Boot, JAX-RS (Jersey, RESTEasy, Dropwizard), Quarkus, Micronaut, servlets, Ktor, ASP.NET Core (controllers, Minimal APIs, SignalR), ASP.NET MVC and Web API |
+| **Java, Kotlin, C#** | Spring Boot, JAX-RS (Jersey, RESTEasy, Dropwizard), Quarkus, Micronaut, Javalin, Spark, Vert.x Web, servlets, Ktor, ASP.NET Core (controllers, Minimal APIs, SignalR), ASP.NET MVC and Web API |
 | **Rust** | Axum, Actix Web, Rocket |
 | **Elixir** | Phoenix, with LiveView |
 

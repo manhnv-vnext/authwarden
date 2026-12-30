@@ -1,0 +1,799 @@
+[
+  {
+    "name": "Javalin: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    ",
+        "    app.post(\"/orders\", ctx -> ctx.json(orders.insert(ctx.bodyAsClass(Order.class))));",
+        "    app.start(7000);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Javalin: a before handler that throws",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    app.before(ctx -> {",
+        "      User user = users.findByToken(ctx.header(\"Authorization\"));",
+        "      if (user == null) {",
+        "        throw new UnauthorizedResponse();",
+        "      }",
+        "      ctx.attribute(\"user\", user);",
+        "    });",
+        "    app.post(\"/orders\", ctx -> ctx.json(orders.insert(ctx.bodyAsClass(Order.class))));",
+        "    app.start(7000);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Javalin: a before handler for the path",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    app.before(\"/orders*\", ctx -> {",
+        "      User user = users.findByToken(ctx.header(\"Authorization\"));",
+        "      if (user == null) {",
+        "        throw new UnauthorizedResponse();",
+        "      }",
+        "      ctx.attribute(\"user\", user);",
+        "    });",
+        "    app.post(\"/orders\", ctx -> ctx.json(orders.insert(ctx.bodyAsClass(Order.class))));",
+        "    app.start(7000);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Javalin: a before handler for another path",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    app.before(\"/staff/*\", ctx -> {",
+        "      User user = users.findByToken(ctx.header(\"Authorization\"));",
+        "      if (user == null) {",
+        "        throw new UnauthorizedResponse();",
+        "      }",
+        "      ctx.attribute(\"user\", user);",
+        "    });",
+        "    app.post(\"/orders\", ctx -> ctx.json(orders.insert(ctx.bodyAsClass(Order.class))));",
+        "    app.start(7000);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Javalin: a before handler that sets 401 and goes on",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    app.before(ctx -> {",
+        "      User user = users.findByToken(ctx.header(\"Authorization\"));",
+        "      if (user == null) {",
+        "        ctx.status(401);",
+        "        return;",
+        "      }",
+        "    });",
+        "    app.post(\"/orders\", ctx -> ctx.json(orders.insert(ctx.bodyAsClass(Order.class))));",
+        "    app.start(7000);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Javalin: a before handler that skips what follows",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    app.before(ctx -> {",
+        "      User user = users.findByToken(ctx.header(\"Authorization\"));",
+        "      if (user == null) {",
+        "        ctx.status(401).result(\"who are you\").skipRemainingHandlers();",
+        "      }",
+        "    });",
+        "    app.post(\"/orders\", ctx -> ctx.json(orders.insert(ctx.bodyAsClass(Order.class))));",
+        "    app.start(7000);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Javalin: a before handler that measures",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    app.before(ctx -> ctx.attribute(\"start\", System.nanoTime()));",
+        "    app.post(\"/orders\", ctx -> ctx.json(orders.insert(ctx.bodyAsClass(Order.class))));",
+        "    app.start(7000);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Javalin: groups in a class of their own, with a check in one",
+    "want": "mixed",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    app.routes(new Routes());",
+        "    ",
+        "    app.start(7000);",
+        "  }",
+        "",
+        "}",
+        ""
+      ],
+      "src/main/java/app/Routes.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class Routes implements io.javalin.apibuilder.EndpointGroup {",
+        "  @Override",
+        "  public void addEndpoints() {",
+        "    path(\"staff\", () -> {",
+        "      before(Routes::signedIn);",
+        "      delete(\"orders/{id}\", ctx -> orders.delete(ctx.pathParam(\"id\")));",
+        "    });",
+        "    post(\"orders\", ctx -> orders.insert(ctx.body()));",
+        "  }",
+        "  static void signedIn(Context ctx) {",
+        "    if (ctx.sessionAttribute(\"user\") == null) {",
+        "      throw new UnauthorizedResponse(\"sign in first\");",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /staff/orders/{id} protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Javalin: an access manager and a route for a role",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create(config -> config.accessManager((handler, ctx, permittedRoles) -> {",
+        "      Role role = roleOf(ctx);",
+        "      if (permittedRoles.contains(Role.ANYONE)) {",
+        "        handler.handle(ctx);",
+        "      } else if (tokens.isValid(ctx.header(\"Authorization\"))) {",
+        "        handler.handle(ctx);",
+        "      } else {",
+        "        ctx.status(401).result(\"Unauthorized\");",
+        "      }",
+        "    }));",
+        "    ",
+        "    app.post(\"/orders\", ctx -> orders.insert(ctx.body()), Role.USER);",
+        "    app.start(7000);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Javalin: an access manager and a route for anyone",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create(config -> config.accessManager((handler, ctx, permittedRoles) -> {",
+        "      Role role = roleOf(ctx);",
+        "      if (permittedRoles.contains(Role.ANYONE)) {",
+        "        handler.handle(ctx);",
+        "      } else if (tokens.isValid(ctx.header(\"Authorization\"))) {",
+        "        handler.handle(ctx);",
+        "      } else {",
+        "        ctx.status(401).result(\"Unauthorized\");",
+        "      }",
+        "    }));",
+        "    ",
+        "    app.post(\"/orders\", ctx -> orders.insert(ctx.body()), Role.ANYONE);",
+        "    app.start(7000);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Javalin: roles that nothing reads",
+    "want": "unknown",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    ",
+        "    app.post(\"/orders\", ctx -> orders.insert(ctx.body()), Role.USER);",
+        "    app.start(7000);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Javalin: the handler refuses",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "import io.javalin.http.*;",
+        "import static io.javalin.apibuilder.ApiBuilder.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    ",
+        "    app.post(\"/orders\", App::create);",
+        "    app.start(7000);",
+        "  }",
+        "  static void create(Context ctx) {",
+        "    User user = ctx.sessionAttribute(\"user\");",
+        "    if (user == null) {",
+        "      ctx.status(401);",
+        "      return;",
+        "    }",
+        "    ctx.json(orders.insert(user, ctx.body()));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Javalin: Kotlin, with a check in the group",
+    "want": "mixed",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import io.javalin.Javalin",
+        "import io.javalin.apibuilder.ApiBuilder.*",
+        "import io.javalin.http.*",
+        "",
+        "fun main() {",
+        "    Javalin.create { config ->",
+        "        config.router.contextPath = \"/shop\"",
+        "        config.router.apiBuilder {",
+        "            path(\"/staff\") {",
+        "                before { ctx ->",
+        "                    val user = users.findByToken(ctx.header(\"Authorization\")) ?: throw UnauthorizedResponse()",
+        "                    ctx.attribute(\"user\", user)",
+        "                }",
+        "                delete(\"/orders/{id}\") { ctx -> orders.delete(ctx.pathParam(\"id\")) }",
+        "            }",
+        "            post(\"/orders\", OrderController::create)",
+        "        }",
+        "    }.start(7000)",
+        "}",
+        "",
+        "object OrderController {",
+        "    fun create(ctx: Context) {",
+        "        ctx.json(orders.insert(ctx.body()))",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /shop/staff/orders/{id} protected",
+      "POST /shop/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Spark: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import static spark.Spark.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    ",
+        "    post(\"/orders/:id\", (req, res) -> orders.insert(req.params(\"id\"), req.body()));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Spark: a before filter that halts",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import static spark.Spark.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    before((req, res) -> {",
+        "      if (req.session().attribute(\"user\") == null) {",
+        "        halt(401, \"sign in first\");",
+        "      }",
+        "    });",
+        "    post(\"/orders/:id\", (req, res) -> orders.insert(req.params(\"id\"), req.body()));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "Spark: a before filter for another part",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import static spark.Spark.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    before(\"/staff/*\", (req, res) -> {",
+        "      if (req.session().attribute(\"user\") == null) {",
+        "        halt(401, \"sign in first\");",
+        "      }",
+        "    });",
+        "    post(\"/orders/:id\", (req, res) -> orders.insert(req.params(\"id\"), req.body()));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Spark: a before filter that sends people to the login page",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import static spark.Spark.*;",
+        "public class App {",
+        "  public static void main(String[] args) {",
+        "    before((req, res) -> {",
+        "      if (req.session().attribute(\"user\") == null) {",
+        "        res.redirect(\"/login\");",
+        "        halt();",
+        "      }",
+        "    });",
+        "    post(\"/orders/:id\", (req, res) -> orders.insert(req.params(\"id\"), req.body()));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "Vert.x: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/Main.java": [
+        "package app;",
+        "import io.vertx.core.*;",
+        "import io.vertx.ext.web.*;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Main extends AbstractVerticle {",
+        "  @Override",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    router.route().handler(BodyHandler.create());",
+        "    router.post(\"/orders\").handler(ctx -> ctx.json(orders.insert(ctx.body())));",
+        "    vertx.createHttpServer().requestHandler(router).listen(8080);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Vert.x: a JWT handler in front",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/Main.java": [
+        "package app;",
+        "import io.vertx.core.*;",
+        "import io.vertx.ext.web.*;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Main extends AbstractVerticle {",
+        "  @Override",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    router.route().handler(JWTAuthHandler.create(jwt));",
+        "    router.post(\"/orders\").handler(ctx -> ctx.json(orders.insert(ctx.body())));",
+        "    vertx.createHttpServer().requestHandler(router).listen(8080);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Vert.x: a JWT handler that comes after the route",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/Main.java": [
+        "package app;",
+        "import io.vertx.core.*;",
+        "import io.vertx.ext.web.*;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Main extends AbstractVerticle {",
+        "  @Override",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    router.post(\"/orders\").handler(ctx -> ctx.json(orders.insert(ctx.body())));",
+        "    router.route().handler(JWTAuthHandler.create(jwt));",
+        "    vertx.createHttpServer().requestHandler(router).listen(8080);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Vert.x: a JWT handler for another part",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/Main.java": [
+        "package app;",
+        "import io.vertx.core.*;",
+        "import io.vertx.ext.web.*;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Main extends AbstractVerticle {",
+        "  @Override",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    router.route(\"/staff/*\").handler(JWTAuthHandler.create(jwt));",
+        "    router.post(\"/orders\").handler(ctx -> ctx.json(orders.insert(ctx.body())));",
+        "    vertx.createHttpServer().requestHandler(router).listen(8080);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Vert.x: a handler of the route itself",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/Main.java": [
+        "package app;",
+        "import io.vertx.core.*;",
+        "import io.vertx.ext.web.*;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Main extends AbstractVerticle {",
+        "  @Override",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    AuthenticationHandler auth = JWTAuthHandler.create(jwt);",
+        "    router.post(\"/orders\").handler(auth).handler(ctx -> orders.insert(ctx.body()));",
+        "    vertx.createHttpServer().requestHandler(router).listen(8080);",
+        "  }",
+        "",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Vert.x: a handler of the project that refuses",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/Main.java": [
+        "package app;",
+        "import io.vertx.core.*;",
+        "import io.vertx.ext.web.*;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Main extends AbstractVerticle {",
+        "  @Override",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    router.route(\"/*\").handler(this::check);",
+        "    router.post(\"/orders\").handler(ctx -> ctx.json(orders.insert(ctx.body())));",
+        "    vertx.createHttpServer().requestHandler(router).listen(8080);",
+        "  }",
+        "  private void check(RoutingContext ctx) {",
+        "    String token = ctx.request().getHeader(\"Authorization\");",
+        "    if (token == null || !tokens.isValid(token)) {",
+        "      ctx.fail(401);",
+        "      return;",
+        "    }",
+        "    ctx.next();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Vert.x: the same, passing on in both cases",
+    "want": "unknown",
+    "files": {
+      "src/main/java/app/Main.java": [
+        "package app;",
+        "import io.vertx.core.*;",
+        "import io.vertx.ext.web.*;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Main extends AbstractVerticle {",
+        "  @Override",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    router.route(\"/*\").handler(this::check);",
+        "    router.post(\"/orders\").handler(ctx -> ctx.json(orders.insert(ctx.body())));",
+        "    vertx.createHttpServer().requestHandler(router).listen(8080);",
+        "  }",
+        "  private void check(RoutingContext ctx) {",
+        "    String token = ctx.request().getHeader(\"Authorization\");",
+        "    if (token == null || !tokens.isValid(token)) {",
+        "      ctx.response().setStatusCode(401);",
+        "    }",
+        "    ctx.next();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Vert.x: sub-routers, one behind a check",
+    "want": "mixed",
+    "files": {
+      "src/main/java/app/Main.java": [
+        "package app;",
+        "import io.vertx.core.*;",
+        "import io.vertx.ext.web.*;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Main extends AbstractVerticle {",
+        "  @Override",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    Router staff = Router.router(vertx);",
+        "    staff.delete(\"/orders/:id\").handler(ctx -> orders.delete(ctx.pathParam(\"id\")));",
+        "    router.route(\"/staff/*\").handler(BasicAuthHandler.create(users));",
+        "    router.route(\"/staff/*\").subRouter(staff);",
+        "    router.mountSubRouter(\"/shop\", new Shop().routes(vertx));",
+        "    vertx.createHttpServer().requestHandler(router).listen(8080);",
+        "  }",
+        "",
+        "}",
+        ""
+      ],
+      "src/main/java/app/Shop.java": [
+        "package app;",
+        "import io.vertx.ext.web.*;",
+        "public class Shop {",
+        "  Router routes(Vertx vertx) {",
+        "    Router shop = Router.router(vertx);",
+        "    shop.post(\"/orders\").handler(ctx -> orders.insert(ctx.body()));",
+        "    return shop;",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /staff/orders/{id} protected",
+      "POST /shop/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Vert.x: a method that fills the router behind a check",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/Main.java": [
+        "package app;",
+        "import io.vertx.core.*;",
+        "import io.vertx.ext.web.*;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Main extends AbstractVerticle {",
+        "  @Override",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    router.route().handler(JWTAuthHandler.create(jwt));",
+        "    new Orders().fill(router);",
+        "    vertx.createHttpServer().requestHandler(router).listen(8080);",
+        "  }",
+        "",
+        "}",
+        ""
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import io.vertx.ext.web.*;",
+        "public class Orders {",
+        "  void fill(Router target) {",
+        "    target.post(\"/orders\").handler(ctx -> orders.insert(ctx.body()));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  }
+]
