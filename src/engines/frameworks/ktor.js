@@ -1,6 +1,9 @@
 import { getCode, getSkeleton, lineAt, isTestPath } from '../../utils/fileContext.js';
 import { closeOf, relOf, skipSpace } from './jsSource.js';
 import { createReporter, joinUrl } from './report.js';
+import { loosePath } from './jvmHandlers.js';
+import { createJvmProject } from './jvmProject.js';
+import { packageOf, splitArgs } from './jvmSource.js';
 
 const VERB = /^(?:get|post|put|patch|delete|head|options|handle|webSocket|webSocketRaw|sse)$/;
 // Builders that say something about the request, not about who sends it
@@ -14,6 +17,7 @@ export function scanKtor(files, ctx) {
   const own = files.filter(f => (f.ext === '.kt' || f.ext === '.kts') && !isTestPath(relOf(f)));
   if (!own.some(f => /\bio\.ktor\.server\b|\bio\.ktor\.(?:routing|application)\b/.test(getSkeleton(f)))) return [];
   const { route, findings } = createReporter(ctx);
+  const { names } = createJvmProject(files, files.filter(f => /^\.(?:kt|kts|java)$/.test(f.ext) && !isTestPath(relOf(f))), ctx);
   const extraAuth = ctx.project?.extraAuth || null;
 
   // fun Route.userRoutes() { ... }
@@ -33,24 +37,68 @@ export function scanKtor(files, ctx) {
   const resolve = (file, name) => { const all = functions.get(name) || []; const here = all.filter(f => f.file === file); return here.length === 1 ? here[0] : all.length === 1 ? all[0] : null; };
   const providers = readProviders(own);
 
-  /** 'x', "$prefix/y" -> the text, with a parameter where a value is put in */
-  const textAt = (file, from, to) => {
-    const src = getCode(file).slice(from, to).trim();
-    const m = /^(?:(?:path|name)\s*=\s*)?"([^"]*)"/.exec(src);
-    if (m) return m[1].replace(/\$\{?(\w+)[^}/]*\}?/g, (all, name) => constant(name) ?? `{${name}}`);
-    return /^\w+(?:\.\w+)*$/.test(src) ? constant(src.split('.').pop()) : null;
+  /** The path among the arguments of route(...), get(...): named, or the first one */
+  const textAt = (file, args, vars) => {
+    const skel = getSkeleton(file);
+    const all = splitArgs(skel, ...args);
+    const named = all.find(r => /^\s*(?:path|name)\s*=(?!=)/.test(skel.slice(...r)));
+    const first = named ? [named[0] + /^\s*\w+\s*=/.exec(skel.slice(...named))[0].length, named[1]] : all.find(r => !/^\s*(?:\w+\s*=(?!=)|(?:[\w.]*HttpMethod\s*\.\s*)\w+\s*$)/.test(skel.slice(...r)));
+    return first ? loosePath(names, file, first, vars) : '';
   };
-  const constant = (name) => { for (const f of own) { const m = new RegExp(`\\bval\\s+${name}\\s*(?::\\s*String\\s*)?=\\s*"([^"$]*)"`).exec(getCode(f)); if (m) return m[1]; } return null; };
+  const importsFrom = (file, name) => new RegExp(`\\bimport\\s+([\\w.]+)\\.${name}\\b`).exec(getSkeleton(file))?.[1] || null;
   /** @Resource("/articles") class Articles { @Resource("{id}") class Id(val parent: Articles) } */
-  const resourceOf = (name) => {
+  const resourceOf = (name, from) => {
     const parts = name.split('.');
-    for (const f of own) {
-      const code = getCode(f);
+    const alias = new RegExp(`\\bimport\\s+([\\w.]+)\\s+as\\s+${parts[0]}\\b`).exec(getSkeleton(from))?.[1];
+    const wanted = alias ? alias.split('.').slice(0, -1).join('.') : importsFrom(from, parts[0]);
+    if (alias) parts[0] = alias.split('.').pop();
+    const top = relOf(from).split('/src/')[0];
+    const order = (f) => (f === from ? 0 : wanted && packageOf(f) === wanted ? 1 : packageOf(f) === packageOf(from) ? 2 : 3) * 2 + (relOf(f).startsWith(top) ? 0 : 1);
+    for (const f of [...own].sort((a, b) => order(a) - order(b))) {
+      const skel = getSkeleton(f);
       let path = null;
-      for (const p of parts) { const m = new RegExp(`@Resource\\(\\s*"([^"]*)"\\s*\\)\\s*(?:data\\s+)?(?:class|object)\\s+${p}\\b`).exec(code); path = m ? joinUrl(path || '', m[1]) : null; if (path === null) break; }
+      let range = [0, skel.length];
+      for (const p of parts) {
+        const m = new RegExp(`@(?:[\\w.]+\\.)?Resource\\s*(\\((?:[^()]|\\([^()]*\\))*\\))\\s*(?:@\\w+(?:\\([^()]*\\))?\\s*)*(?:(?:data|internal|public|private|sealed|open)\\s+)*(?:class|object)\\s+${p}\\b`).exec(skel.slice(...range));
+        path = m ? joinUrl(path || '', textAt(f, [range[0] + m.index + m[0].indexOf(m[1]) + 1, range[0] + m.index + m[0].indexOf(m[1]) + m[1].length - 1])) : null;
+        if (path === null) break;
+        const at = range[0] + m.index + m[0].length;
+        const brace = /^\s*(?:\((?:[^()]|\([^()]*\))*\))?\s*(?::[^{}\n]*)?\{/.exec(skel.slice(at, range[1]));
+        if (brace && p !== parts[parts.length - 1]) range = [at + brace[0].length, closeOf(skel, at + brace[0].length - 1)];
+      }
       if (path !== null) return path;
     }
     return null;
+  };
+
+  /** fun Route.users(prefix: String), called as users("/v1") */
+  const varsOf = (fn, file, args, vars) => {
+    const theirs = getSkeleton(fn.file);
+    const out = {};
+    splitArgs(theirs, fn.params[0] + 1, fn.params[1]).forEach((r, i) => {
+      const p = /^\s*(\w+)\s*:\s*String\b/.exec(theirs.slice(...r));
+      const given = p && args && splitArgs(getSkeleton(file), ...args)[i];
+      if (given && !/^\s*\w+\s*=(?!=)/.test(getSkeleton(file).slice(...given))) out[p[1]] = loosePath(names, file, given, vars);
+    });
+    return out;
+  };
+  /** fun Route.group(path: String, block: Route.() -> Unit): what the arguments of a call are inside of it */
+  const wrapperOf = (fn, file, args, body, vars) => {
+    if (!fn || !/^(?:Route|Routing|RoutingRoot|Application)$/.test(fn.on)) return null;
+    const theirs = getSkeleton(fn.file);
+    const params = splitArgs(theirs, fn.params[0] + 1, fn.params[1]).map(r => ({ range: r, name: /^\s*(?:(?:noinline|crossinline|vararg)\s+)*(\w+)\s*:/.exec(theirs.slice(...r))?.[1], type: theirs.slice(...r).replace(/^[^:]*:/, '').split(/=(?!=)/)[0].trim() }));
+    const last = params[params.length - 1];
+    if (!last?.name || !/->|Handler|Interceptor/.test(last.type)) return null;
+    const skel = getSkeleton(file);
+    const out = {};
+    let i = 0;
+    for (const r of args ? splitArgs(skel, ...args) : []) {
+      const label = /^\s*(\w+)\s*=(?!=)/.exec(skel.slice(...r));
+      const p = label ? params.find(x => x.name === label[1]) : params[i++];
+      if (p && p !== last && /^String\b/.test(p.type)) out[p.name] = loosePath(names, file, [label ? r[0] + label[0].length : r[0], r[1]], vars);
+    }
+    for (const p of params) { const d = /=(?!=)\s*(?=")/.exec(theirs.slice(...p.range)); if (p.name && !(p.name in out) && d) out[p.name] = loosePath(names, fn.file, [p.range[0] + d.index + d[0].length, p.range[1]]); }
+    return { vars: out, block: { name: last.name, isRoutes: /^(?:Route|Routing)\s*\.\s*\(/.test(last.type), file, body, vars, seen: false } };
   };
 
   const visited = new Set();
@@ -76,7 +124,7 @@ export function scanKtor(files, ctx) {
       const body = brace === -1 ? null : [brace, closeOf(skel, brace)];
       if (name === 'fun' || name === 'class' || name === 'object') { const b = skel.indexOf('{', at); if (b !== -1 && b < close) i = closeOf(skel, b) + 1; continue; }
       if (VERB.test(name) && body && (state.inside || type)) {
-        const path = type ? resourceOf(type) : args && skel.slice(...args).trim() ? textAt(file, ...firstArg(skel, args)) : '';
+        const path = type && !(args && skel.slice(...args).trim()) ? resourceOf(type, file) : args ? textAt(file, args, state.vars) : '';
         emit(file, at, name, path === null ? '{path}' : path, body, state);
         i = body[1] + 1;
         continue;
@@ -89,11 +137,37 @@ export function scanKtor(files, ctx) {
         continue;
       }
       if (name === 'authenticate' && body && state.inside) {
-        walk(file, body, { ...state, guard: strongest(state.guard, provider(file, args)) }, depth);
+        walk(file, body, { ...state, guard: strongest(state.guard, provider(file, args, state)) }, depth);
         i = body[1] + 1;
         continue;
       }
-      const fn = args ? resolve(file, name) : null;
+      const block = state.block;
+      if (block?.isRoutes && !body && args) {
+        // block(), or route(path, block) and authenticate("x", build = block)
+        const given = name === block.name || new RegExp(`(?:^|[,=]\\s*)${block.name}\\s*$`).test(skel.slice(...args));
+        if (given && (name === block.name || name === 'route' || name === 'authenticate')) {
+          block.seen = true;
+          const outer = { ...state, vars: block.vars, block: block.outer, site: block.site };
+          if (name === 'route') outer.path = joinUrl(state.path, textAt(file, args, state.vars));
+          if (name === 'authenticate') outer.guard = strongest(state.guard, provider(file, [args[0], args[0] + skel.slice(...args).search(new RegExp(`(?:,\\s*)?(?:\\w+\\s*=\\s*)?${block.name}\\s*$`))], state));
+          walk(block.file, block.body, outer, depth + 1);
+          i = args[1] + 1;
+          continue;
+        }
+      }
+      const fn = args || body ? resolve(file, name) || resolve(file, new RegExp(`\\bimport\\s+[\\w.]+\\.(\\w+)\\s+as\\s+${name}\\b`).exec(skel)?.[1]) : null;
+      const wrapper = body && state.inside && depth < 10 && !PLAIN.test(name) ? wrapperOf(fn, file, args, body, state.vars) : null;
+      if (wrapper) {
+        visited.add(fn);
+        Object.assign(wrapper.block, { outer: state.block, site: state.site });
+        // A wrapper that puts something of its own around the routes: withRole(ADMIN) { }
+        const adds = /\b(?:install|intercept|createChild|insertPhase\w*|createRouteScopedPlugin)\s*[({]/.test(getSkeleton(fn.file).slice(...fn.body));
+        const guard = extraAuth?.test?.(name) ? { auth: 'protected', evidence: `${name} { }` } : adds ? { auth: 'unknown', evidence: `routes inside ${name} { }, which was not judged` } : null;
+        walk(fn.file, fn.body, { ...state, guard: strongest(state.guard, guard), vars: wrapper.vars, block: wrapper.block, site: state.site || { file, at } }, depth + 1);
+        if (wrapper.block.isRoutes && !wrapper.block.seen) walk(file, body, { ...state, guard: strongest(state.guard, guard || { auth: 'unknown', evidence: `routes inside ${name} { }, which was not judged` }) }, depth);
+        i = body[1] + 1;
+        continue;
+      }
       if (body && state.inside && !PLAIN.test(name) && !(fn && !/\bRoute\b/.test(getSkeleton(fn.file).slice(...fn.params)))) {
         // withRole(ADMIN) { get(...) }: a guard of the project's own, or anything else
         const known = extraAuth?.test?.(name) ? { auth: 'protected', evidence: `${name} { }` } : { auth: 'unknown', evidence: `routes inside ${name} { }, which was not judged` };
@@ -102,27 +176,32 @@ export function scanKtor(files, ctx) {
         continue;
       }
       if (body) {
-        const path = name === 'route' ? (args ? textAt(file, ...firstArg(skel, args)) ?? '{path}' : type ? resourceOf(type) ?? '' : '') : name === 'resource' && type ? resourceOf(type) ?? '' : '';
+        const path = name === 'route' ? (args ? textAt(file, args, state.vars) ?? '{path}' : type ? resourceOf(type, file) ?? '' : '') : name === 'resource' && type ? resourceOf(type, file) ?? '' : '';
         walk(file, body, { ...state, inside: state.inside || name === 'routing', path: joinUrl(state.path, path), limited: state.limited || name === 'rateLimit' }, depth);
         i = body[1] + 1;
         continue;
       }
       if (fn && state.inside && depth < 10 && /^(?:Route|Routing|RoutingRoot|Application)?$/.test(fn.on) && !(fn.on === '' && !/\bRoute\b|\bRouting\b/.test(getSkeleton(fn.file).slice(...fn.params)))) {
         visited.add(fn);
-        walk(fn.file, fn.body, state, depth + 1);
+        walk(fn.file, fn.body, { ...state, vars: wrapperOf(fn, file, args, null, state.vars)?.vars || varsOf(fn, file, args, state.vars), block: null }, depth + 1);
       }
     }
   };
-  const firstArg = (skel, [from, to]) => { let depth = 0; for (let k = from; k < to; k++) { if ('([{'.includes(skel[k])) depth++; else if (')]}'.includes(skel[k])) depth--; else if (skel[k] === ',' && depth === 0) return [from, k]; } return [from, to]; };
 
-  const provider = (file, args) => {
+  const provider = (file, args, state) => {
     const skel = getSkeleton(file);
     const text = args ? skel.slice(...args) : '';
     if (/\boptional\s*=\s*true\b/.test(text) || /\bAuthenticationStrategy\s*\.\s*Optional\b/.test(text)) return null;
     if (/\boptional\s*=\s*(?!false)/.test(text)) return { auth: 'unknown', evidence: 'authenticate { } that may be optional' };
-    const names = [];
-    if (args) for (const part of getCode(file).slice(...args).split(',')) { if (/^\s*\w+\s*=/.test(part) && !/^\s*configurations\s*=/.test(part)) continue; const s = part.trim(); if (s) names.push(/^"([^"]*)"$/.exec(s)?.[1] ?? constant(s.split('.').pop()) ?? s.split('.').pop()); }
-    const list = (names.length ? names : [null]).map(n => ({ n, p: providers.get(n) }));
+    const names_ = [];
+    if (args) for (const r of splitArgs(skel, ...args)) {
+      const label = /^\s*(\w+)\s*=(?!=)\s*/.exec(skel.slice(...r));
+      if (label && label[1] !== 'configurations') continue;
+      const from = r[0] + (label ? label[0].length : 0);
+      const s = skel.slice(from, r[1]).trim();
+      if (s) names_.push(loosePath(names, file, [from, r[1]], state?.vars).replace(/^\{(.*)\}$/, '$1'));
+    }
+    const list = (names_.length ? names_ : [null]).map(n => ({ n, p: providers.get(n) }));
     // any one of them is enough to get in
     const weak = list.find(x => x.p?.state === 'open');
     if (weak) return { auth: 'unprotected', evidence: `the provider${weak.n ? ` "${weak.n}"` : ''} accepts every credential (${weak.p.where})` };
@@ -130,19 +209,25 @@ export function scanKtor(files, ctx) {
     if (vague) return { auth: 'unknown', evidence: `authenticate${vague.n ? `("${vague.n}")` : ''}, whose provider was not found` };
     const partly = list.find(x => x.p.state === 'partly');
     if (partly) return { auth: 'unknown', evidence: `the provider${partly.n ? ` "${partly.n}"` : ''} was not seen to refuse anybody (${partly.p.where})` };
-    return { auth: 'protected', evidence: `authenticate${names.length ? `("${names.join('", "')}")` : ''} (${list[0].p.where})` };
+    return { auth: 'protected', evidence: `authenticate${names_.length ? `("${names_.join('", "')}")` : ''} (${list[0].p.where})` };
   };
 
-  const emit = (file, at, verb, path, body, state) => {
+  const judgeHandler = (file, body, answer) => {
+    if (answer?.auth === 'protected') return answer;
     const code = getCode(file).slice(...body);
-    let answer = state.guard;
-    if (answer?.auth !== 'protected') {
-      const skel = getSkeleton(file).slice(...body);
-      // val user = call.principal<User>() ?: return@get call.respond(Unauthorized), before anything else has happened
-      const stop = /\b(?:principal|sessions\s*\.\s*get)\s*(?:<[^>]*>)?\s*\([^()]*\)\s*(?:\?\.[\w.]+(?:\([^()]*\))?\s*)*\?:\s*(?:return|throw)\b/.exec(skel);
-      if (stop && depthAt(skel, stop.index) === 1 && !/\b(?:delete|insert|update|save|create|remove)\w*\s*[({]/i.test(skel.slice(0, stop.index))) answer = { auth: 'protected', evidence: 'the handler stops without a signed-in user' };
-      else if (!answer && CALLER.test(code) && (REFUSES.test(code) || /[!=]=\s*null\b/.test(skel))) answer = { auth: 'unknown', evidence: 'the handler has a refusal in it that was not judged' };
-    }
+    const skel = getSkeleton(file).slice(...body);
+    // val user = call.principal<User>() ?: return@get call.respond(Unauthorized), before anything else has happened
+    const stop = /\b(?:principal|sessions\s*\.\s*get)\s*(?:<[^>]*>)?\s*\([^()]*\)\s*(?:\?\.[\w.]+(?:\([^()]*\))?\s*)*\?:\s*(?:return|throw)\b/.exec(skel);
+    if (stop && depthAt(skel, stop.index) === 1 && !/\b(?:delete|insert|update|save|create|remove)\w*\s*[({]/i.test(skel.slice(0, stop.index))) return { auth: 'protected', evidence: 'the handler stops without a signed-in user' };
+    if (!answer && CALLER.test(code) && (REFUSES.test(code) || /[!=]=\s*null\b/.test(skel))) return { auth: 'unknown', evidence: 'the handler has a refusal in it that was not judged' };
+    return answer;
+  };
+  const emit = (file, at, verb, path, body, state) => {
+    let answer = judgeHandler(file, body, state.guard);
+    // get { block(call) } of a wrapper: the handler is where the wrapper is used
+    const { block } = state;
+    if (block && !block.isRoutes && new RegExp(`\\b${block.name}\\s*\\(`).test(getSkeleton(file).slice(...body))) answer = judgeHandler(block.file, block.body, answer);
+    if (state.site) ({ file, at } = state.site);
     ctx.routedFiles.add(file);
     const method = /^(?:webSocket|webSocketRaw|sse)$/.test(verb) ? 'GET' : verb === 'handle' ? 'ANY' : verb.toUpperCase();
     route({ file, line: lineAt(getCode(file), at), framework: 'Ktor', method, path: joinUrl(state.path, path), auth: answer?.auth || 'unprotected', evidence: answer?.evidence || 'no auth check found', fix: FIX });

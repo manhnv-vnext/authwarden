@@ -15,6 +15,7 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - **JAX-RS** (Jersey, RESTEasy, Dropwizard), **Quarkus**, **Micronaut** and **servlets** in Java and Kotlin: sub-resources, inherited annotations, application and servlet paths, filters, dynamic features, interceptors, `web.xml` constraints and the HTTP permissions of Quarkus.
 - **Javalin**, **Spark** and **Vert.x Web** in Java and Kotlin: groups and sub-routers followed through the project, `before` handlers, access managers and handler chains.
 - **http4k**: `routes(...)`, contracts and filters are read as expressions, through functions and values of other files.
+- **Ktor**: paths and provider names from constants, templates and arguments; wrappers such as `fun Route.staffOnly(build: Route.() -> Unit)` are followed instead of being `unknown`.
 - **Spring in Kotlin**: controllers, `router { }` and `coRouter { }`, and the Kotlin DSL of Spring Security.
 - **ASP.NET over the whole project**: conventional routes, areas, inherited controllers and actions, constants in templates, route attributes of the project, Minimal API groups followed through extension methods, `MapMethods`, SignalR hubs, ASP.NET MVC 5 and Web API.
 - ASP.NET: filters, endpoint filters and attributes derived from `[Authorize]` are judged by what they do. Controllers of a library are judged by the applications that host them.

@@ -301,5 +301,269 @@
       "POST /orders unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
+  },
+  {
+    "name": "Ktor paths: a provider and a path named by constants",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) {",
+        "        jwt(Names.STAFF) {",
+        "            verifier(makeVerifier())",
+        "            validate { credential -> if (credential.payload.audience.contains(\"shop\")) JWTPrincipal(credential.payload) else null }",
+        "        }",
+        "    }",
+        "    routing {",
+        "        authenticate(Names.STAFF) { route(\"${Names.API}/shop\") { post(\"/orders\") { orders.insert(call.receive<Order>()); call.respond(\"ok\") } } }",
+        "    }",
+        "}",
+        ""
+      ],
+      "src/main/kotlin/app/Paths.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "object Names {",
+        "    const val STAFF = \"staff\"",
+        "    const val API = \"/api/v1\"",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/v1/shop/orders protected"
+    ]
+  },
+  {
+    "name": "Ktor paths: a constant put together, nothing in front",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) {",
+        "        jwt(Names.STAFF) {",
+        "            verifier(makeVerifier())",
+        "            validate { credential -> if (credential.payload.audience.contains(\"shop\")) JWTPrincipal(credential.payload) else null }",
+        "        }",
+        "    }",
+        "    routing {",
+        "        route(Names.API + \"/shop\") { post(\"/orders\") { orders.insert(call.receive<Order>()); call.respond(\"ok\") } }",
+        "    }",
+        "}",
+        ""
+      ],
+      "src/main/kotlin/app/Paths.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "object Names {",
+        "    const val STAFF = \"staff\"",
+        "    const val API = \"/api/v1\"",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/v1/shop/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Ktor paths: a wrapper that only adds a path",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) {",
+        "        jwt(Names.STAFF) {",
+        "            verifier(makeVerifier())",
+        "            validate { credential -> if (credential.payload.audience.contains(\"shop\")) JWTPrincipal(credential.payload) else null }",
+        "        }",
+        "    }",
+        "    routing {",
+        "        section(\"/shop\") { post(\"/orders\") { orders.insert(call.receive<Order>()); call.respond(\"ok\") } }",
+        "    }",
+        "}",
+        ""
+      ],
+      "src/main/kotlin/app/Paths.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "object Names {",
+        "    const val STAFF = \"staff\"",
+        "    const val API = \"/api/v1\"",
+        "}",
+        "fun Route.section(path: String, block: Route.() -> Unit) {",
+        "    route(path) { block() }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /shop/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Ktor paths: a wrapper with authenticate inside",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) {",
+        "        jwt(Names.STAFF) {",
+        "            verifier(makeVerifier())",
+        "            validate { credential -> if (credential.payload.audience.contains(\"shop\")) JWTPrincipal(credential.payload) else null }",
+        "        }",
+        "    }",
+        "    routing {",
+        "        staffOnly(\"/shop\") { post(\"/orders\") { orders.insert(call.receive<Order>()); call.respond(\"ok\") } }",
+        "    }",
+        "}",
+        ""
+      ],
+      "src/main/kotlin/app/Paths.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "object Names {",
+        "    const val STAFF = \"staff\"",
+        "    const val API = \"/api/v1\"",
+        "}",
+        "fun Route.staffOnly(path: String, block: Route.() -> Unit) {",
+        "    route(path) {",
+        "        authenticate(Names.STAFF) {",
+        "            block()",
+        "        }",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /shop/orders protected"
+    ]
+  },
+  {
+    "name": "Ktor paths: a wrapper that hands the block to authenticate",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) {",
+        "        jwt(Names.STAFF) {",
+        "            verifier(makeVerifier())",
+        "            validate { credential -> if (credential.payload.audience.contains(\"shop\")) JWTPrincipal(credential.payload) else null }",
+        "        }",
+        "    }",
+        "    routing {",
+        "        staffOnly { post(\"/orders\") { orders.insert(call.receive<Order>()); call.respond(\"ok\") } }",
+        "    }",
+        "}",
+        ""
+      ],
+      "src/main/kotlin/app/Paths.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "object Names {",
+        "    const val STAFF = \"staff\"",
+        "    const val API = \"/api/v1\"",
+        "}",
+        "fun Route.staffOnly(build: Route.() -> Unit) {",
+        "    authenticate(Names.STAFF, build = build)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Ktor paths: a wrapper with a plugin of its own",
+    "want": "unknown",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "    install(Authentication) {",
+        "        jwt(Names.STAFF) {",
+        "            verifier(makeVerifier())",
+        "            validate { credential -> if (credential.payload.audience.contains(\"shop\")) JWTPrincipal(credential.payload) else null }",
+        "        }",
+        "    }",
+        "    routing {",
+        "        withRole(\"ADMIN\") { post(\"/orders\") { orders.insert(call.receive<Order>()); call.respond(\"ok\") } }",
+        "    }",
+        "}",
+        ""
+      ],
+      "src/main/kotlin/app/Paths.kt": [
+        "package app",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "object Names {",
+        "    const val STAFF = \"staff\"",
+        "    const val API = \"/api/v1\"",
+        "}",
+        "fun Route.withRole(role: String, build: Route.() -> Unit) {",
+        "    route(\"\") {",
+        "        install(RoleCheck) { roles = setOf(role) }",
+        "        build()",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   }
 ]

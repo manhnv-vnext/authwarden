@@ -123,7 +123,10 @@ export function createJvmHandlers(jvm, guards, entry = /^(?:handle|invoke|accept
 }
 
 /** "/users/" + id + "/x" -> "/users/{id}/x": what is not known becomes a parameter. */
-export function loosePath(names, file, [from, to]) {
+export function loosePath(names, file, [from, to], vars = null) {
+  const own = (text) => (vars && Object.hasOwn(vars, text) ? vars[text] : null);
+  const alone = own(getSkeleton(file).slice(from, to).trim());
+  if (alone !== null) return alone;
   const whole = names.textOf(file, from, to);
   if (whole !== null) return whole;
   const skel = getSkeleton(file);
@@ -134,11 +137,17 @@ export function loosePath(names, file, [from, to]) {
     if (i === to || skel[i] === '+') { parts.push([start, i]); start = i + 1; }
   }
   return parts.map(r => {
-    const text = names.textOf(file, ...r);
+    const code = getCode(file);
+    const raw = code.slice(...r).trim();
+    const text = own(raw) ?? names.textOf(file, ...r);
     if (text !== null) return text;
-    const raw = getCode(file).slice(...r).trim();
-    if (raw[0] === '"') return raw.replace(/^"+|"+$/g, '').replace(/\$\{([^{}]*)\}|\$(\w+)/g, (all, a, b) => `{${(a || b).match(/\w+/g)?.pop() || 'value'}}`);
-    return `{${raw.replace(/\([^()]*\)/g, '').match(/\w+/g)?.pop() || 'value'}}`;
+    if (raw[0] !== '"') return `{${raw.replace(/\([^()]*\)/g, '').match(/\w+/g)?.pop() || 'value'}}`;
+    const at = code.indexOf(raw, r[0]);
+    return raw.replace(/\$\{([^{}]*)\}|\$([A-Za-z_]\w*)/g, (all, a, b, offset) => {
+      const name = a ?? b;
+      const s = at + offset + (a === undefined ? 1 : 2);
+      return own(name) ?? names.textOf(file, s, s + name.length) ?? `{${name.replace(/\([^()]*\)/g, '').match(/\w+/g)?.pop() || 'value'}}`;
+    }).replace(/^"+|"+$/g, '');
   }).join('');
 }
 export { chainOf };
