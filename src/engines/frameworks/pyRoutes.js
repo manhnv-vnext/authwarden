@@ -4,6 +4,8 @@ import { createPyDependencies, pyDependencyList } from '../fastapiDependencies.j
 import { split } from './goSource.js';
 import { relOf } from './jsSource.js';
 import { pyTree, readPyApps } from './pyApps.js';
+import { createOtherJudge } from './pyOther.js';
+import { createPySteps } from './pySteps.js';
 import { createReporter } from './report.js';
 
 /**
@@ -22,17 +24,28 @@ const ASKS_WHO = /\b(?:current_(?:user|account)\w*|\w*authenticat\w*|\w*authoriz
 const REFUSES = /\b40[13]\b|\bHTTP_40[13]\w*|\w*(?:Unauthorized|Forbidden|NotAuthenticated|PermissionDenied)\w*|\bredirect\s*\(|\bunauthorized\s*\(/;
 const LOOKS_AT_PATH = /\brequest\s*\.\s*(?:path|full_path|url|url_rule|endpoint|blueprint|blueprints|method|scope)\b|\bscope\s*\[/;
 
+const FIXES = {
+  aiohttp: 'Check the caller in a middleware of the application, or with a decorator on the handler that raises web.HTTPUnauthorized().',
+  sanic: 'Check the caller in a request middleware of the application or blueprint, or with a decorator on the handler that raises Unauthorized().',
+  litestar: 'Add guards=[...] to the handler, controller or router, or an authentication backend with on_app_init=[auth.on_app_init].',
+  tornado: 'Add @tornado.web.authenticated to the method, or check self.current_user in prepare().',
+  falcon: 'Check the caller in a middleware (process_request), or with @falcon.before(check) on the resource.',
+  bottle: 'Check the caller in a before_request hook, or with a decorator such as @auth_basic(check) below the route.',
+  robyn: 'Pass auth_required=True to the route and set up app.configure_authentication().'
+};
+
 const NONE = Object.freeze({ checked: null, doubt: null });
 const yes = (evidence) => ({ checked: evidence, doubt: null });
 const maybe = (evidence) => ({ checked: null, doubt: evidence });
 
 export function scanPyRoutes(files, ctx) {
-  const { entries, placesOf, memberOf, libBase } = readPyApps(files);
+  const { entries, placesOf, memberOf, libBase, evaluate, instance } = readPyApps(files);
   ctx.pyRead = new Set(); // places the reader in apiAuthScanner.js leaves alone
   if (!entries.length) return [];
   const extraAuth = ctx.project?.extraAuth || null;
   const deps = ctx.project?.pyDependencies || createPyDependencies(files, extraAuth);
   const { route, findings } = createReporter(ctx);
+  const steps = createPySteps(deps, evaluate);
   const memo = new Map();
   const once = (key, work) => { if (!memo.has(key)) memo.set(key, work()); return memo.get(key); };
   const line = (file, at) => lineAt(getCode(file), at);
@@ -93,6 +106,19 @@ export function scanPyRoutes(files, ctx) {
     return REFUSES.test(body.replace(/\bredirect\s*\(/g, '')) && HOOK_ASKS.test(body) ? maybe(`middleware ${cls ? cls.name : fn.name}`) : NONE;
   });
 
+  /** The same hook, read for a route whose path is known: `if request.path in OPEN: return` */
+  const forPath = ({ hook, was }, path, method) => {
+    const dispatch = hook.cls && memberOf(hook.cls, 'dispatch');
+    const fn = hook.fn || (dispatch?.k === 'func' ? dispatch : null);
+    if (!fn) return was;
+    const names = hook.middleware ? /\(\s*(?:self\s*,\s*)?(\w+)[^,()]*,\s*(\w+)/.exec(getSkeleton(fn.file).slice(fn.node.word, fn.node.end)) : null;
+    if (hook.middleware && !names) return was;
+    const v = steps.judge(fn, { view: names?.[2] || null, requests: [names?.[1] || 'request'], self: hook.made, path, method });
+    const what = `${hook.middleware ? 'middleware' : 'before_request check in'} ${hook.cls ? hook.cls.name : fn.name}${hook.middleware ? '' : '()'} (${relOf(fn.file)}:${line(fn.file, fn.node.at)})`;
+    if (v.checked) return yes(what);
+    return v.idle && was.doubt && path !== null ? NONE : was;
+  };
+
   const methodsCalled = (name) => {
     const all = once('methods', () => {
       const out = new Map();
@@ -148,7 +174,7 @@ export function scanPyRoutes(files, ctx) {
   };
 
   /** What the view function itself asks for. below: only decorators after this place count */
-  const functionGuard = (fn, flask, below = -1, where = 'auth decorator on route') => once(`view ${relOf(fn.file)}:${fn.node.at}:${below}:${flask}`, () => {
+  const functionGuard = (fn, flask, below = -1, where = 'auth decorator on route') => fn.lambda ? NONE : once(`view ${relOf(fn.file)}:${fn.node.at}:${below}:${flask}`, () => {
     const { file, node } = fn;
     const skel = getSkeleton(file);
     const stack = fn.decorators.filter(d => d.at > below).map(d => skel.slice(d.at, d.end));
@@ -226,7 +252,32 @@ export function scanPyRoutes(files, ctx) {
     return (given.length ? given : ['GET']).map(m => [m, run?.k === 'func' ? run : null]);
   };
 
+  const other = createOtherJudge({ deps, steps, memberOf, libBase, evaluate, instance, decoratorsGuard, functionGuard, classGuard, bodyOf, line, once, yes, maybe, first, NONE });
+  /** aiohttp, Sanic, Litestar, Tornado, Falcon, Bottle, Robyn */
+  const readOther = (entry) => {
+    const { file, router, view, more } = entry;
+    ctx.pyRead.add(`${relOf(file)}:${entry.decorator ?? entry.at}`);
+    for (const place of placesOf(entry)) {
+      let path = place.path.replace(/\/{2,}/g, '/').replace(/^(?!\/)/, '/');
+      if (router.lib === 'litestar') path = path.replace(/(.)\/$/, '$1');
+      for (const todo of other.methodsOf(entry)) {
+        const [placeFile, at] = more.shown && todo.fn && todo.fn.file ? [todo.fn.file, todo.fn.node.at] : more.shown && view?.cls ? [view.cls.file, view.cls.node.at] : [file, entry.decorator ?? entry.at];
+        const guards = other.guardsFor(entry, place, todo, path);
+        if (place.lost) guards.push(maybe('where the router is included'));
+        const verdict = first(guards);
+        const unseen = !verdict.checked && !verdict.doubt && !todo.fn;
+        route({
+          file: placeFile, line: line(placeFile, at), framework: router.label, method: todo.method, path,
+          auth: verdict.checked ? 'protected' : verdict.doubt || unseen ? 'unknown' : 'unprotected',
+          evidence: verdict.checked || (verdict.doubt ? `${/^middleware /.test(verdict.doubt) ? '' : 'not proven to check the caller: '}${verdict.doubt}` : unseen ? 'the view was not found' : 'no auth check found'),
+          fix: FIXES[router.lib]
+        });
+      }
+    }
+  };
+
   for (const entry of entries) {
+    if (entry.router.lib) { readOther(entry); continue; }
     const { file, router, view } = entry;
     const flask = router.kind !== 'fastapi';
     const skel = getSkeleton(file);
@@ -257,16 +308,18 @@ export function scanPyRoutes(files, ctx) {
         const r = link.router;
         if (!link.through || n === 0) front.push(routerGuard(r));
         for (const hook of r.hooks) {
-          const g = hook.middleware ? middlewareGuard(hook) : hookGuard(hook.fn, flask);
-          if (!g.exempts?.some(p => path.startsWith(p) || entry.path.startsWith(p))) front.push(g);
+          let g = hook.middleware ? middlewareGuard(hook) : hookGuard(hook.fn, flask);
+          if (g.exempts?.some(p => path.startsWith(p) || entry.path.startsWith(p))) continue;
+          if (!g.checked) g = null;
+          front.push(g || { hook, was: hook.middleware ? middlewareGuard(hook) : hookGuard(hook.fn, flask) });
         }
       });
       // before_app_request on another blueprint of the same application
       const top = place.chain[place.chain.length - 1].router;
-      for (const hook of appHooks(top)) { const g = hookGuard(hook.fn, flask); if (!g.exempts?.some(p => path.startsWith(p))) front.push(g); }
+      for (const hook of appHooks(top)) { const g = hookGuard(hook.fn, flask); if (!g.exempts?.some(p => path.startsWith(p))) front.push(g.checked ? g : { hook, was: g }); }
       for (const [method, fn] of todo) {
         const own = view?.cls ? classGuard(view.cls, method.toLowerCase(), fn, flask) : fn ? functionGuard(fn, flask, fn.file === file && entry.decorator !== null ? at : -1) : NONE;
-        const verdict = first([...onRoute, own, ...front]);
+        const verdict = first([...onRoute, own, ...front.map(g => (g.hook ? forPath(g, place.rooted ? path : null, method) : g))]);
         const unseen = !verdict.checked && !verdict.doubt && !fn;
         route({
           file: placeFile, line: placeLine, framework: label, method, path,

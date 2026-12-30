@@ -1,6 +1,7 @@
 import { balancedRange, getCode, getSkeleton, isTestSource, readText } from '../../utils/fileContext.js';
 import { chainOf, split, trim } from './goSource.js';
 import { relOf } from './jsSource.js';
+import { createLibraries, labelOf, libraryKind, libraryOfParam, SETS_UP_LIBRARY, USES_LIBRARY } from './pyLibraries.js';
 
 /**
  * Works out where the routes of a Flask, Quart, FastAPI or Starlette application end up. The code that sets the
@@ -24,7 +25,8 @@ const REST_SPACE = /^(?:flask_restx|flask_restplus)\.(?:\w+\.)*Namespace$/;
 const USES = /\b(?:flask|quart|fastapi|starlette|apiflask|flask_\w+)\b|\b(?:APIRouter|Blueprint)\b|\.(?:include_router|register_blueprint|add_url_rule|add_api_route|add_resource|add_namespace)\s*\(|@\w[\w.]*\.(?:route|get|post|put|patch|delete|api_route)\s*\(/;
 const SETS_UP = /\.(?:include_router|register_blueprint|add_url_rule|add_api_route|add_api_websocket_route|add_route|add_resource|add_namespace|init_app|mount)\s*\(|@\w[\w.]*\.(?:route|get|post|put|patch|delete|api_route)\s*\(|\b(?:\w*Router|\w*Blueprint|FastAPI|Flask|Quart|Starlette|Mount|Route|Namespace)\s*\(/;
 const VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace', 'query']);
-const LIBRARY = /^(?:flask|quart|fastapi|starlette|apiflask|flask_\w+|os|functools|importlib|typing)$/;
+const LIBRARY = /^(?:flask|quart|fastapi|starlette|apiflask|flask_\w+|aiohttp|sanic|litestar|starlite|tornado|falcon|bottle|robyn|os|functools|importlib|typing)$/;
+const setsUp = (text) => SETS_UP.test(text) || SETS_UP_LIBRARY.test(text);
 const MAX_RUNS = 400; // of one function
 const MAX_STEPS = 1500000;
 
@@ -105,7 +107,7 @@ const ASSIGNS = /(?<![=!<>:+\-*/|&%^@])=(?!=)/y;
 export function readPyApps(files) {
   const own = files.filter(f => f.ext === '.py' && !isTestSource(relOf(f)));
   const byRel = new Map(own.map(f => [relOf(f), f]));
-  const relevant = new Set(own.filter(f => USES.test(readText(f) || '')));
+  const relevant = new Set(own.filter(f => { const text = readText(f) || ''; return USES.test(text) || USES_LIBRARY.test(text); }));
   const entries = [];
   const modules = new Map(); // file -> env
   const ran = new Set(); // functions that somebody called: `${rel}:${at}`
@@ -321,7 +323,7 @@ export function readPyApps(files) {
       } else if (s.kind === 'call') v = callValue(scope, v, s, from, depth);
       else if (s.kind === 'index') {
         const key = evaluate(scope, ...s.at, depth + 1);
-        v = v?.k === 'class' ? v : v?.k === 'config' ? configured(v, key?.v) : v?.k === 'dict' ? v.items.get(key?.v) ?? null : v?.k === 'list' && /^-?\d+$/.test(skel.slice(...s.at).trim()) ? v.items.at(+skel.slice(...s.at)) ?? null : null;
+        v = v?.k === 'class' || v?.k === 'lib' ? v : v?.k === 'config' ? configured(v, key?.v) : v?.k === 'dict' ? v.items.get(key?.v) ?? null : v?.k === 'list' && /^-?\d+$/.test(skel.slice(...s.at).trim()) ? v.items.at(+skel.slice(...s.at)) ?? null : null;
       } else return null;
       if (!v) {
         // what the arguments of the rest do still counts
@@ -346,13 +348,16 @@ export function readPyApps(files) {
     if (v.k === 'obj') { if (v.attrs.has(name)) return v.attrs.get(name); const m = memberOf(v.cls, name); return m?.k === 'func' ? (isProperty(m) ? callFunction(m, [], v, depth + 1) : { ...m, self: v }) : m; }
     if (v.k === 'router') {
       if (v.attrs.has(name)) return v.attrs.get(name);
-      if (name === 'config' && v.kind === 'flask') return configOf(v);
+      if (v.lib) { const own = more.attribute(v, name); if (own !== undefined) return own; }
+      if (name === 'config' && (v.kind === 'flask' || v.lib === 'sanic')) return configOf(v);
       if (name === 'router' && v.app) return v; // app.router
       if ((name === 'prefix' || name === 'url_prefix') && !v.app) return v.prefix === null ? null : str(v.prefix);
       const m = v.cls ? memberOf(v.cls, name) : null;
       if (!m && /^before_(?:app_)?request$/.test(name)) return hookOn(v, name); // @bp.before_request
+      if (!m && v.lib) return { k: 'bound', router: v, name }; // add_route = app.router.add_route
       return m?.k === 'func' ? { ...m, self: v } : m;
     }
+    if (v.k === 'made') return { ...v, member: name };
     return null;
   };
   /** app.config["PREFIX"]: what it was set to, or a constant of that name */
@@ -390,11 +395,11 @@ export function readPyApps(files) {
     for (const b of cls.bases) { const n = libBase(b, depth + 1); if (n && kindFor(n)) return n; }
     return cls.bases.map(b => libBase(b, depth + 1)).find(Boolean) || null;
   };
-  const kindFor = (name) => APP.test(name) ? { app: true, kind: /flask|quart/i.test(name) ? 'flask' : 'fastapi', label: /quart/.test(name) ? 'Quart' : /starlette/.test(name) ? 'Starlette' : /flask|apiflask/i.test(name) ? 'Flask' : 'FastAPI' }
+  const kindFor = (name) => libraryKind(name) || (APP.test(name) ? { app: true, kind: /flask|quart/i.test(name) ? 'flask' : 'fastapi', label: /quart/.test(name) ? 'Quart' : /starlette/.test(name) ? 'Starlette' : /flask|apiflask/i.test(name) ? 'Flask' : 'FastAPI' }
     : PASSES_ON.test(name) ? { kind: 'flask', label: 'Flask', wraps: true }
     : REST_API.test(name) ? { kind: 'rest', label: 'Flask' } : REST_SPACE.test(name) ? { kind: 'rest', label: 'Flask', space: true }
       : FLASK_ROUTER.test(name) ? { kind: 'flask', label: /^quart/.test(name) ? 'Quart' : 'Flask' }
-        : (FASTAPI_ROUTER.test(name) && /^(?:fastapi|starlette)/.test(name)) || /\bfastapi\w*\.(?:\w+\.)*\w*Router$|\.\w*APIRouter$/i.test(name) ? { kind: 'fastapi', label: /^starlette/.test(name) ? 'Starlette' : 'FastAPI' } : null;
+        : (FASTAPI_ROUTER.test(name) && /^(?:fastapi|starlette)/.test(name)) || /\bfastapi\w*\.(?:\w+\.)*\w*Router$|\.\w*APIRouter$/i.test(name) ? { kind: 'fastapi', label: /^starlette/.test(name) ? 'Starlette' : 'FastAPI' } : null);
 
   /** The arguments of a call: { list: [{ name, r, value() }], at } */
   const argumentsOf = (scope, seg, depth) => {
@@ -419,6 +424,7 @@ export function readPyApps(files) {
   const makeRouter = (name, args, scope, from, cls = null) => {
     const kind = kindFor(name);
     if (!kind) return null;
+    if (kind.lib) return more.make(kind, name, args, scope, from, cls);
     const seg = args.seg;
     const prefix = kind.space ? given(args, 'path') || null : given(args, kind.kind === 'flask' ? 'url_prefix' : 'prefix');
     const r = newRouter(kind.kind, { app: Boolean(kind.app), space: kind.space, label: kind.label, cls, madeIn: scope.fn?.node, decl: { file: scope.file, at: from, args: seg ? [seg.open, balancedRange(getSkeleton(scope.file), seg.open)[1]] : null } });
@@ -464,14 +470,15 @@ export function readPyApps(files) {
     return seg.args.some(([a, b]) => { const m = /^(?:(?:view_func|endpoint|resource)\s*=\s*)?(\w+)$/.exec(skel.slice(a, b)); return Boolean(m) && params.some(p => p.name === m[1] && p.name !== 'path' && p.name !== 'rule') && /^(?:func|class)$|^view$/.test(nameOf(scope, m[1])?.k || ''); });
   };
   /** view: a function, a class with one method for each verb, or null when it is not known */
-  const register = (router, site, path, methods, view, { fallback = ['GET'], decorator = null } = {}) => {
-    const cls = view?.k === 'view' ? view.cls : view?.k === 'class' ? view : null;
+  const register = (router, site, path, methods, view, { fallback = ['GET'], decorator = null, ...rest } = {}) => {
+    const cls = view?.k === 'view' ? view.cls : view?.k === 'class' ? view : view?.k === 'obj' && router.lib ? view.cls : null;
     if (path === null || path === undefined) return;
     const seg = site.args?.seg;
     entries.push({
       router, file: site.scope.file, at: site.at, path, methods, fallback, decorator, order: order++,
       handed: Boolean(site.scope.fn && seg && isHanded(site.scope, seg)),
       range: seg ? [seg.open, balancedRange(getSkeleton(site.scope.file), seg.open)[1]] : null,
+      ...(router.lib ? { more: rest, given: view, args: site.args } : {}),
       view: cls ? { cls } : view?.k === 'func' && !view.lambda ? { fn: view } : view?.k === 'partial' ? { fn: view.fn } : null
     });
   };
@@ -483,6 +490,7 @@ export function readPyApps(files) {
     const args = Object.assign(argumentsOf(scope, seg, depth), { seg });
     const site = { scope, at: from, args };
     const deco = (use) => ({ k: 'deco', use });
+    if (r.lib) return more.call(scope, r, name, args, from);
     if (r.kind === 'rest') {
       if (name === 'add_resource' || name === 'route') {
         const urls = (name === 'route' ? args : args.slice(1)).filter(a => !a.name && !a.stars).map(textOf);
@@ -503,7 +511,7 @@ export function readPyApps(files) {
       return args[0].value();
     }
     if (r.kind === 'fastapi' && name === 'middleware') return deco((fn) => { if (fn?.k === 'func') r.hooks.push({ fn, middleware: true, order: order++ }); });
-    if (r.kind === 'fastapi' && name === 'add_middleware') { const v = args[0]?.value(); r.hooks.push({ cls: v?.k === 'class' ? v : null, name: args[0] ? getSkeleton(scope.file).slice(...args[0].r) : '', middleware: true, order: order++ }); return r; }
+    if (r.kind === 'fastapi' && name === 'add_middleware') { const v = args[0]?.value(); r.hooks.push({ cls: v?.k === 'class' ? v : null, made: v?.k === 'class' ? instance(scope, v, args.filter(a => a.name), from, depth) : null, name: args[0] ? getSkeleton(scope.file).slice(...args[0].r) : '', middleware: true, order: order++ }); return r; }
     if (VERBS.has(name) || name === 'route' || name === 'api_route' || name === 'websocket' || name === 'websocket_route') {
       const paths = [given(args, r.kind === 'flask' ? 'rule' : 'path', 0)].filter(Boolean);
       const methods = /^websocket/.test(name) ? ['WS'] : VERBS.has(name) ? [name.toUpperCase()] : listed(given(args, 'methods', r.kind === 'flask' ? -1 : -1));
@@ -562,6 +570,7 @@ export function readPyApps(files) {
       return { k: 'const', v: 'None' };
     }
     if (v?.k === 'class' && name === 'as_view') return { k: 'view', cls: v };
+    if (v?.k === 'resource') return more.onResource(scope, v, name, Object.assign(argumentsOf(scope, seg, depth), { seg }), from);
     if (v?.k === 'super') {
       const args = Object.assign(argumentsOf(scope, seg, depth), { seg });
       for (const b of v.cls.bases) {
@@ -583,10 +592,13 @@ export function readPyApps(files) {
   const callValue = (scope, v, seg, from, depth) => {
     const args = Object.assign(argumentsOf(scope, seg, depth), { seg });
     if (!v) { handedOver(args); return null; }
+    if (v.k === 'bound') return routerCall(scope, v.router, v.name, seg, from, depth) ?? null;
     if (v.k === 'deco') { const view = args[0]?.value(); v.use(view, null); return view || null; }
     if (v.k === 'func') return callFunction(v, args, v.self || null, depth);
     if (v.k === 'class') return instance(scope, v, args, from, depth);
     if (v.k === 'lib') {
+      const known = more.libCall(v.name, args, scope, from);
+      if (known !== undefined) return known;
       const router = makeRouter(v.name, args, scope, from);
       if (router) return router;
       const last = v.name.split('.').pop();
@@ -631,7 +643,7 @@ export function readPyApps(files) {
 
   const kindOfParam = (p) => /\b(?:FastAPI|Starlette)\b/.test(p.type) ? ['fastapi', true, 'FastAPI'] : /\bAPIRouter\b/.test(p.type) ? ['fastapi', false, 'FastAPI'] : /\b(?:Flask|Quart)\b/.test(p.type) ? ['flask', true, 'Flask'] : /\bBlueprint\b/.test(p.type) ? ['flask', false, 'Flask'] : null;
   const isWorth = (fn) => {
-    if (fn.worth === undefined) { const text = getSkeleton(fn.file).slice(fn.node.at, endOf(fn.node)); fn.worth = SETS_UP.test(text) ? 2 : text.length < 1500 ? 1 : 0; }
+    if (fn.worth === undefined) { const text = getSkeleton(fn.file).slice(fn.node.at, endOf(fn.node)); fn.worth = setsUp(text) ? 2 : text.length < 1500 ? 1 : 0; }
     return fn.worth;
   };
   const endOf = (node) => (node.body.length ? endOf(node.body[node.body.length - 1]) : node.end);
@@ -654,6 +666,10 @@ export function readPyApps(files) {
       if (p.stars === 2) { env.set(p.name, { k: 'dict', items: new Map([...named].filter(([n]) => !params.some(q => q.name === n))) }); continue; }
       let value = named.has(p.name) ? named.get(p.name) : positional.length ? positional.shift() : p.standard ? evaluate(home, ...p.standard, depth + 1) : undefined;
       if (value === undefined && kindOfParam(p)) { const [kind, app, label] = kindOfParam(p); value = newRouter(kind, { app: true, outside: true, isApp: app, label }); }
+      if (value === undefined && !kindOfParam(p) && /^(?:\w*app\w*|server|\w*router|\w*bp|\w*blueprint|target)$/.test(p.name)) {
+        const lib = libraryOfParam(fn.file, p.name, p.type, getSkeleton(fn.file).slice(fn.node.at, endOf(fn.node)));
+        if (lib) value = newRouter('more', { app: true, outside: true, lib, label: labelOf(lib), steps: [], options: new Map() });
+      }
       if (value === undefined && !p.type && /^(?:\w*app|application|server|\w*router|\w*bp|\w*blueprint)$/.test(p.name)) {
         // def register(app): nobody in the project calls it
         const text = getSkeleton(fn.file).slice(fn.node.at, endOf(fn.node));
@@ -722,7 +738,7 @@ export function readPyApps(files) {
         if (!name) return;
         const open = skel.indexOf('(', s.word);
         const bases = open !== -1 && open < s.head[1] ? split(skel, open + 1, balancedRange(skel, open)[1], ',').filter(([a, b]) => !/^\w+\s*=/.test(skel.slice(a, b))).map(r => evaluate(scope, ...r, 1)).filter(Boolean) : [];
-        const cls = { k: 'class', file, node: s, name, bases, env: new Map(), decorators };
+        const cls = { k: 'class', file, node: s, name, bases, env: new Map(), decorators, scope };
         run(s.body, { ...scope, env: cls.env, outer: scope, classBody: cls, out: [] });
         scope.env.set(name, scope.plain ? cls : decorated(scope, cls, decorators));
         return;
@@ -839,6 +855,7 @@ export function readPyApps(files) {
       const [a, b] = trim(getSkeleton(scope.file), d.at + 1, d.end);
       const v = evaluate(scope, a, b);
       if (v?.k === 'deco') v.use(out, d.at);
+      else if (v?.k === 'bound') more.call(scope, v.router, v.name, [{ name: null, stars: 0, r: [a, b], scope, value: () => out }], a); // @app.on_request
       else if (v?.k === 'func' && thing.k === 'func' && isWorth(v) === 2) {
         // A decorator of the project that registers what it is given
         const made = callFunction(v, [{ name: null, stars: 0, r: [a, b], scope, value: () => out }], v.self || null, 1);
@@ -848,6 +865,8 @@ export function readPyApps(files) {
     return out;
   };
 
+  const more = createLibraries({ newRouter, given, textOf, register, mount, memberOf, libBase, evaluate, moduleEnv, moduleOf: (dotted, file) => { const target = moduleFile(dotted, file); return target ? moduleEnv(target) : null; } });
+
   // Everything that is imported, then what only somebody outside calls: create_app(), register(app)
   for (const f of own) if (relevant.has(f)) moduleEnv(f);
   const waiting = [];
@@ -855,7 +874,7 @@ export function readPyApps(files) {
   for (const f of relevant) {
     const add = (env, self) => {
       for (const v of new Set(env.values())) {
-        if (v?.k === 'func' && v.file === f && !v.lambda && SETS_UP.test(getSkeleton(f).slice(v.node.at, endOf(v.node)))) waiting.push({ fn: v, self });
+        if (v?.k === 'func' && v.file === f && !v.lambda && setsUp(getSkeleton(f).slice(v.node.at, endOf(v.node)))) waiting.push({ fn: v, self });
         if (v?.k === 'class' && v.file === f && !seenClass.has(v)) { seenClass.add(v); add(v.env, v); }
       }
     };
@@ -876,24 +895,28 @@ export function readPyApps(files) {
 
   for (let n = 0; n < withRoutes.length; n++) if (withRoutes[n].attrs.get('routes')?.k === 'list') addRoutes(withRoutes[n], withRoutes[n].attrs.get('routes'));
 
+  more.finish(modules);
+
   /** Every place a route is served at: [{ path, chain: [{ router, mount }], rooted }] */
   const placesOf = (entry) => {
     const out = [];
-    const up = (r, path, chain, depth, through = false, swap = null) => {
+    const up = (r, path, chain, depth, through = false, version = null) => {
       if (depth > 12 || out.length > 60) return;
-      const full = (swap ?? r.prefix ?? '') + path;
+      version ??= r.version ?? null; // Sanic: /v2 in front of everything
+      const join = (a, b) => (r.lib === 'litestar' && a ? `${a}/${b}` : a + b);
+      const full = (r.mounts.length || !version ? '' : `/v${version}`) + join(r.prefix ?? '', path);
       const next = [...chain, { router: r, through }];
       if (r.app && !r.mounts.length) { out.push({ path: full, chain: next, rooted: true }); return; }
       if (!r.mounts.length) { out.push({ path: full, chain: next, rooted: false }); return; }
       for (const m of r.mounts) {
         // Flask and restx: the prefix given here takes the place of the router's own
-        const inside = (r.kind === 'flask' || r.space) ? (m.prefix ?? r.prefix ?? '') + path : (m.prefix || '') + (r.prefix ?? '') + path;
-        up(m.parent, inside, [...chain, { router: r, through }, { mount: m }], depth + 1, through || Boolean(m.through));
+        const inside = (r.kind === 'flask' || r.space || (r.lib === 'sanic' && !m.grouped)) ? (m.prefix ?? r.prefix ?? '') + path : join(m.prefix || '', join(r.prefix ?? '', path));
+        up(m.parent, inside, [...chain, { router: r, through }, { mount: m }], depth + 1, through || Boolean(m.through), version ?? m.version ?? null);
       }
     };
-    up(entry.router, entry.path, [], 0);
+    up(entry.router, entry.path, [], 0, false, entry.more?.version ?? null);
     if (!out.length || entry.router.madeIn?.away) out.push({ path: (entry.router.prefix || '') + entry.path, chain: [{ router: entry.router }], rooted: false, lost: true }); // included in too many places to follow, or in others as well
     return out;
   };
-  return { entries, placesOf, memberOf, libBase, relevant, exhausted: steps > MAX_STEPS };
+  return { entries, placesOf, memberOf, libBase, evaluate, instance, moduleEnv, relevant, exhausted: steps > MAX_STEPS };
 }

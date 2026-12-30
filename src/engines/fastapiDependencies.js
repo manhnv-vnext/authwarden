@@ -477,6 +477,13 @@ export function createPyDependencies(files, extraAuth = null) {
     return fn ? bodies.judgeView(file, fn, flask) : null;
   };
 
+  /** The same for a hook or a middleware, see judgeStep(). */
+  const stepGuard = (file, index, options) => {
+    const word = getSkeleton(file).slice(Math.max(0, index - 40), index).match(/\basync[ \t]+$/);
+    const fn = scopes.functionAt(file, index - (word ? word[0].length : 0));
+    return fn ? bodies.judgeStep(file, fn, options) : null;
+  };
+
   /**
    * What the decorators of a Flask view do with a caller who is not signed in, for the ones that the
    * project wrote itself: { checked: name } when one always turns such a caller away, { doubt: name }
@@ -522,6 +529,7 @@ export function createPyDependencies(files, extraAuth = null) {
     functionsNamed: (file, name) => definitionsOf(file, name).filter(d => d?.index !== undefined),
     isFunction: (file, name) => definitionsOf(file, name).some(d => d?.index !== undefined || d?.cls),
     viewGuard,
+    stepGuard,
     madeRouter,
     viewNeedsUser,
     /**

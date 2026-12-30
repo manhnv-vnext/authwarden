@@ -41,8 +41,8 @@ const GUEST = /\bdefault\s*=(?!=)(?!\s*None\b)|\b\w*(?:guest|anonymous)\w*\b/i;
 const EMPTY_DEFAULT = /\bor\b|\bget(?:env)?\s*\([^(),]*,(?!\s*None\b)/;
 const REQUEST_TYPE = /(?:^|[\s.[])(?:Request|HTTPConnection|WebSocket)\b/;
 // Flask: authed(), is_admin(), current_user.is_authenticated, get_current_user()
-const SIGNED_IN = /^(?:[\w.]+\.)?(?:(?:is_|user_is_|is_user_)?(?:user_)?(?:authed|authenticated|logged_?in|signed_?in|admin|superuser|staff|moderator)(?:_user)?|(?:get_|load_|fetch_)?(?:current|logged_?in|session|authenticated)_(?:user|admin|account|member)|get_jwt_identity)\s*\(\s*(?:request|session|g\.user|current_user)?\s*\)$|^(?:flask_login\.)?current_user\.(?:is_)?(?:authenticated|admin|superuser|staff|moderator)$|^(?:flask\.)?g\.(?:current_)?(?:user|account|member|admin|identity|user_id|uid)$/;
-const FLASK_REFUSAL = /\b40[13]\b|\bHTTP_40[13]_|^raise\s+[\w.]*(?:PermissionDenied|NotAuthenticated|AuthenticationFailed)\b|\bredirect\s*\(|\bunauthori[sz]ed\b|\bforbidden\b/i;
+const SIGNED_IN = /^(?:[\w.]+\.)?(?:(?:is_|user_is_|is_user_)?(?:user_)?(?:authed|authenticated|logged_?in|signed_?in|admin|superuser|staff|moderator)(?:_user)?|(?:get_|load_|fetch_)?(?:current|logged_?in|session|authenticated)_(?:user|admin|account|member)|get_jwt_identity)\s*\(\s*(?:request|session|g\.user|current_user)?\s*\)$|^self\.current_user$|^(?:flask_login\.)?current_user\.(?:is_)?(?:authenticated|admin|superuser|staff|moderator)$|^(?:flask\.)?g\.(?:current_)?(?:user|account|member|admin|identity|user_id|uid)$/;
+const FLASK_REFUSAL = /\b40[13]\b|\bHTTP_40[13]_|^raise\s+[\w.]*(?:PermissionDenied|NotAuthenticated|AuthenticationFailed)\b|\bredirect\s*\(|\bHTTP(?:Found|SeeOther|TemporaryRedirect)\b|\b(?:HTTP)?unauthori[sz]ed\b|\b(?:HTTP)?forbidden\b|^raise\s+[\w.]*NotAuthori[sz]ed\w*/i;
 const RETURNS_REFUSAL = /^return\b(?=[\s\S]*(?:\b40[13]\b|\bHTTP_40[13]_))/; // return JSONResponse(..., status_code=401)
 // Work done before the caller is checked: it happens for everybody
 const CHANGES_DATA = /\.(?:add|commit|delete|save|create|insert|update_one|execute|publish|enqueue|send)\w*\s*\(/;
@@ -51,6 +51,8 @@ const READS = /^_*(?:get|find|load|fetch|read|select|query|parse|json|loads|dump
 const META_CREDENTIAL = /^(?:HTTP_(?:\w+_)?(?:AUTHORIZATION|TOKEN|API_?KEY|SIGNATURE|COOKIE|SECRET)|HTTP_X_\w*AUTH\w*)$/;
 const ASKS_REMOTE = /^(?:requests|httpx)\.(?:get|post|put|request)$/;
 const OK_STATUS = String.raw`(?:200|(?:\w+\.)*(?:HTTP_200_OK|OK)|requests\.codes\.(?:ok|OK))`;
+/** self.send_error(403), resp.status = 401: the answer is given, and a bare return follows */
+const ANSWERED = /^(?:\w+\.)+(?:send_error|set_status|redirect)\s*\(|^\w+\.status(?:_code)?\s*=.*\b(?:HTTP_)?40[13]\b/;
 const FLASK_LEAVES = /^(?:return\b|raise\b|(?:flask\.)?abort\s*\()/;
 const MAX_DEPTH = 6;
 const MAX_BODY = 50_000;
@@ -199,14 +201,14 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
    * Refusing for any other reason (a closed account, a quota) says nothing about the caller, so a
    * handler has to ask who is calling before its refusals count.
    */
-  const judgeView = (file, fn, flask) => {
+  const judgeView = (file, fn, flask) => { // flask: true, or the names that the request goes by
     const no = { checked: false, doubt: false };
     if (fn.body[1] - fn.body[0] > MAX_BODY) return no;
     const skeleton = getSkeleton(file);
     const st = { file, depth: 0, from: null, at: fn.index, cred: new Set(), id: new Set(), who: new Set(), req: new Set(), bad: new Set(), options: new Set(), open: false, refuses: false, doubt: false, seen: false, optional: false, asked: false };
     const code = getCode(file).slice(...fn.body);
     st.sessionUser = flask ? sessionNamesUser(code) : keepsUser(code);
-    if (flask) Object.assign(st, { view: /(?!)/, handler: true, req: new Set(['request']) });
+    if (flask) Object.assign(st, { view: /(?!)/, handler: true, req: new Set(Array.isArray(flask) ? flask : ['request']) });
     else readParameters(file, fn, null, st);
     const list = statements(skeleton, ...fn.body);
     if (!flask) refusalsRaise(list);
@@ -271,9 +273,10 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
       if (s.kw === '') {
         if (st.view) {
           if (st.view.test(s.text)) { st.open = true; return false; } // the view runs, and nobody was asked for yet
+          if (/^return(?:\s+None)?$/.test(s.text) && i > 0 && ANSWERED.test(list[i - 1].text)) { st.refuses = true; return true; }
           if (FLASK_LEAVES.test(s.text)) {
             if (FLASK_REFUSAL.test(s.text) && !(st.handler && leadsOn(s, st))) st.refuses = true;
-            else if (st.handler) { st.open = true; return false; } // the page itself, for a caller nobody asked about
+            else if (st.handler || st.hook) { st.open = true; return false; } // the page itself, for a caller nobody asked about
             return true;
           }
         }
@@ -405,7 +408,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
     const m = text.match(/^(\w+)((?:\.\w+|\[[^\]]*\]|\.get\s*\([^()]*\))*)$/);
     if (m && st.id.has(m[1]) && !st.bad.has(m[1])) return true;
     // set by a middleware, or kept in the signed session cookie
-    const r = text.match(/^(\w+)\.(?:session\b|(?:state\.)?(\w+))/);
+    const r = text.match(/^(\w+)\.(?:session\b|(?:(?:state|ctx|context)\.)?(\w+))/);
     return Boolean(r && st.req.has(r[1]) && (!r[2] ? st.sessionUser && /^\w+\.session\s*(?:\[|\.get\s*\()/.test(text) : /^(?:user|identity|principal|account|claims)$/.test(r[2]) && /^\w+(?:\.\w+)+$/.test(text)));
   };
 
@@ -609,5 +612,26 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
     });
   };
 
-  return { judge, judgeDecorator, judgeView };
+  /**
+   * A hook or a middleware that runs in front of the views. view: the name by which it hands the request on,
+   * null for a hook that lets it through by coming to its end. prepare: what is left of its statements for a
+   * route whose path is known.
+   */
+  const judgeStep = (file, fn, { view, requests, prepare }) => {
+    const no = { checked: false, doubt: false };
+    if (fn.body[1] - fn.body[0] > MAX_BODY) return no;
+    const code = getCode(file).slice(...fn.body);
+    const list = prepare(statements(getSkeleton(file), ...fn.body));
+    if (!list) return no;
+    const st = {
+      file, depth: 0, at: fn.index, cred: new Set(), id: new Set(), who: new Set(), req: new Set(requests), bad: new Set(), options: new Set(),
+      sessionUser: sessionNamesUser(code) || keepsUser(code), hook: !view, open: false, refuses: false, doubt: false, seen: false,
+      view: view ? new RegExp(`(?<![\\w.])(?:${view})\\b`) : /(?!)/
+    };
+    const closed = run(list, st);
+    const checked = closed && !st.open && st.refuses;
+    return { checked, doubt: !checked && (st.refuses || st.doubt) };
+  };
+
+  return { judge, judgeDecorator, judgeView, judgeStep };
 }

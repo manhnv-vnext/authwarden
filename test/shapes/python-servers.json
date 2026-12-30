@@ -1,0 +1,1595 @@
+[
+  {
+    "name": "aiohttp: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "import jwt",
+        "",
+        "",
+        "",
+        "async def create(request):",
+        "    return web.json_response(await db.insert(await request.json()))",
+        "",
+        "app = web.Application()",
+        "app.add_routes([web.post('/orders', create)])",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "aiohttp: a middleware that verifies a token",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "import jwt",
+        "",
+        "PUBLIC = ('/login', '/health')",
+        "",
+        "@web.middleware",
+        "async def auth_middleware(request, handler):",
+        "    if request.path in PUBLIC:",
+        "        return await handler(request)",
+        "    token = request.headers.get('Authorization')",
+        "    if not token:",
+        "        raise web.HTTPUnauthorized()",
+        "    try:",
+        "        request['user'] = jwt.decode(token, SECRET, algorithms=['HS256'])",
+        "    except jwt.InvalidTokenError:",
+        "        raise web.HTTPUnauthorized()",
+        "    return await handler(request)",
+        "",
+        "",
+        "async def create(request):",
+        "    return web.json_response(await db.insert(await request.json()))",
+        "",
+        "app = web.Application(middlewares=[auth_middleware])",
+        "app.router.add_post('/orders', create)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "aiohttp: the same, for a path on its list of open ones",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "import jwt",
+        "",
+        "PUBLIC = ('/orders', '/health')",
+        "",
+        "@web.middleware",
+        "async def auth_middleware(request, handler):",
+        "    if request.path in PUBLIC:",
+        "        return await handler(request)",
+        "    token = request.headers.get('Authorization')",
+        "    if not token:",
+        "        raise web.HTTPUnauthorized()",
+        "    try:",
+        "        request['user'] = jwt.decode(token, SECRET, algorithms=['HS256'])",
+        "    except jwt.InvalidTokenError:",
+        "        raise web.HTTPUnauthorized()",
+        "    return await handler(request)",
+        "",
+        "",
+        "async def create(request):",
+        "    return web.json_response(await db.insert(await request.json()))",
+        "",
+        "app = web.Application(middlewares=[auth_middleware])",
+        "app.router.add_post('/orders', create)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "aiohttp: the list of open paths comes from somewhere else",
+    "want": "unknown",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "import jwt",
+        "",
+        "PUBLIC = load_paths()",
+        "",
+        "@web.middleware",
+        "async def auth_middleware(request, handler):",
+        "    if request.path in PUBLIC:",
+        "        return await handler(request)",
+        "    token = request.headers.get('Authorization')",
+        "    if not token:",
+        "        raise web.HTTPUnauthorized()",
+        "    try:",
+        "        request['user'] = jwt.decode(token, SECRET, algorithms=['HS256'])",
+        "    except jwt.InvalidTokenError:",
+        "        raise web.HTTPUnauthorized()",
+        "    return await handler(request)",
+        "",
+        "",
+        "async def create(request):",
+        "    return web.json_response(await db.insert(await request.json()))",
+        "",
+        "app = web.Application(middlewares=[auth_middleware])",
+        "app.router.add_post('/orders', create)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "aiohttp: open paths by what they start with",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "import jwt",
+        "",
+        "PUBLIC = ('/public', '/health')",
+        "",
+        "@web.middleware",
+        "async def auth_middleware(request, handler):",
+        "    if any(request.path.startswith(p) for p in PUBLIC):",
+        "        return await handler(request)",
+        "    token = request.headers.get('Authorization')",
+        "    if not token:",
+        "        raise web.HTTPUnauthorized()",
+        "    try:",
+        "        request['user'] = jwt.decode(token, SECRET, algorithms=['HS256'])",
+        "    except jwt.InvalidTokenError:",
+        "        raise web.HTTPUnauthorized()",
+        "    return await handler(request)",
+        "",
+        "",
+        "async def create(request):",
+        "    return web.json_response(await db.insert(await request.json()))",
+        "",
+        "app = web.Application(middlewares=[auth_middleware])",
+        "app.router.add_post('/orders', create)",
+        "app.router.add_post('/public/orders', create)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected",
+      "POST /public/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "aiohttp: only one part is checked",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "import jwt",
+        "",
+        "@web.middleware",
+        "async def auth_middleware(request, handler):",
+        "    if request.path.startswith('/staff'):",
+        "        user = await find_user(request.headers.get('X-Token'))",
+        "        if user is None:",
+        "            return web.json_response({'error': 'who are you'}, status=401)",
+        "    return await handler(request)",
+        "",
+        "",
+        "async def create(request):",
+        "    return web.json_response(await db.insert(await request.json()))",
+        "",
+        "app = web.Application(middlewares=[auth_middleware])",
+        "app.router.add_post('/orders', create)",
+        "app.router.add_post('/staff/orders', create)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "POST /staff/orders protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "aiohttp: a middleware that only looks whether there is a token",
+    "want": "unknown",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "import jwt",
+        "",
+        "@web.middleware",
+        "async def auth_middleware(request, handler):",
+        "    if not request.headers.get('Authorization'):",
+        "        raise web.HTTPUnauthorized()",
+        "    return await handler(request)",
+        "",
+        "",
+        "async def create(request):",
+        "    return web.json_response(await db.insert(await request.json()))",
+        "",
+        "app = web.Application(middlewares=[auth_middleware])",
+        "app.router.add_post('/orders', create)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "aiohttp: a middleware that lets everybody go on",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "import jwt",
+        "",
+        "@web.middleware",
+        "async def auth_middleware(request, handler):",
+        "    token = request.headers.get('Authorization')",
+        "    request['user'] = await find_user(token) if token else None",
+        "    return await handler(request)",
+        "",
+        "",
+        "async def create(request):",
+        "    return web.json_response(await db.insert(await request.json()))",
+        "",
+        "app = web.Application(middlewares=[auth_middleware])",
+        "app.router.add_post('/orders', create)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "aiohttp: a middleware that counts requests",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "import jwt",
+        "",
+        "@web.middleware",
+        "async def auth_middleware(request, handler):",
+        "    if limiter.is_over(request.remote):",
+        "        raise web.HTTPTooManyRequests()",
+        "    return await handler(request)",
+        "",
+        "",
+        "async def create(request):",
+        "    return web.json_response(await db.insert(await request.json()))",
+        "",
+        "app = web.Application(middlewares=[auth_middleware])",
+        "app.router.add_post('/orders', create)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "aiohttp: check_authorized() in the view",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "from aiohttp_security import check_authorized",
+        "",
+        "async def create(request):",
+        "    user_id = await check_authorized(request)",
+        "    return web.json_response(await db.insert(user_id, await request.json()))",
+        "",
+        "app = web.Application()",
+        "app.router.add_post('/orders', create)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "aiohttp: authorized_userid() that nobody looks at",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "from aiohttp_security import authorized_userid",
+        "",
+        "async def create(request):",
+        "    user_id = await authorized_userid(request)",
+        "    return web.json_response(await db.insert(user_id, await request.json()))",
+        "",
+        "app = web.Application()",
+        "app.router.add_post('/orders', create)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "aiohttp: a sub application with its own middleware",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "from aiohttp import web",
+        "from staff import make_staff",
+        "",
+        "routes = web.RouteTableDef()",
+        "",
+        "@routes.post('/orders')",
+        "async def create(request):",
+        "    return web.json_response(await db.insert(await request.json()))",
+        "",
+        "def main():",
+        "    app = web.Application()",
+        "    app.add_routes(routes)",
+        "    app.add_subapp('/staff', make_staff())",
+        "    web.run_app(app)",
+        ""
+      ],
+      "staff.py": [
+        "from aiohttp import web",
+        "",
+        "@web.middleware",
+        "async def staff_only(request, handler):",
+        "    user = await sessions.find(request.cookies.get('sid'))",
+        "    if not user:",
+        "        raise web.HTTPFound('/login')",
+        "    return await handler(request)",
+        "",
+        "class Orders(web.View):",
+        "    async def get(self):",
+        "        return web.json_response(await db.all())",
+        "",
+        "    async def post(self):",
+        "        return web.json_response(await db.insert(await self.request.json()))",
+        "",
+        "def make_staff():",
+        "    app = web.Application(middlewares=[staff_only])",
+        "    app.router.add_view('/orders', Orders)",
+        "    return app",
+        ""
+      ]
+    },
+    "result": [
+      "GET /staff/orders protected",
+      "POST /orders unprotected",
+      "POST /staff/orders protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sanic: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from sanic import Blueprint, Sanic",
+        "from sanic.exceptions import Unauthorized",
+        "from sanic.response import json",
+        "",
+        "app = Sanic('shop')",
+        "bp = Blueprint('orders', url_prefix='/orders')",
+        "",
+        "",
+        "@bp.post('/')",
+        "async def create(request):",
+        "    return json(await db.insert(request.json))",
+        "",
+        "app.blueprint(bp)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sanic: a request middleware of the application",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from sanic import Blueprint, Sanic",
+        "from sanic.exceptions import Unauthorized",
+        "from sanic.response import json",
+        "",
+        "app = Sanic('shop')",
+        "bp = Blueprint('orders', url_prefix='/orders')",
+        "",
+        "@app.middleware('request')",
+        "async def check(request):",
+        "    user = await find_user(request.token)",
+        "    if user is None:",
+        "        raise Unauthorized('sign in first')",
+        "    request.ctx.user = user",
+        "",
+        "@bp.post('/')",
+        "async def create(request):",
+        "    return json(await db.insert(request.json))",
+        "",
+        "app.blueprint(bp)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "Sanic: a request middleware that looks the token up",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from sanic import Blueprint, Sanic",
+        "from sanic.exceptions import Unauthorized",
+        "from sanic.response import json",
+        "",
+        "app = Sanic('shop')",
+        "bp = Blueprint('orders', url_prefix='/orders')",
+        "",
+        "@app.middleware('request')",
+        "async def check(request):",
+        "    user = await find_user(request.headers.get('Authorization'))",
+        "    if user is None:",
+        "        raise Unauthorized('sign in first')",
+        "    request.ctx.user = user",
+        "",
+        "@bp.post('/')",
+        "async def create(request):",
+        "    return json(await db.insert(request.json))",
+        "",
+        "app.blueprint(bp)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "Sanic: on_request of the blueprint",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from sanic import Blueprint, Sanic",
+        "from sanic.exceptions import Unauthorized",
+        "from sanic.response import json",
+        "",
+        "app = Sanic('shop')",
+        "bp = Blueprint('orders', url_prefix='/orders')",
+        "",
+        "@bp.on_request",
+        "async def check(request):",
+        "    user = await find_user(request.headers.get('Authorization'))",
+        "    if user is None:",
+        "        raise Unauthorized('sign in first')",
+        "    request.ctx.user = user",
+        "",
+        "@bp.post('/')",
+        "async def create(request):",
+        "    return json(await db.insert(request.json))",
+        "",
+        "app.blueprint(bp)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "Sanic: the same as a response middleware",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from sanic import Blueprint, Sanic",
+        "from sanic.exceptions import Unauthorized",
+        "from sanic.response import json",
+        "",
+        "app = Sanic('shop')",
+        "bp = Blueprint('orders', url_prefix='/orders')",
+        "",
+        "@app.middleware('response')",
+        "async def check(request, response):",
+        "    user = await find_user(request.headers.get('Authorization'))",
+        "    if user is None:",
+        "        raise Unauthorized('sign in first')",
+        "    request.ctx.user = user",
+        "",
+        "@bp.post('/')",
+        "async def create(request):",
+        "    return json(await db.insert(request.json))",
+        "",
+        "app.blueprint(bp)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sanic: a middleware of another blueprint",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from sanic import Blueprint, Sanic",
+        "from sanic.exceptions import Unauthorized",
+        "from sanic.response import json",
+        "",
+        "app = Sanic('shop')",
+        "bp = Blueprint('orders', url_prefix='/orders')",
+        "",
+        "other = Blueprint('other', url_prefix='/other')",
+        "",
+        "@other.on_request",
+        "async def check(request):",
+        "    user = await find_user(request.headers.get('Authorization'))",
+        "    if user is None:",
+        "        raise Unauthorized('sign in first')",
+        "    request.ctx.user = user",
+        "",
+        "@bp.post('/')",
+        "async def create(request):",
+        "    return json(await db.insert(request.json))",
+        "",
+        "app.blueprint(bp)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sanic: open paths first",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "from sanic import Blueprint, Sanic",
+        "from sanic.exceptions import Unauthorized",
+        "from sanic.response import json",
+        "",
+        "app = Sanic('shop')",
+        "bp = Blueprint('orders', url_prefix='/orders')",
+        "",
+        "@app.on_request",
+        "async def check(request):",
+        "    if request.path.startswith('/public/') or request.method == 'OPTIONS':",
+        "        return",
+        "    user = await find_user(request.headers.get('Authorization'))",
+        "    if user is None:",
+        "        raise Unauthorized('sign in first')",
+        "    request.ctx.user = user",
+        "",
+        "@bp.post('/')",
+        "async def create(request):",
+        "    return json(await db.insert(request.json))",
+        "",
+        "app.blueprint(bp, url_prefix='/public/orders')",
+        "",
+        "@app.delete('/orders/<id:int>')",
+        "async def remove(request, id):",
+        "    return json(await db.remove(id))",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/<id:int> protected",
+      "POST /public/orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sanic: a decorator of the project",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from sanic import Blueprint, Sanic",
+        "from sanic.exceptions import Unauthorized",
+        "from sanic.response import json",
+        "",
+        "app = Sanic('shop')",
+        "bp = Blueprint('orders', url_prefix='/orders')",
+        "",
+        "def signed_in(view):",
+        "    @wraps(view)",
+        "    async def wrapper(request, *args, **kwargs):",
+        "        user = await find_user(request.headers.get('Authorization'))",
+        "        if not user:",
+        "            return json({'error': 'who are you'}, 401)",
+        "        return await view(request, *args, **kwargs)",
+        "    return wrapper",
+        "",
+        "@bp.post('/')",
+        "@signed_in",
+        "async def create(request):",
+        "    return json(await db.insert(request.json))",
+        "",
+        "app.blueprint(bp)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "Sanic: a decorator above the route does nothing",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from sanic import Blueprint, Sanic",
+        "from sanic.exceptions import Unauthorized",
+        "from sanic.response import json",
+        "",
+        "app = Sanic('shop')",
+        "bp = Blueprint('orders', url_prefix='/orders')",
+        "",
+        "def signed_in(view):",
+        "    @wraps(view)",
+        "    async def wrapper(request, *args, **kwargs):",
+        "        user = await find_user(request.headers.get('Authorization'))",
+        "        if not user:",
+        "            return json({'error': 'who are you'}, 401)",
+        "        return await view(request, *args, **kwargs)",
+        "    return wrapper",
+        "",
+        "@signed_in",
+        "@bp.post('/')",
+        "async def create(request):",
+        "    return json(await db.insert(request.json))",
+        "",
+        "app.blueprint(bp)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sanic: groups, versions and class views",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "from sanic import Blueprint, Sanic",
+        "from sanic.response import json",
+        "from sanic.views import HTTPMethodView",
+        "from sanic_jwt import Initialize, protected",
+        "",
+        "class Orders(HTTPMethodView):",
+        "    decorators = [protected()]",
+        "",
+        "    async def post(self, request):",
+        "        return json(await db.insert(request.json))",
+        "",
+        "class Drafts(HTTPMethodView):",
+        "    async def post(self, request):",
+        "        return json(await db.insert(request.json))",
+        "",
+        "orders = Blueprint('orders', url_prefix='/orders')",
+        "orders.add_route(Orders.as_view(), '/')",
+        "orders.add_route(Drafts.as_view(), '/drafts')",
+        "api = Blueprint.group(orders, url_prefix='/api', version=2)",
+        "app = Sanic('shop')",
+        "Initialize(app, authenticate=authenticate)",
+        "app.blueprint(api)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /v2/api/orders/ unknown",
+      "POST /v2/api/orders/drafts unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Litestar: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from litestar import Controller, Litestar, Router, get, post",
+        "from litestar.connection import ASGIConnection",
+        "from litestar.exceptions import NotAuthorizedException",
+        "from litestar.handlers.base import BaseRouteHandler",
+        "from litestar.security.jwt import JWTAuth",
+        "",
+        "",
+        "",
+        "class Orders(Controller):",
+        "    path = '/orders'",
+        "",
+        "    @post()",
+        "    async def create(self, data: Order) -> Order:",
+        "        return await db.insert(data)",
+        "",
+        "app = Litestar(route_handlers=[Router(path='/api', route_handlers=[Orders])])",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Litestar: JWTAuth for the application",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from litestar import Controller, Litestar, Router, get, post",
+        "from litestar.connection import ASGIConnection",
+        "from litestar.exceptions import NotAuthorizedException",
+        "from litestar.handlers.base import BaseRouteHandler",
+        "from litestar.security.jwt import JWTAuth",
+        "",
+        "auth = JWTAuth[User](retrieve_user_handler=find_user, token_secret=SECRET, exclude=['/schema', '/login'])",
+        "",
+        "class Orders(Controller):",
+        "    path = '/orders'",
+        "",
+        "    @post()",
+        "    async def create(self, data: Order) -> Order:",
+        "        return await db.insert(data)",
+        "",
+        "app = Litestar(route_handlers=[Router(path='/api', route_handlers=[Orders])], on_app_init=[auth.on_app_init])",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Litestar: JWTAuth that nobody installs",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from litestar import Controller, Litestar, Router, get, post",
+        "from litestar.connection import ASGIConnection",
+        "from litestar.exceptions import NotAuthorizedException",
+        "from litestar.handlers.base import BaseRouteHandler",
+        "from litestar.security.jwt import JWTAuth",
+        "",
+        "auth = JWTAuth[User](retrieve_user_handler=find_user, token_secret=SECRET, exclude=['/schema', '/login'])",
+        "",
+        "class Orders(Controller):",
+        "    path = '/orders'",
+        "",
+        "    @post()",
+        "    async def create(self, data: Order) -> Order:",
+        "        return await db.insert(data)",
+        "",
+        "app = Litestar(route_handlers=[Router(path='/api', route_handlers=[Orders])])",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Litestar: JWTAuth that leaves the path out",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from litestar import Controller, Litestar, Router, get, post",
+        "from litestar.connection import ASGIConnection",
+        "from litestar.exceptions import NotAuthorizedException",
+        "from litestar.handlers.base import BaseRouteHandler",
+        "from litestar.security.jwt import JWTAuth",
+        "",
+        "auth = JWTAuth[User](retrieve_user_handler=find_user, token_secret=SECRET, exclude=['/schema', '/api/orders'])",
+        "",
+        "class Orders(Controller):",
+        "    path = '/orders'",
+        "",
+        "    @post()",
+        "    async def create(self, data: Order) -> Order:",
+        "        return await db.insert(data)",
+        "",
+        "app = Litestar(route_handlers=[Router(path='/api', route_handlers=[Orders])], on_app_init=[auth.on_app_init])",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Litestar: a handler that is left out of the authentication",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from litestar import Controller, Litestar, Router, get, post",
+        "from litestar.connection import ASGIConnection",
+        "from litestar.exceptions import NotAuthorizedException",
+        "from litestar.handlers.base import BaseRouteHandler",
+        "from litestar.security.jwt import JWTAuth",
+        "",
+        "auth = JWTAuth[User](retrieve_user_handler=find_user, token_secret=SECRET, exclude=['/schema', '/login'])",
+        "",
+        "class Orders(Controller):",
+        "    path = '/orders'",
+        "",
+        "    @post('/', exclude_from_auth=True)",
+        "    async def create(self, data: Order) -> Order:",
+        "        return await db.insert(data)",
+        "",
+        "app = Litestar(route_handlers=[Router(path='/api', route_handlers=[Orders])], on_app_init=[auth.on_app_init])",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Litestar: guards of the controller",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from litestar import Controller, Litestar, Router, get, post",
+        "from litestar.connection import ASGIConnection",
+        "from litestar.exceptions import NotAuthorizedException",
+        "from litestar.handlers.base import BaseRouteHandler",
+        "from litestar.security.jwt import JWTAuth",
+        "",
+        "def signed_in(connection: ASGIConnection, _: BaseRouteHandler) -> None:",
+        "    if not connection.user:",
+        "        raise NotAuthorizedException()",
+        "",
+        "",
+        "class Orders(Controller):",
+        "    path = '/orders'",
+        "    guards = [signed_in]",
+        "",
+        "    @post()",
+        "    async def create(self, data: Order) -> Order:",
+        "        return await db.insert(data)",
+        "",
+        "app = Litestar(route_handlers=[Router(path='/api', route_handlers=[Orders])])",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Litestar: guards of the handler",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from litestar import Controller, Litestar, Router, get, post",
+        "from litestar.connection import ASGIConnection",
+        "from litestar.exceptions import NotAuthorizedException",
+        "from litestar.handlers.base import BaseRouteHandler",
+        "from litestar.security.jwt import JWTAuth",
+        "",
+        "def signed_in(connection: ASGIConnection, _: BaseRouteHandler) -> None:",
+        "    if not connection.user:",
+        "        raise NotAuthorizedException()",
+        "",
+        "",
+        "class Orders(Controller):",
+        "    path = '/orders'",
+        "",
+        "    @post(guards=[signed_in])",
+        "    async def create(self, data: Order) -> Order:",
+        "        return await db.insert(data)",
+        "",
+        "app = Litestar(route_handlers=[Router(path='/api', route_handlers=[Orders])])",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Litestar: a guard that only counts",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from litestar import Controller, Litestar, Router, get, post",
+        "from litestar.connection import ASGIConnection",
+        "from litestar.exceptions import NotAuthorizedException",
+        "from litestar.handlers.base import BaseRouteHandler",
+        "from litestar.security.jwt import JWTAuth",
+        "",
+        "def counted(connection: ASGIConnection, _: BaseRouteHandler) -> None:",
+        "    if counter.over(connection.client.host):",
+        "        raise TooManyRequestsException()",
+        "",
+        "",
+        "class Orders(Controller):",
+        "    path = '/orders'",
+        "",
+        "    @post(guards=[counted])",
+        "    async def create(self, data: Order) -> Order:",
+        "        return await db.insert(data)",
+        "",
+        "app = Litestar(route_handlers=[Router(path='/api', route_handlers=[Orders])])",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Litestar: a guard that lets everybody in",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from litestar import Controller, Litestar, Router, get, post",
+        "from litestar.connection import ASGIConnection",
+        "from litestar.exceptions import NotAuthorizedException",
+        "from litestar.handlers.base import BaseRouteHandler",
+        "from litestar.security.jwt import JWTAuth",
+        "",
+        "def signed_in(connection: ASGIConnection, _: BaseRouteHandler) -> None:",
+        "    logger.info(connection.user)",
+        "",
+        "",
+        "class Orders(Controller):",
+        "    path = '/orders'",
+        "",
+        "    @post(guards=[signed_in])",
+        "    async def create(self, data: Order) -> Order:",
+        "        return await db.insert(data)",
+        "",
+        "app = Litestar(route_handlers=[Router(path='/api', route_handlers=[Orders])])",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Tornado: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import tornado.web",
+        "",
+        "class Base(tornado.web.RequestHandler):",
+        "    def get_current_user(self):",
+        "        return self.get_signed_cookie('user')",
+        "",
+        "class Orders(Base):",
+        "    def post(self):",
+        "        self.write(db.insert(self.request.body))",
+        "",
+        "    def get(self, order_id=None):",
+        "        self.write(db.find(order_id))",
+        "",
+        "def make_app():",
+        "    return tornado.web.Application([",
+        "        (r'/orders', Orders),",
+        "        (r'/orders/(?P<order_id>\\d+)', Orders),",
+        "    ], cookie_secret=SECRET, login_url='/login')",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders unprotected",
+      "GET /orders/{order_id} unprotected",
+      "POST /orders unprotected",
+      "POST /orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Tornado: @authenticated on one of the methods",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "import tornado.web",
+        "",
+        "class Base(tornado.web.RequestHandler):",
+        "    def get_current_user(self):",
+        "        return self.get_signed_cookie('user')",
+        "",
+        "class Orders(Base):",
+        "    @tornado.web.authenticated",
+        "    def post(self):",
+        "        self.write(db.insert(self.request.body))",
+        "",
+        "    def get(self, order_id=None):",
+        "        self.write(db.find(order_id))",
+        "",
+        "def make_app():",
+        "    return tornado.web.Application([",
+        "        (r'/orders', Orders),",
+        "        (r'/orders/(?P<order_id>\\d+)', Orders),",
+        "    ], cookie_secret=SECRET, login_url='/login')",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders unprotected",
+      "GET /orders/{order_id} unprotected",
+      "POST /orders protected",
+      "POST /orders/{order_id} protected"
+    ]
+  },
+  {
+    "name": "Tornado: prepare() of the base class",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import tornado.web",
+        "",
+        "class Base(tornado.web.RequestHandler):",
+        "    def get_current_user(self):",
+        "        return self.get_signed_cookie('user')",
+        "",
+        "    def prepare(self):",
+        "        if not self.current_user:",
+        "            raise tornado.web.HTTPError(403)",
+        "",
+        "class Orders(Base):",
+        "    def post(self):",
+        "        self.write(db.insert(self.request.body))",
+        "",
+        "    def get(self, order_id=None):",
+        "        self.write(db.find(order_id))",
+        "",
+        "def make_app():",
+        "    return tornado.web.Application([",
+        "        (r'/orders', Orders),",
+        "        (r'/orders/(?P<order_id>\\d+)', Orders),",
+        "    ], cookie_secret=SECRET, login_url='/login')",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders protected",
+      "GET /orders/{order_id} protected",
+      "POST /orders protected",
+      "POST /orders/{order_id} protected"
+    ]
+  },
+  {
+    "name": "Tornado: prepare() that answers and returns",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import tornado.web",
+        "",
+        "class Base(tornado.web.RequestHandler):",
+        "    def get_current_user(self):",
+        "        return self.get_signed_cookie('user')",
+        "",
+        "    def prepare(self):",
+        "        if not self.current_user:",
+        "            self.send_error(401)",
+        "            return",
+        "        self.user = self.current_user",
+        "",
+        "class Orders(Base):",
+        "    def post(self):",
+        "        self.write(db.insert(self.request.body))",
+        "",
+        "    def get(self, order_id=None):",
+        "        self.write(db.find(order_id))",
+        "",
+        "def make_app():",
+        "    return tornado.web.Application([",
+        "        (r'/orders', Orders),",
+        "        (r'/orders/(?P<order_id>\\d+)', Orders),",
+        "    ], cookie_secret=SECRET, login_url='/login')",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders protected",
+      "GET /orders/{order_id} protected",
+      "POST /orders protected",
+      "POST /orders/{order_id} protected"
+    ]
+  },
+  {
+    "name": "Tornado: prepare() that only counts",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import tornado.web",
+        "",
+        "class Base(tornado.web.RequestHandler):",
+        "    def get_current_user(self):",
+        "        return self.get_signed_cookie('user')",
+        "",
+        "    def prepare(self):",
+        "        counter.add(self.request.path)",
+        "",
+        "class Orders(Base):",
+        "    def post(self):",
+        "        self.write(db.insert(self.request.body))",
+        "",
+        "    def get(self, order_id=None):",
+        "        self.write(db.find(order_id))",
+        "",
+        "def make_app():",
+        "    return tornado.web.Application([",
+        "        (r'/orders', Orders),",
+        "        (r'/orders/(?P<order_id>\\d+)', Orders),",
+        "    ], cookie_secret=SECRET, login_url='/login')",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders unprotected",
+      "GET /orders/{order_id} unprotected",
+      "POST /orders unprotected",
+      "POST /orders/{order_id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Falcon: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import falcon",
+        "",
+        "",
+        "",
+        "class Orders:",
+        "    def on_get(self, req, resp):",
+        "        resp.media = db.all()",
+        "",
+        "    def on_post(self, req, resp):",
+        "        resp.media = db.insert(req.media)",
+        "",
+        "app = falcon.App()",
+        "app.add_route('/orders', Orders())",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders unprotected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Falcon: a hook before one responder",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "import falcon",
+        "",
+        "def signed_in(req, resp, resource, params):",
+        "    user = find_user(req.get_header('Authorization'))",
+        "    if user is None:",
+        "        raise falcon.HTTPUnauthorized()",
+        "    req.context.user = user",
+        "",
+        "",
+        "class Orders:",
+        "    def on_get(self, req, resp):",
+        "        resp.media = db.all()",
+        "",
+        "    @falcon.before(signed_in)",
+        "    def on_post(self, req, resp):",
+        "        resp.media = db.insert(req.media)",
+        "",
+        "app = falcon.App()",
+        "app.add_route('/orders', Orders())",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders unprotected",
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Falcon: a hook after the responder",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import falcon",
+        "",
+        "def signed_in(req, resp, resource, params):",
+        "    user = find_user(req.get_header('Authorization'))",
+        "    if user is None:",
+        "        raise falcon.HTTPUnauthorized()",
+        "    req.context.user = user",
+        "",
+        "",
+        "class Orders:",
+        "    def on_get(self, req, resp):",
+        "        resp.media = db.all()",
+        "",
+        "    @falcon.after(signed_in)",
+        "    def on_post(self, req, resp):",
+        "        resp.media = db.insert(req.media)",
+        "",
+        "app = falcon.App()",
+        "app.add_route('/orders', Orders())",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders unprotected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Falcon: a middleware object",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import falcon",
+        "",
+        "class Auth:",
+        "    def __init__(self, exempt):",
+        "        self.exempt = exempt",
+        "",
+        "    def process_request(self, req, resp):",
+        "        if req.path in self.exempt:",
+        "            return",
+        "        user = find_user(req.get_header('Authorization'))",
+        "        if user is None:",
+        "            raise falcon.HTTPUnauthorized()",
+        "        req.context.user = user",
+        "",
+        "",
+        "class Orders:",
+        "    def on_get(self, req, resp):",
+        "        resp.media = db.all()",
+        "",
+        "    def on_post(self, req, resp):",
+        "        resp.media = db.insert(req.media)",
+        "",
+        "app = falcon.App(middleware=[Auth(['/login'])])",
+        "app.add_route('/orders', Orders())",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders protected",
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Falcon: a middleware object that leaves the path out",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import falcon",
+        "",
+        "class Auth:",
+        "    def __init__(self, exempt):",
+        "        self.exempt = exempt",
+        "",
+        "    def process_request(self, req, resp):",
+        "        if req.path in self.exempt:",
+        "            return",
+        "        user = find_user(req.get_header('Authorization'))",
+        "        if user is None:",
+        "            raise falcon.HTTPUnauthorized()",
+        "",
+        "",
+        "class Orders:",
+        "    def on_get(self, req, resp):",
+        "        resp.media = db.all()",
+        "",
+        "    def on_post(self, req, resp):",
+        "        resp.media = db.insert(req.media)",
+        "",
+        "app = falcon.App(middleware=[Auth(['/orders'])])",
+        "app.add_route('/orders', Orders())",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders unprotected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Bottle: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from bottle import Bottle, abort, auth_basic, hook, post, redirect, request, route, run",
+        "",
+        "",
+        "@post('/orders')",
+        "def create():",
+        "    return db.insert(request.json)",
+        "",
+        "run(host='localhost', port=8080)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Bottle: auth_basic below the route",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from bottle import Bottle, abort, auth_basic, hook, post, redirect, request, route, run",
+        "",
+        "",
+        "@post('/orders')",
+        "@auth_basic(is_known)",
+        "def create():",
+        "    return db.insert(request.json)",
+        "",
+        "run(host='localhost', port=8080)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Bottle: a hook that refuses",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from bottle import Bottle, abort, auth_basic, hook, post, redirect, request, route, run",
+        "",
+        "@hook('before_request')",
+        "def check():",
+        "    user = find_user(request.headers.get('Authorization'))",
+        "    if user is None:",
+        "        abort(401, 'who are you')",
+        "",
+        "@post('/orders')",
+        "def create():",
+        "    return db.insert(request.json)",
+        "",
+        "run(host='localhost', port=8080)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Bottle: a hook after the request",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from bottle import Bottle, abort, auth_basic, hook, post, redirect, request, route, run",
+        "",
+        "@hook('after_request')",
+        "def check():",
+        "    user = find_user(request.headers.get('Authorization'))",
+        "    if user is None:",
+        "        abort(401, 'who are you')",
+        "",
+        "@post('/orders')",
+        "def create():",
+        "    return db.insert(request.json)",
+        "",
+        "run(host='localhost', port=8080)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Bottle: applications in one another",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "from bottle import Bottle, abort, request",
+        "",
+        "app = Bottle()",
+        "staff = Bottle()",
+        "",
+        "@staff.hook('before_request')",
+        "def check():",
+        "    user = find_user(request.get_cookie('sid', secret=SECRET))",
+        "    if not user:",
+        "        abort(403)",
+        "",
+        "@staff.route('/orders', method=['POST', 'PUT'])",
+        "def staff_orders():",
+        "    return db.insert(request.json)",
+        "",
+        "@app.post('/orders')",
+        "def orders():",
+        "    return db.insert(request.json)",
+        "",
+        "app.mount('/staff', staff)",
+        "app.run()",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "POST /staff/orders protected",
+      "PUT /staff/orders protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Robyn: auth_required on one of the routes",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "from robyn import Robyn, SubRouter",
+        "",
+        "app = Robyn(__file__)",
+        "api = SubRouter(__file__, prefix='/api')",
+        "",
+        "@api.post('/orders', auth_required=True)",
+        "async def create(request):",
+        "    return db.insert(request.body)",
+        "",
+        "@api.put('/orders/:id')",
+        "async def update(request):",
+        "    return db.update(request.path_params['id'], request.body)",
+        "",
+        "app.configure_authentication(BearerAuth(token_getter=BearerGetter()))",
+        "app.include_router(api)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected",
+      "PUT /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "FastAPI: a middleware with a list of open paths",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from fastapi import FastAPI, Request",
+        "from fastapi.responses import JSONResponse",
+        "from starlette.middleware.base import BaseHTTPMiddleware",
+        "",
+        "OPEN = ['/login', '/docs']",
+        "",
+        "class Auth(BaseHTTPMiddleware):",
+        "    async def dispatch(self, request: Request, call_next):",
+        "        if request.url.path in OPEN:",
+        "            return await call_next(request)",
+        "        user = await find_user(request.headers.get('Authorization'))",
+        "        if user is None:",
+        "            return JSONResponse({'detail': 'who are you'}, status_code=401)",
+        "        request.state.user = user",
+        "        return await call_next(request)",
+        "",
+        "app = FastAPI()",
+        "app.add_middleware(Auth)",
+        "",
+        "@app.post('/orders')",
+        "async def create(order: Order):",
+        "    return await db.insert(order)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "FastAPI: a middleware for another part",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from fastapi import FastAPI, Request",
+        "from fastapi.responses import JSONResponse",
+        "from starlette.middleware.base import BaseHTTPMiddleware",
+        "",
+        "OPEN = ['/login', '/docs']",
+        "",
+        "class Auth(BaseHTTPMiddleware):",
+        "    async def dispatch(self, request: Request, call_next):",
+        "        if not request.url.path.startswith('/staff'):",
+        "            return await call_next(request)",
+        "        user = await find_user(request.headers.get('Authorization'))",
+        "        if user is None:",
+        "            return JSONResponse({'detail': 'who are you'}, status_code=401)",
+        "        request.state.user = user",
+        "        return await call_next(request)",
+        "",
+        "app = FastAPI()",
+        "app.add_middleware(Auth)",
+        "",
+        "@app.post('/orders')",
+        "async def create(order: Order):",
+        "    return await db.insert(order)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "FastAPI: a middleware that asks a function which paths are open",
+    "want": "unknown",
+    "files": {
+      "app.py": [
+        "from fastapi import FastAPI, Request",
+        "from fastapi.responses import JSONResponse",
+        "from starlette.middleware.base import BaseHTTPMiddleware",
+        "",
+        "OPEN = ['/login', '/docs']",
+        "",
+        "class Auth(BaseHTTPMiddleware):",
+        "    async def dispatch(self, request: Request, call_next):",
+        "        if is_open(request.url.path):",
+        "            return await call_next(request)",
+        "        user = await find_user(request.headers.get('Authorization'))",
+        "        if user is None:",
+        "            return JSONResponse({'detail': 'who are you'}, status_code=401)",
+        "        request.state.user = user",
+        "        return await call_next(request)",
+        "",
+        "app = FastAPI()",
+        "app.add_middleware(Auth)",
+        "",
+        "@app.post('/orders')",
+        "async def create(order: Order):",
+        "    return await db.insert(order)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  }
+]
