@@ -3,7 +3,8 @@ import { antMatches, springGuardFor } from '../authContext.js';
 import { ADMIN_ROUTE_PATTERNS } from '../apiAuthScanner.js';
 import { relOf } from './jsSource.js';
 import { joinUrl } from './report.js';
-import { isKotlin, jvmNames, packageOf, relaxed, sameMethod, splitArgs, springSettings, typesOf } from './jvmSource.js';
+import { createJvmProject } from './jvmProject.js';
+import { isKotlin, packageOf, sameMethod, splitArgs, typesOf } from './jvmSource.js';
 
 /**
  * Spring MVC and WebFlux in Java and Kotlin: annotated controllers with what they inherit from classes and
@@ -21,52 +22,14 @@ export function scanSpring(files, ctx) {
   const project = ctx.project;
   const findings = [];
 
-  // A module is a folder with its own build file
-  const moduleDirs = project?.springModuleDirs?.length ? project.springModuleDirs : null;
-  const moduleOf = (rel) => {
-    if (!moduleDirs) return rel.includes('/src/') ? rel.slice(0, rel.indexOf('/src/')) : '';
-    return moduleDirs.filter(d => d === '' || rel.startsWith(`${d}/`)).sort((a, b) => b.length - a.length)[0] ?? '';
-  };
-  const names = jvmNames(own, moduleOf);
+  const { names, moduleOf, perModule, setting, filled, carries, lineage } = createJvmProject(files, own, ctx);
   const { typeNamed, textsOf, textOf, argsOf } = names;
-  const perModule = (make) => { const known = new Map(); return (file) => { const m = moduleOf(relOf(file)); if (!known.has(m)) known.set(m, make(m)); return known.get(m); }; };
-  // The settings of the nearest folder around a file that has some: app/src/main/resources/application.yml is for app/
-  const configs = new Map();
-  for (const f of files) {
-    const r = relOf(f);
-    if (!/^(?:application|bootstrap)\.(?:ya?ml|properties)$/.test(r.split('/').pop()) || isTestPath(r)) continue;
-    const root = r.replace(/(?:^|\/)src\/.*$|(?:^|\/)(?:resources\/|config\/)?[^/]+$/, '');
-    configs.set(root, [...(configs.get(root) || []), f]);
-  }
-  const roots = [...configs.keys()].sort((x, y) => y.length - x.length);
-  const read = new Map();
-  const settings = (file) => {
-    const root = roots.find(d => d === '' || relOf(file).startsWith(`${d}/`));
-    if (root === undefined) return new Map();
-    if (!read.has(root)) read.set(root, springSettings(configs.get(root)));
-    return read.get(root);
-  };
-  const setting = (file, key) => settings(file).get(relaxed(key));
-
-  /** "${api.prefix:/v1}/users" with the settings of the module; a value that is not there stays as {api.prefix}. */
-  const filled = (text, file) => {
-    let known = true;
-    const out = text.replace(/\$\{\s*([\w.-]+)\s*(?::([^{}]*))?\}/g, (all, key, preset) => { const v = setting(file, key) ?? preset; if (v === undefined || /\$\{/.test(v)) { known = false; return `{${key}}`; } return v; });
-    return { path: plain(out), known };
-  };
   const basePath = (file) => {
     const s = (k) => { const v = setting(file, k); return v && !/[$#]\{/.test(v) ? v : ''; };
     return joinUrl(s('server.servlet.context-path') || s('spring.webflux.base-path'), s('spring.mvc.servlet.path')).replace(/^\/$/, '');
   };
 
   /* ── annotations ── */
-
-  /** Whether a type carries one of the annotations, itself or through a composed annotation of the project. */
-  const carries = (annotations, wanted, file, depth = 0) => annotations.some(a => {
-    if (wanted.test(a.name)) return true;
-    const t = depth < 4 ? typeNamed(a.name, file) : null;
-    return t?.kind === 'annotation' && carries(t.annotations, wanted, t.file, depth + 1);
-  });
 
   /** { methods, paths: [text | null] | null } of @GetMapping("/x") or of a composed annotation; null for any other. */
   const mappingOf = (a, file, depth = 0) => {
@@ -120,7 +83,7 @@ export function scanSpring(files, ctx) {
         result = inner || result;
         continue;
       }
-      const enabled = /^(?:Requires|SaCheck)/.test(a.name) ? otherSecurity(a.name) : !ms ? true : /^P(?:re|ost)Authorize$/.test(a.name) ? ms.prePost : a.name === 'Secured' ? ms.secured : ms.jsr250;
+      const enabled = /^(?:Requires|SaCheck)/.test(a.name) ? otherSecurity(a.name) : !ms || inQuarkus(file) ? true : /^P(?:re|ost)Authorize$/.test(a.name) ? ms.prePost : a.name === 'Secured' ? ms.secured : ms.jsr250;
       if (!enabled) { result = result || 'inactive'; continue; }
       if (a.name === 'PermitAll') { result = 'permit'; continue; }
       if (a.name === 'DenyAll') return 'restrict';
@@ -138,6 +101,9 @@ export function scanSpring(files, ctx) {
     if (!otherMemo.has(kind)) otherMemo.set(kind, kind === 'sa' ? sources(/\bSaInterceptor\b|\bSaAnnotationInterceptor\b/) : sources(/\bAuthorizationAttributeSourceAdvisor\b|\bShiroFilterFactoryBean\b|\bShiroFilterChainDefinition\b/));
     return otherMemo.get(kind);
   };
+
+  /** Quarkus serves Spring controllers too, and always obeys their annotations. */
+  const inQuarkus = perModule((module) => files.some(f => /(?:^|\/)(?:pom\.xml|build\.gradle(?:\.kts)?)$/.test(relOf(f)) && moduleOf(relOf(f)) === module && /\bio\.quarkus\b/.test(getCode(f) || '')));
 
   /* ── interceptors ── */
 
@@ -255,13 +221,6 @@ export function scanSpring(files, ctx) {
   };
 
   /* ── annotated controllers ── */
-
-  /** A type and everything it inherits from, nearest first. */
-  const lineage = (type, seen = new Set()) => {
-    if (seen.has(type) || seen.size > 30) return [];
-    seen.add(type);
-    return [type, ...type.supers.flatMap(s => { const t = typeNamed(s.name, type.file); return t ? lineage(t, seen) : []; })];
-  };
 
   const prefixes = perModule((module) => {
     const out = [];
@@ -431,22 +390,6 @@ export function scanSpring(files, ctx) {
 
   for (const f of own) ctx.routedFiles?.add(f);
   return findings;
-}
-
-/** {id:[0-9]{3}} -> {id}: a regular expression in a path variable. */
-function plain(text) {
-  if (!/\{\w+:/.test(text)) return text;
-  let out = '';
-  for (let i = 0; i < text.length; i++) {
-    const m = text.slice(i).match(/^\{(\w+):/);
-    if (!m) { out += text[i]; continue; }
-    let depth = 0;
-    let j = i;
-    for (; j < text.length; j++) { if (text[j] === '\\') j++; else if (text[j] === '{') depth++; else if (text[j] === '}' && --depth === 0) break; }
-    out += `{${m[1]}}`;
-    i = j;
-  }
-  return out;
 }
 
 const depthAt = (skel, at) => { let d = 0; for (let i = 0; i < at; i++) { if (skel[i] === '{') d++; else if (skel[i] === '}') d--; } return d; };

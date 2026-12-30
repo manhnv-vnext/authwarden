@@ -302,7 +302,7 @@ export function springSettings(files) {
     } else if (/^(?:application|bootstrap)\.ya?ml$/.test(name)) {
       const text = String(readText(f) ?? '').split(/^---\s*$/m).filter(d => !/\bon-profile\b|^[ \t]*profiles:[ \t]*\S/m.test(d))[0] || '';
       const walk = (value, key) => {
-        if (Array.isArray(value)) { if (value.every(v => typeof v !== 'object')) out.set(relaxed(key), value.map(String)); }
+        if (Array.isArray(value)) { if (value.every(v => typeof v !== 'object')) out.set(relaxed(key), value.map(String)); else value.forEach((v, i) => walk(v, `${key}[${i}]`)); }
         else if (value && typeof value === 'object' && !Array.isArray(value)) for (const [k, v] of Object.entries(value)) walk(v, key ? `${key}.${k}` : k);
         else if (value !== null && value !== undefined && typeof value !== 'object') out.set(relaxed(key), String(value));
       };
