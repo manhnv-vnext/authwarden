@@ -91,7 +91,7 @@ export const SECRET_RULES = [
   }
 ];
 
-const APP_SECRET_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.py']);
+const APP_SECRET_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.py']);
 const APP_SECRET_PATTERNS = [
   // process.env.JWT_SECRET || 'superSecret'
   { fallback: true, regex: /\bprocess\.env\.\w*(?:SECRET|PASSWORD|PASSWD|TOKEN|API_?KEY|PRIVATE_?KEY)\w*\s*(?:\|\||\?\?)\s*(['"`])([^'"`\n]{4,})\1/gi },

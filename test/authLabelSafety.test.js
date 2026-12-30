@@ -60,7 +60,8 @@ test('Express: a router mounted both publicly and behind auth is not protected',
     'src/index.js': L("const adminRouter = require('./adminRoutes');", "app.use('/public-mirror', adminRouter);", "app.use('/secure', requireAuth, adminRouter);"),
     'src/adminRoutes.js': L('const router = express.Router();', "router.get('/admin/users', listUsers);", 'module.exports = router;')
   });
-  assert.equal(auth(r, '/admin/users'), 'unprotected');
+  assert.equal(auth(r, '/public-mirror/admin/users'), 'unprotected');
+  assert.equal(auth(r, '/secure/admin/users'), 'protected');
 });
 
 test('Express route detection does not run on Python files', async () => {

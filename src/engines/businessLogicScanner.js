@@ -93,7 +93,7 @@ export async function scanBusinessLogic(file, allFiles = [], options = {}) {
   const ext = file.ext.toLowerCase();
 
   // Only scan application logic files
-  if (!['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.py', '.php', '.go', '.cs'].includes(ext)) {
+  if (!['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.py', '.php', '.go', '.cs'].includes(ext)) {
     return findings;
   }
 

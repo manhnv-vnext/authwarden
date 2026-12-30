@@ -190,7 +190,7 @@ export async function scanCVEs(file, allFiles = [], options = {}) {
 
 const candidateFilesCache = new WeakMap();
 
-function getCandidateCodes(allFiles, exts = ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue']) {
+function getCandidateCodes(allFiles, exts = ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.vue']) {
   if (!allFiles || !Array.isArray(allFiles)) return [];
   let fileMap = candidateFilesCache.get(allFiles);
   if (!fileMap) {
@@ -263,7 +263,7 @@ export function checkPackageReachable(pkgName, allFiles, ecosystem = 'npm') {
   // import 'pkg' (side effects only) loads the package as surely as import x from 'pkg'
   const importRegex = new RegExp(`(?:\\b(?:from|import)\\s*['"]${escaped}(?:\\/[^'"]*)?['"]|require\\s*\\(\\s*['"]${escaped}(?:\\/[^'"]*)?['"]\\)|import\\s*\\(['"]${escaped}(?:\\/[^'"]*)?['"]\\))`, 'i');
 
-  const codes = getCandidateCodes(allFiles, ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.vue']);
+  const codes = getCandidateCodes(allFiles, ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.vue']);
   for (const code of codes) {
     if (importRegex.test(code)) return true;
   }

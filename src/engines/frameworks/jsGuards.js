@@ -19,6 +19,8 @@ const REFUSES = /\b40[13]\b|\bthrow\b|\bredirect\w*\s*\(|\bunauthori[sz]ed\b|\bf
 const CALLER = /jwt|token|session|\buser\b|\brole|\bauth|bearer|api[-_]?key|cookie|principal|claims/i;
 // const user = await findByToken(token): in a middleware, a record looked up by a credential is the caller
 const CALLER_NAME = /^(?:(?:current|auth|jwt|logged_?in|session|token|verified|decoded)_?)?(?:user|session|account|payload|claims|decoded|member|principal|viewer|identity|auth|token(?:data|payload)?|api_?key(?:data|record)?|result|valid|ok)$/i;
+/** req.user, req.session.userId, req.isAuthenticated: what an earlier check has left behind */
+const CALLER_WORD = /^(?:session\.(?:user|userId|account|uid)|user|userId|auth|account|isAuthenticated)(?:\.\w+)?$/;
 const CREDENTIAL = /token|session|cookie|header|jwt|bearer|api_?key|credential|\bauth/i;
 // A package whose name says nothing of the kind is not taken for a check
 export const AUTH_WORD = /auth|jwt|jwk|passport|session|token|permission|role|guard|acl|clerk|kinde|supabase|firebase|protect|verify|identity|oidc|saml|keycloak|lucia|access|secur|csrf_?token/i;
@@ -430,6 +432,12 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     }
     const from = fn.from;
     const to = fn.to + 1;
+    // (req, res, next) => req.user ? next() : res.sendStatus(401)
+    const choice = skel.slice(from, to).match(/^\s*(?:\{\s*return\s+)?(!\s*)?\(?\s*(?:req|request|ctx|c)\s*\??\.\s*([\w$.?\s]+?)\s*(?:\(\s*\)\s*)?\)?\s*\?(?![.?])\s*([^?:]*?)\s*:\s*([^?:]*?)\s*;?\s*\}?\s*$/);
+    if (choice && CALLER_WORD.test(choice[2].replace(/[\s?]/g, ''))) {
+      const [passes, refuses] = choice[1] ? [choice[4], choice[3]] : [choice[3], choice[4]];
+      if (/^next\s*\(\s*\)$/.test(passes) && /\b40[13]\b|\bredirect\s*\(/.test(refuses)) return { state: 'checked' };
+    }
     // handle = (input) => handleRequest(input): the hook is that function
     const given = paramsOf(skel, fn)[0];
     const onward = given && depth < 4 && skel.slice(from, to).match(new RegExp(`(?:\\breturn\\s+|^\\s*)(?:await\\s+)?([A-Za-z_$][\\w$]*)\\s*\\(\\s*(?:${/^\w+$/.test(given) ? given : '(?!)'}|\\{\\s*event\\s*,\\s*resolve\\s*\\})\\s*\\)\\s*;?\\s*\\}?\\s*$`));

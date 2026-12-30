@@ -94,7 +94,7 @@ export const SAST_RULES = [
     title: 'Insecure Deserialization (pickle / unsafe yaml / TypeNameHandling)',
     cwe: 'CWE-502',
     owasp: 'A08:2021-Software and Data Integrity Failures',
-    languages: ['.py', '.cs', '.js', '.ts', '.mjs', '.cjs'],
+    languages: ['.py', '.cs', '.js', '.ts', '.mjs', '.cjs', '.mts', '.cts'],
     // yaml.load with SafeLoader / CSafeLoader / BaseLoader builds no Python objects, so it is safe
     regex: /(?:pickle\.loads?\s*\(|yaml\.load\s*\((?![^\n]*\bC?(?:Safe|Base)Loader\b))[^)]*?(?:request|input|file|data)|TypeNameHandling\s*=\s*TypeNameHandling\.(?:All|Auto|Objects)|BinaryFormatter\.(?:Deserialize)\s*\(|\b(?:node)?[sS]erialize\.unserialize\s*\(/i,
     description: 'Deserializing untrusted data with pickle, unsafe yaml.load, or TypeNameHandling.All allows remote code execution.',
@@ -600,7 +600,7 @@ export function scanSAST(file) {
   }
 
   // 2. Intra-File Taint Tracking
-  const taintExts = ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs'];
+  const taintExts = ['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts'];
   if (taintExts.includes(file.ext)) {
     findings.push(...scanTaint(content, lines, getSkeleton(file), relPath));
   }

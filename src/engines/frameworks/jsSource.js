@@ -7,7 +7,7 @@ import { helperAuth, expressionEnd, functionFrom, listRanges } from '../helperAu
  * All offsets are into the skeleton / code views of utils/fileContext.js.
  */
 
-export const JS_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
+export const JS_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts']);
 export const relOf = (file) => file.relative.replace(/\\/g, '/');
 export const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -23,10 +23,13 @@ export function skipSpace(skel, at) {
 export function skipTypeArgs(skel, at) {
   if (skel[at] !== '<') return at;
   let depth = 0;
+  let nested = 0; // Body: { title: string; done: boolean }
   for (let i = at; i < Math.min(skel.length, at + 3000); i++) {
-    if (skel[i] === '<') depth++;
+    if ('({['.includes(skel[i])) nested++;
+    else if (')}]'.includes(skel[i]) && --nested < 0) break;
+    else if (skel[i] === '<') depth++;
     else if (skel[i] === '>' && skel[i - 1] !== '=' && --depth === 0) return i + 1;
-    else if (skel[i] === ';') break;
+    else if (skel[i] === ';' && !nested) break;
   }
   return at;
 }
@@ -52,6 +55,13 @@ export function propertiesOf(skel, code, open) {
     if (text.startsWith('...')) { out.push({ key: '...', from: a + 3, to: b, at: a, method: false }); continue; }
     const quoted = text.match(/^(['"`])\s*\1\s*:\s*/);
     const plain = text.match(/^([A-Za-z_$][\w$]*)\s*:\s*/);
+    if (text[0] === '[') {
+      // [Provider.GitHub]: value
+      const end = closeOf(skel, a);
+      const colon = skel.slice(end + 1, b).match(/^\s*:\s*/);
+      if (colon) out.push({ key: code.slice(a, end + 1), computed: trimmed(skel, a + 1, end), from: end + 1 + colon[0].length, to: b, at: a, method: false });
+      continue;
+    }
     if (quoted) {
       const key = code.slice(a + 1, skel.indexOf(quoted[1], a + 1));
       out.push({ key, from: a + quoted[0].length, to: b, at: a, method: false });
@@ -66,6 +76,20 @@ export function propertiesOf(skel, code, open) {
 }
 
 export const property = (skel, code, open, key) => propertiesOf(skel, code, open).find(p => p.key === key) || null;
+
+/** The operands of `a + b + c` in [from, to). */
+function sumOf(skel, from, to) {
+  const out = [];
+  let depth = 0;
+  let start = from;
+  for (let i = from; i < to; i++) {
+    if ('([{'.includes(skel[i])) depth++;
+    else if (')]}'.includes(skel[i])) depth--;
+    else if (skel[i] === '+' && !depth && skel[i + 1] !== '+' && skel[i - 1] !== '+') { out.push(trimmed(skel, start, i)); start = i + 1; }
+  }
+  out.push(trimmed(skel, start, to));
+  return out.every(([a, b]) => a < b) ? out : [];
+}
 
 /** Text of a string literal that fills [from, to), or null. */
 export function literalAt(skel, code, from, to) {
@@ -107,12 +131,13 @@ export const paramsOf = (skel, fn) => fn.params[0] === fn.params[1] ? [] : listR
   .map(([a, b]) => skel.slice(a, b).trim()).map(t => t[0] === '{' || t[0] === '[' ? t.slice(0, balancedRange(t, 0, t.length)[1] + 1) : t.replace(/\s*[?:=][\s\S]*$/, ''));
 
 /** Calls chained onto the expression that ends at `at`: .get(...).post(...): [{ name, at, open, close }]. */
-export function chainFrom(skel, at) {
+export function chainFrom(skel, at, code = null) {
   const out = [];
   let pos = at;
   for (;;) {
     const next = skipSpace(skel, pos); // a comment between two calls can be of any length
-    const link = skel.slice(next, next + 200).match(/^(?:!\s*)?\??\.\s*([A-Za-z_$][\w$]*)\s*/);
+    const quoted = code && skel[next] === '[' ? code.slice(next, next + 40).match(/^\[\s*['"](\w+)['"]\s*\]\s*/) : null; // app['get'](...)
+    const link = quoted || skel.slice(next, next + 200).match(/^(?:!\s*)?\??\.\s*([A-Za-z_$][\w$]*)\s*/);
     if (!link) return { calls: out, end: pos };
     const open = skipSpace(skel, skipTypeArgs(skel, next + link[0].length));
     if (skel[open] !== '(') return { calls: out, end: pos };
@@ -251,6 +276,40 @@ function membersOf(skel, open, close) {
 const NOWHERE = { importsOf: () => new Map(), resolveSpec: () => null, locate: () => null, isInstalled: () => null };
 const importMemo = new WeakMap(); // file -> { packages, bindings }, for one project
 
+const namedMemo = new WeakMap(); // file -> Map(name -> matches)
+
+/** Where a file declares a name: matches of `const x =`, `function x(`, `exports.x =`, `class x`. */
+function bindingsNamed(file, skel, name) {
+  if (!namedMemo.has(file)) namedMemo.set(file, new Map());
+  const known = namedMemo.get(file);
+  if (known.has(name)) return known.get(name);
+  const word = escapeRe(name);
+  const found = [];
+  if (skel.includes(name)) {
+    found.push(...skel.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${word}(?![\\w$])\\s*(?::(?:[^=;]|=>)+?)?=(?![=>])\\s*|\\b(?:async\\s+)?function\\s*\\*?\\s*${word}\\s*(?:<[^(]*>)?\\(|\\bexports\\s*\\.\\s*${word}\\s*=(?![=>])\\s*|\\bclass\\s+${word}(?![\\w$])`, 'g')));
+    // var a = 1,
+    //     name = require('./x');
+    if (!found.length) {
+      for (const m of skel.matchAll(new RegExp(`,(\\s*)${word}\\s*=(?![=>])\\s*`, 'g'))) {
+        const head = skel.slice(Math.max(0, m.index - 3000), m.index).match(/\b(?:const|let|var)\s[^;]*$/);
+        if (head && !openBracket(head[0])) found.push(Object.assign([m[0].slice(1 + m[1].length)], { index: m.index + 1 + m[1].length }));
+      }
+    }
+  }
+  known.set(name, found);
+  return found;
+}
+
+/** True when a text opens a bracket that it does not close. */
+function openBracket(text) {
+  let depth = 0;
+  for (const ch of text) {
+    if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch) && --depth < 0) return true;
+  }
+  return depth > 0;
+}
+
 /** Looks names up across the files of a project. */
 export function jsNames(project) {
   const resolver = project ? helperAuth(project, project.extraAuth || null) : NOWHERE;
@@ -272,14 +331,14 @@ export function jsNames(project) {
       if (m[2]) packages.set(m[2], { spec: m[4], name: '*' });
       list(m[3] || '', /\s+as\s+/, (local, name) => packages.set(local, { spec: m[4], name: name === 'default' ? null : name }));
     }
-    for (const m of code.matchAll(/(?:(?<![\w$.])([A-Za-z_$][\w$]*)|\{([^{}]*)\})\s*=\s*require\s*\(\s*['"]([^'"]+)['"]\s*\)(?:\s*\.\s*([A-Za-z_$][\w$]*))?/g)) {
+    for (const m of code.matchAll(/(?:(?<![\w$.])([A-Za-z_$][\w$]*)|\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\})\s*=\s*require\s*\(\s*['"]([^'"]+)['"]\s*\)(?:\s*\.\s*([A-Za-z_$][\w$]*))?/g)) {
       const target = resolver.resolveSpec(file, m[3]);
       const add = (local, name) => {
         packages.set(local, { spec: m[3], name });
         if (target) bindings.set(local, { file: target, exported: name });
       };
       if (m[1]) add(m[1], m[4] || null);
-      else list(m[2] || '', /\s*:\s*/, add);
+      else list((m[2] || '').replace(/[\w$]+\s*:\s*\{(?:[^{}]|\{[^{}]*\})*\}|\s*=[^,]*/g, ''), /\s*:\s*/, add);
     }
     const entry = { project, packages, bindings };
     importMemo.set(file, entry);
@@ -291,6 +350,16 @@ export function jsNames(project) {
    * declaration it is bound to, following imports, or null. A null name is the default export.
    */
   const declaration = (file, name, before = Infinity, depth = 0) => {
+    // A name the file does not declare itself is the same thing everywhere in it
+    if (!file || depth || name === null || bindingsNamed(file, getSkeleton(file) || '', name).length) return findDeclaration(file, name, before, depth);
+    if (!elsewhere.has(file)) elsewhere.set(file, new Map());
+    const known = elsewhere.get(file);
+    if (!known.has(name)) known.set(name, findDeclaration(file, name, before, depth));
+    const value = known.get(name);
+    return value && { ...value };
+  };
+  const elsewhere = new Map();
+  const findDeclaration = (file, name, before, depth) => {
     if (!file || depth > 5) return null;
     const skel = getSkeleton(file) || '';
     const code = getCode(file) || '';
@@ -305,13 +374,15 @@ export function jsNames(project) {
       if (id) return declaration(file, id[1], Infinity, depth + 1);
       return { file, from, to: expressionEnd(skel, from), name: '(default)' };
     }
-    const word = escapeRe(name);
-    const found = [...skel.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${word}(?![\\w$])\\s*(?::[^=;]+?)?=(?![=>])\\s*|\\b(?:async\\s+)?function\\s*\\*?\\s*${word}\\s*(?:<[^(]*>)?\\(|\\bexports\\s*\\.\\s*${word}\\s*=(?![=>])\\s*|\\bclass\\s+${word}(?![\\w$])`, 'g'))];
+    const found = bindingsNamed(file, skel, name);
     const best = found.filter(m => m.index < before).pop() || found[0];
     if (best) {
       const isValue = /=\s*$/.test(best[0]);
       const from = isValue ? best.index + best[0].length : best.index;
       if (!isValue) return { file, from, to: skel.length, name };
+      // const routes = require('./routes'): what that file exports
+      const loaded = /^require\s*\(/.test(skel.slice(from, from + 20)) ? read(file).bindings.get(name) : null;
+      if (loaded && loaded.exported !== '*') return declaration(loaded.file, loaded.exported, Infinity, depth + 1) || { file, from, to: expressionEnd(skel, from), name };
       const id = skel.slice(from).match(/^([A-Za-z_$][\w$]*)[ \t]*(?:;|$|\r?\n(?!\s*[.?([]))/);
       const same = id && id[1] !== name ? declaration(file, id[1], from, depth + 1) : null;
       return same || { file, from, to: expressionEnd(skel, from), name };
@@ -362,16 +433,30 @@ export function jsNames(project) {
 
   /** The value of `name` or `object.member` seen from a file: a namespace import, an imported object, or an object of the file. */
   const valueOf = (file, dotted, before = Infinity) => {
-    const [name, member] = dotted.replace(/\s+/g, '').split('.');
+    const [name, member, ...deeper] = dotted.replace(/\s+/g, '').split('.');
     if (!member) return declaration(file, name, before);
+    if (deeper.length) {
+      // PATHS.users.list: an object inside an object
+      let value = valueOf(file, `${name}.${member}`, before);
+      for (const key of deeper) {
+        if (!value || value.method) return null;
+        const skel = getSkeleton(value.file);
+        const prop = skel[value.from] === '{' ? property(skel, getCode(value.file), value.from, key) : null;
+        value = prop && { file: value.file, from: prop.from, to: prop.to, name: key, method: prop.method };
+      }
+      return value;
+    }
     const bound = read(file).bindings.get(name);
     if (bound?.exported === '*' || (bound && bound.exported === null)) {
       const direct = declaration(bound.file, member);
       if (direct) return direct;
     }
-    const owner = declaration(file, name, before) || enumOf(file, name);
+    const found = declaration(file, name, before) || enumOf(file, name);
+    const owner = found && { ...found };
     if (!owner) return null;
     const skel = getSkeleton(owner.file);
+    const frozen = skel.slice(owner.from).match(/^Object\s*\.\s*freeze\s*\(\s*(?=\{)/);
+    if (frozen) owner.from += frozen[0].length;
     const made = skel.slice(owner.from).match(/^new\s+([A-Za-z_$][\w$]*)/) || skel.slice(owner.from).match(/^class\s+([A-Za-z_$][\w$]*)/);
     if (made) return classMember(owner.file, made[1], member);
     if (skel[owner.from] !== '{') return null;
@@ -389,21 +474,35 @@ export function jsNames(project) {
     return (id && declaration(owner.file, id[0])) || { file: owner.file, from: prop.from, to: prop.to, name: member, method: prop.method };
   };
 
-  /** The text an expression stands for: 'x', `${BASE}/x` or a constant of the project; null when it is anything else. */
-  const textOf = (file, from, to) => {
+  /**
+   * The text an expression stands for: 'x', `${BASE}/x`, BASE + '/x' or a constant of the project; null when it is
+   * anything else. lookup(name) may give the text of a name (null: it has none; undefined: look it up).
+   */
+  const textOf = (file, from, to, lookup = null, depth = 0) => {
     const skel = getSkeleton(file);
     const code = getCode(file);
+    to -= (skel.slice(from, to).match(/\s+as\s+(?:const|string)\s*$/) || [''])[0].length;
     const plain = literalAt(skel, code, from, to);
     if (plain !== null) return plain;
     const named = (name) => {
+      const given = lookup?.(name);
+      if (given !== undefined) return given;
       const value = valueOf(file, name, from);
-      return value ? literalAt(getSkeleton(value.file), getCode(value.file), value.from, value.to) : null;
+      if (!value) return null;
+      return (depth < 4 && !value.method && /['"`]/.test(getSkeleton(value.file).slice(value.from, value.to)) ? textOf(value.file, value.from, value.to, null, depth + 1) : null);
     };
-    if (skel[from] === '`' && skel[to - 1] === '`') {
-      return code.slice(from + 1, to - 1).replace(/\$\{\s*([\w$.]*)[^}]*\}/g, (all, name) => (name && named(name)) ?? `:${name.split('.').pop() || 'x'}`);
+    const parameter = (name) => `:${name.split('.').pop() || 'x'}`;
+    if (skel[from] === '`' && skel[to - 1] === '`' && !/`\s*\+/.test(skel.slice(from, to))) {
+      return code.slice(from + 1, to - 1).replace(/\$\{\s*([\w$.]*)[^}]*\}/g, (all, name) => (name && named(name)) ?? parameter(name));
     }
-    const id = skel.slice(from, to).match(/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?$/);
-    return id ? named(id[0]) : null;
+    const id = skel.slice(from, to).match(/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/);
+    if (id) return named(id[0]);
+    const parts = sumOf(skel, from, to);
+    if (parts.length < 2) return null;
+    // At least one part is a text, or this adds up numbers
+    const texts = parts.map(([a, b]) => textOf(file, a, b, lookup, depth + 1));
+    if (texts.every(t => t === null)) return null;
+    return texts.map((t, i) => t ?? parameter((skel.slice(...parts[i]).match(/^[\w$.]*/) || [''])[0])).join('');
   };
 
   /** The texts of one expression or of a list of them, or null. */

@@ -18,10 +18,10 @@ import { relOf } from './jsSource.js';
  */
 
 /** Calls visit(route, { path, guards, node }) for every route, once for each place its router is mounted. */
-export function walkRouters(nodes, visit) {
+export function walkRouters(nodes, visit, limit = 20000) {
   const mounted = new Set();
   for (const node of nodes) for (const e of node.events) if (e.type === 'mount' && e.child !== node) mounted.add(e.child);
-  let budget = 20000;
+  let budget = limit;
 
   const walk = (node, prefix, inherited, trail) => {
     if (trail.includes(node) || budget <= 0) return;
@@ -38,7 +38,7 @@ export function walkRouters(nodes, visit) {
         visit(e, { path: joinUrl(base, e.path), base, node, guards: [...before, ...active(e.at), ...(e.guards || [])] });
       } else if (e.type === 'mount') {
         const passed = (e.child.loose ? own : active(e.at)).map(g => ({ ...g, owner: node }));
-        walk(e.child, e.whole ? '' : joinUrl(base, e.prefix), [...before, ...passed, ...(e.guards || []).map(g => ({ ...g, scope: joinUrl(base, e.prefix) }))], [...trail, node]);
+        walk(e.child, e.whole ? '' : joinUrl(base, e.prefix), [...before, ...passed, ...(e.guards || []).map(g => ({ ...g, owner: node, scope: joinUrl(base, e.prefix) }))], [...trail, node]);
       }
     }
   };

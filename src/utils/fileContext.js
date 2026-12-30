@@ -92,9 +92,9 @@ export function isTestSource(relPath) {
 
 const HASH_COMMENT_EXTS = new Set(['.py', '.rb', '.sh', '.yml', '.yaml', '.tf', '.php', '.ex', '.exs']);
 const SLASH_COMMENT_EXTS = new Set([
-  '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.cs', '.java', '.go', '.php', '.dart', '.kt', '.swift', '.rs'
+  '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.cs', '.java', '.go', '.php', '.dart', '.kt', '.swift', '.rs'
 ]);
-const JS_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
+const JS_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts']);
 
 // A "/" after one of these starts a regex literal rather than a division
 // ('=>' is an arrow: `l => /re/.test(l)` returns a regex, it does not divide)

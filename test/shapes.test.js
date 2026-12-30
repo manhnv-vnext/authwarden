@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadShapes, compare } from './shapes/run.mjs';
 
-const WANTS = /^(?:protected|not protected|unprotected|unknown|(?:no )?AUTH-\d+)$/;
+const WANTS = /^(?:protected|not protected|unprotected|unknown|mixed|(?:no )?AUTH-\d+)$/;
 
 for (const { file, shapes } of loadShapes()) {
   test(`shapes: ${file} gives the recorded results`, async () => {

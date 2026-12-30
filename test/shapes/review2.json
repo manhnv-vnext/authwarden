@@ -3645,7 +3645,7 @@
       ]
     },
     "result": [
-      "POST /orders protected"
+      "POST /api/orders protected"
     ]
   },
   {
@@ -3912,8 +3912,8 @@
       ]
     },
     "result": [
-      "GET / unprotected",
-      "POST / unprotected",
+      "GET /api/products unprotected",
+      "POST /api/products unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
   },

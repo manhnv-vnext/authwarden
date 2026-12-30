@@ -398,7 +398,7 @@ export function bodyEnforces(source, codeText = source, extraAuth = null, option
   return false;
 }
 
-const JS_EXTS = new Set(['.js', '.ts', '.mjs', '.cjs']);
+const JS_EXTS = new Set(['.js', '.ts', '.mjs', '.cjs', '.mts', '.cts']);
 const rel = (file) => file.relative.replace(/\\/g, '/');
 
 /** Directory of the nearest project root above a file ('' when there is none). */
@@ -427,7 +427,7 @@ export function prefixCovers(prefix, routePath, { caseInsensitive = false } = {}
 }
 
 /** app.all(path, guard) matches whole paths, unlike use: '/admin' is only /admin, '/admin/*' what is below it. */
-function allCovers(pattern, routePath) {
+export function allCovers(pattern, routePath) {
   const clean = (p) => ('/' + String(p).toLowerCase()).replace(/\/{2,}/g, '/').replace(/(?!^)\/$/, '');
   const p = clean(pattern);
   const r = clean(routePath);
@@ -484,184 +484,6 @@ export function unlessPaths(codeText) {
 }
 
 /* ───────────────────────────── Express ───────────────────────────── */
-
-/**
- * Router modules mounted behind auth in another file:
- *   app.use(requireAuth); app.use(adminRouter);
- *   app.use('/admin', requireAuth, adminRouter);
- * A module counts as guarded only when *every* mount of it is guarded.
- * Also records which imported names are router modules (so `app.use(auth)`
- * where `auth` is the login router is not mistaken for a guard) and the mount
- * prefix when every mount uses the same literal one.
- */
-function collectExpressMounts(files, isAuthName) {
-  const mountDoubts = new Map(); // target -> why the guard in front of it holds nobody back
-  const hollowProject = { extraAuth: null, files, filesByRel: new Map(files.map(f => [rel(f), f])) };
-  const mounts = new Map(); // target -> [{ guarded, evidence, prefix }]
-  const routerVars = new Map(); // file -> Set(local names bound to router modules)
-  const byRel = new Map(files.map(f => [rel(f), f]));
-  const resolve = (fromRel, spec) => {
-    const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), spec));
-    return [base, base + '.js', base + '.ts', base + '.mjs', base + '.cjs', base + '/index.js', base + '/index.ts'].find(c => byRel.has(c)) || null;
-  };
-  const isRouterModule = (target, spec) => {
-    if (!target) return /route|router|controller|(?:^|\/)api(?:\/|$)/i.test(spec);
-    const code = getCode(byRel.get(target)) || '';
-    return /\bRouter\s*\(|\b(?:router|app|routes)\.(?:get|post|put|delete|patch|route|use)\s*\(/.test(code);
-  };
-
-  for (const file of files) {
-    if (!JS_EXTS.has(file.ext)) continue;
-    const code = getCode(file);
-    if (!code || !code.includes('.use(')) continue;
-    const skeleton = getSkeleton(file);
-    const fromRel = rel(file);
-
-    const imports = new Map(); // var -> { spec, target, router }
-    const addImport = (v, spec) => {
-      const target = resolve(fromRel, spec);
-      imports.set(v, { spec, target, router: isRouterModule(target, spec) });
-    };
-    for (const m of code.matchAll(/(?<![\w$.])(\w+)\s*=\s*require\(\s*['"](\.[^'"]+)['"]\s*\)/g)) addImport(m[1], m[2]);
-    for (const m of code.matchAll(/\bimport\s+(\w+)\s+from\s+['"](\.[^'"]+)['"]/g)) addImport(m[1], m[2]);
-    const routers = new Set([...imports].filter(([, i]) => i.router).map(([v]) => v));
-    routerVars.set(fromRel, routers);
-    const inlineRequire = /\.use\s*\([^)]*\brequire\(\s*['"]\./.test(code);
-    if (routers.size === 0 && !inlineRequire) continue;
-
-    // receiver.use(auth) guards later mounts on that receiver, inside the same block only
-    let blocks = null;
-    const scopeOf = (index) => enclosingBlock(blocks || (blocks = braceBlocks(skeleton)), index, skeleton.length);
-    const inScope = (g, index) => g.scope[0] < index && index < g.scope[1];
-    const receiverGuards = [];
-    const receiverDoubts = [];
-    const prefixGuards = [];
-    const localMounts = new Map(); // local router variable -> mount records made on it in this file
-    const joinPrefix = (a, b) => ((a || '').replace(/\/$/, '') + (b || '')) || null;
-    /** Variable a use() call belongs to: its receiver, or the variable a Router().use().use() chain is assigned to. */
-    const ownerOf = (m) => {
-      if (m[1]) return m[1];
-      const stmt = skeleton.slice(Math.max(0, m.index - 600), m.index);
-      const start = Math.max(stmt.lastIndexOf(';'), stmt.lastIndexOf('}\n'));
-      const head = stmt.slice(start + 1);
-      return (head.match(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/) || [])[1] || (/\bexport\s+default\b|\bmodule\.exports\s*=/.test(head) ? '(default)' : ')');
-    };
-    for (const m of skeleton.matchAll(/(?:\b([A-Za-z_$][\w$]*)|\))\s*\.\s*use\s*\(/g)) {
-      const receiver = ownerOf(m);
-      const globalGuard = receiverGuards.some(g => g.receiver === receiver && inScope(g, m.index));
-      const [open, close] = balancedRange(skeleton, m.index + m[0].length - 1);
-      let args = skeleton.slice(open + 1, close);
-      let argsCode = code.slice(open + 1, close);
-      // an auth middleware of the project that holds nobody back is none
-      let hollowHere = null;
-      for (const a of [...args.matchAll(/(?<=^|,)\s*([A-Za-z_$][\w$]*)\s*(?=,|$)/g)]) {
-        const why = isAuthName(a[1]) && !routers.has(a[1]) ? hollowGuards(hollowProject).guard(file, a[1], m.index) : null;
-        if (!why) continue;
-        hollowHere = why;
-        [args, argsCode] = [args, argsCode].map(t => t.slice(0, a.index) + ' '.repeat(a[0].length) + t.slice(a.index + a[0].length));
-      }
-      if (hollowHere) receiverDoubts.push({ receiver, scope: scopeOf(m.index), why: hollowHere });
-      const prefix = (argsCode.match(/^\s*(['"`])([^'"`]*)\1\s*,/) || [])[2] ?? null;
-      const mounted = [...routers].filter(v => new RegExp('(?:^|[^\\w$.])' + v + '(?![\\w$])').test(args)).map(v => imports.get(v).target);
-      // app.use('/v1', require('./routes/admin')) mounts a router without naming it
-      for (const r of argsCode.matchAll(/\brequire\(\s*['"](\.[^'"]+)['"]\s*\)/g)) {
-        const target = resolve(fromRel, r[1]);
-        if (target && isRouterModule(target, r[1])) mounted.push(target);
-      }
-      let rest = args;
-      routers.forEach(v => { rest = rest.replace(new RegExp('(?:^|(?<=[^\\w$.]))' + v + '(?![\\w$])', 'g'), ''); });
-      rest = rest.replace(/\brequire\s*\([^)]*\)/g, '');
-      const inline = isAuthName(rest) && !NON_ENFORCING.test(argsCode) && unlessPaths(argsCode) === null &&
-        !/^\s*(?:async\s*)?(?:function\b|\([^()]*\)\s*=>)/.test(rest);
-      // A router built in this file and mounted again: Router().use('/api', api) adds its prefix
-      // (and any guard) to everything already mounted on `api`.
-      let remounted = false;
-      for (const [v, records] of localMounts) {
-        if (v === receiver || !new RegExp('(?:^|[^\\w$.])' + v.replace(/[$()]/g, '\\$&') + '(?![\\w$])').test(args)) continue;
-        remounted = true;
-        for (const r of records) {
-          r.prefix = joinPrefix(prefix, r.prefix);
-          if ((inline || globalGuard) && !r.guarded) { r.guarded = true; r.evidence = `auth middleware where the router is mounted (${fromRel})`; }
-        }
-        if (!localMounts.has(receiver)) localMounts.set(receiver, []);
-        localMounts.get(receiver).push(...records);
-      }
-      if (remounted) continue;
-      if (mounted.length === 0) {
-        const enforces = guardArgEnforces(args, argsCode, isAuthName) && unlessPaths(argsCode) === null;
-        if (!enforces) continue;
-        if (prefix === null && !/^\s*[[/]/.test(args)) receiverGuards.push({ receiver, scope: scopeOf(m.index) });
-        else if (prefix !== null) prefixGuards.push({ prefix, receiver, scope: scopeOf(m.index) });
-        continue;
-      }
-      for (const target of mounted) {
-        if (!target) continue;
-        const byPrefix = prefix !== null && prefixGuards.some(g => g.receiver === receiver && inScope(g, m.index) && prefixCovers(g.prefix, prefix, { caseInsensitive: true }));
-        if (!mounts.has(target)) mounts.set(target, []);
-        const record = {
-          guarded: inline || globalGuard || byPrefix,
-          prefix,
-          doubt: receiverDoubts.find(g => g.receiver === receiver && inScope(g, m.index))?.why || hollowHere,
-          from: fromRel,
-          evidence: inline ? `auth middleware where the router is mounted (${fromRel})`
-            : byPrefix ? `app.use('${prefix}', auth) before the router is mounted (${fromRel})`
-            : `app.use(auth) before the router is mounted (${fromRel})`
-        };
-        mounts.get(target).push(record);
-        if (!localMounts.has(receiver)) localMounts.set(receiver, []);
-        localMounts.get(receiver).push(record);
-      }
-    }
-
-    // [{ path: '/auth', route: authRoute }, ...].forEach((r) => router.use(r.path, r.route))
-    const loopMount = skeleton.match(/\.use\s*\(\s*([A-Za-z_$][\w$]*)\.path\s*,\s*\1\.([A-Za-z_$][\w$]*)\s*\)/);
-    if (loopMount) {
-      const entry = new RegExp(`\\{\\s*path\\s*:\\s*['"]([^'"]*)['"]\\s*,\\s*${loopMount[2]}\\s*:\\s*([A-Za-z_$][\\w$]*)\\s*,?\\s*\\}`, 'g');
-      for (const e of code.matchAll(entry)) {
-        const target = routers.has(e[2]) ? imports.get(e[2]).target : null;
-        if (!target) continue;
-        if (!mounts.has(target)) mounts.set(target, []);
-        mounts.get(target).push({ guarded: false, prefix: e[1], from: fromRel, evidence: '' });
-      }
-    }
-  }
-
-  // A test may mount a router with a guard of its own, or without the real one. What the application
-  // does decides; when no such mount was found, a test still tells the path, but never a guard.
-  for (const [target, list] of mounts) {
-    const app = list.filter(x => !isTestSource(x.from));
-    mounts.set(target, app.length ? app : list.map(x => ({ ...x, guarded: false })));
-  }
-
-  // A router file mounted by another router file inherits that file's own prefix and guard:
-  // app.use('/v1', routes) + router.use('/auth', authRoute) -> /v1/auth
-  const guards = new Map();
-  const prefixes = new Map();
-  const resolved = new Map(); // target -> { prefix, guard }
-  const resolveMount = (target, seen = new Set()) => {
-    if (resolved.has(target)) return resolved.get(target);
-    const out = { prefix: '', guard: null };
-    const list = mounts.get(target);
-    if (!list || list.length === 0 || seen.has(target)) return out;
-    seen.add(target);
-    const sameParent = list.every(x => x.from === list[0].from) && list[0].from !== target;
-    const parent = sameParent ? resolveMount(list[0].from, seen) : { prefix: '', guard: null };
-    const p = list[0].prefix;
-    const own = list.every(x => x.prefix === p) ? (p && p !== '/' ? p.replace(/\/$/, '') : '') : null;
-    out.prefix = own === null ? '' : parent.prefix + own;
-    out.guard = list.every(x => x.guarded) ? list[0].evidence : parent.guard;
-    out.doubt = list.find(x => x.doubt)?.doubt || parent.doubt || null;
-    resolved.set(target, out);
-    return out;
-  };
-  for (const target of mounts.keys()) {
-    const r = resolveMount(target);
-    if (r.guard) guards.set(target, r.guard);
-    if (r.prefix) prefixes.set(target, r.prefix);
-    if (!r.guard && r.doubt) mountDoubts.set(target, r.doubt);
-  }
-  return { guards, prefixes, mountDoubts, routerVars, rateLimits: collectExpressRateLimits(files) };
-}
 
 /** app.use(limiter) / app.use('/v1/auth', authLimiter) anywhere in the project: { global, prefixes }. */
 function collectExpressRateLimits(files) {
@@ -1390,7 +1212,6 @@ function compileExtraAuth(names) {
 export function buildProjectAuthContext(files = [], options = {}) {
   const extraAuth = compileExtraAuth(options.authIdentifiers);
   const isAuthName = (text) => AUTH_IDENT.test(text) || Boolean(extraAuth && extraAuth.test(text));
-  const express = collectExpressMounts(files, isAuthName);
   const pyDependencies = createPyDependencies(files, extraAuth);
   const ctx = {
     extraAuth,
@@ -1404,11 +1225,7 @@ export function buildProjectAuthContext(files = [], options = {}) {
     javaConstants: collectJavaConstants(files), // NAME and Class.NAME -> string value
     methodSecurity: collectMethodSecurity(files), // which method-security annotations Spring will enforce
     spring: null, // first chain found, kept for callers written against earlier versions
-    expressMountGuards: express.guards,
-    expressMountPrefixes: express.prefixes,
-    expressMountDoubts: express.mountDoubts,
-    expressRouterVars: express.routerVars,
-    expressRateLimits: express.rateLimits,
+    expressRateLimits: collectExpressRateLimits(files),
     filesByRel: new Map(files.map(f => [rel(f), f])),
     pyDependencies,
     pyIncludes: collectPyIncludes(files, pyDependencies),

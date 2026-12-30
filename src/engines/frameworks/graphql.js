@@ -227,11 +227,12 @@ export function scanGraphql(files, ctx) {
     const code = getCode(file) || '';
     if (ruleFiles.has(file) || /['"](?:@apollo\/client|urql|@urql\/)/.test(code)) continue;
     // { Query: { ... }, Mutation }; the types of a schema have the same form, but no functions in them
-    for (const m of skel.matchAll(/(?<=[{,(]\s*)(Query|Mutation|Subscription)(?=\s*[:,}])/g)) {
-      const colon = skel.slice(m.index + m[1].length).match(/^\s*:\s*/);
-      const from = colon ? m.index + m[1].length + colon[0].length : m.index;
-      if (colon && /\b(?:type|interface)\s+[\w$]+[^;{}]*=?\s*\{$/.test(skel.slice(Math.max(0, m.index - 120), m.index).trimEnd())) continue;
-      fields(m[1], file, from, colon ? expressionEnd(skel, from) : m.index + m[1].length);
+    for (const m of skel.matchAll(/[{,(]\s*(Query|Mutation|Subscription)(?=\s*[:,}])/g)) {
+      const at = m.index + m[0].length - m[1].length;
+      const colon = skel.slice(at + m[1].length).match(/^\s*:\s*/);
+      const from = colon ? at + m[1].length + colon[0].length : at;
+      if (colon && /\b(?:type|interface)\s+[\w$]+[^;{}]*=?\s*\{$/.test(skel.slice(Math.max(0, at - 120), at).trimEnd())) continue;
+      fields(m[1], file, from, colon ? expressionEnd(skel, from) : at + m[1].length);
     }
     // const Mutation: MutationResolvers = { ... }
     for (const m of skel.matchAll(/\bconst\s+[\w$]+\s*:\s*(?:[\w$]+\s*\.\s*)?(Query|Mutation|Subscription)Resolvers\s*(?:<[^=]*>)?\s*=\s*/g)) fields(m[1], file, m.index + m[0].length, skel.length);

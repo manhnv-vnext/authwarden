@@ -10,9 +10,13 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - `routes --format openapi` (OpenAPI 3.1) and `routes --format markdown`.
 - `authwarden mcp`, an MCP server for coding agents.
 - Route inventory and missing-auth findings for **Symfony**, **Phoenix**, **Axum**, **Actix Web**, **Rocket** and **Ktor**.
+- Express and Fastify: routes made in loops, in classes (`new App([new UsersRoute()])`), by helper functions (`resource(app, '/books', ctl)`), from route tables (`routes.forEach(r => fastify.route(r))`), in plugins (`register(plugin, { prefix })`) and by `@fastify/autoload`.
+- `.mts` and `.cts` files.
 - The routes of Django REST Framework routers, one by one, with permission classes of the project and `get_permissions()`.
 
 ### Changed
+- Express and Fastify: the paths of routers are followed through every file they are mounted in. A router that is mounted twice is listed once for each place, each with the guards in front of that place.
+- Fastify: of a route's options, only the hooks (`onRequest`, `preHandler` ...) count as a check. The word `auth` in a schema or a description no longer does.
 - Go: middleware that leaves an error in the context, or asks another service about the token, is followed.
 - Next.js: `export const POST = wrapper(handler)` reads the named handler.
 - NestJS and FastAPI: global prefixes, and routers re-exported by `__init__.py`, are resolved in more places.

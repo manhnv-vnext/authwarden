@@ -378,7 +378,7 @@
       ]
     },
     "result": [
-      "POST /new protected"
+      "POST /orders/new protected"
     ]
   },
   {
@@ -396,7 +396,7 @@
       ]
     },
     "result": [
-      "POST /new protected"
+      "POST /orders/new protected"
     ]
   },
   {
@@ -415,13 +415,13 @@
       ]
     },
     "result": [
-      "POST /new unprotected",
+      "POST /orders/new unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
     "name": "router of the same file: mounted twice, once open",
-    "want": "not protected",
+    "want": "mixed",
     "files": {
       "app.js": [
         "const express = require('express');",
@@ -435,7 +435,8 @@
       ]
     },
     "result": [
-      "POST /new unprotected",
+      "POST /open/new unprotected",
+      "POST /orders/new protected",
       "AUTH-002 HIGH MEDIUM"
     ]
   },

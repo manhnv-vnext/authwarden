@@ -21,7 +21,7 @@ import { scanDjango } from './engines/djangoScanner.js';
 import { scanFrameworks } from './engines/frameworks/index.js';
 import { DEPENDENCY_FILES } from './engines/dependencies.js';
 
-const JS_SOURCE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
+const JS_SOURCE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts']);
 
 // Frameworks whose routing AuthWarden does not model. A project built on one gets a LIMITED row
 // in the coverage scorecard, so "no findings" is not read as "no unprotected routes".
@@ -167,7 +167,7 @@ export async function runScan(targetPath = '.', options = {}) {
 
   for (const file of files) {
     // 1. API & Auth Scanner
-    if (['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.py', '.cs', '.java'].includes(file.ext)) {
+    if (['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.py', '.cs', '.java'].includes(file.ext)) {
       const apiFindings = scanApiAuth(file, authCtx);
       allFindings.push(...apiFindings);
     }
@@ -177,7 +177,7 @@ export async function runScan(targetPath = '.', options = {}) {
     allFindings.push(...secretFindings);
 
     // 3. SAST & Intra-file Taint-Lite Scanner
-    if (['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.py', '.php', '.go', '.java', '.cs', '.dart'].includes(file.ext)) {
+    if (['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.py', '.php', '.go', '.java', '.cs', '.dart'].includes(file.ext)) {
       const sastFindings = scanSAST(file);
       allFindings.push(...sastFindings);
     }

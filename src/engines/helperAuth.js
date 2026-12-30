@@ -21,7 +21,7 @@ const RESPONDS = /\breturn\b[^;]*\b40[13]\b/;
 const NOT_A_CALLEE = /^(?:if|for|while|switch|catch|function|return|await|new|typeof|async|super|import|require|String|Number|Boolean|Object|Array|JSON|Promise|Error|Date|Math|parseInt|parseFloat)$/;
 // How many calls away from the handler a check is still followed
 const MAX_HOPS = 3;
-const EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '/index.ts', '/index.tsx', '/index.js', '/index.mjs'];
+const EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '/index.ts', '/index.tsx', '/index.js', '/index.mjs'];
 
 const esc = (s) => s.replace(/\$/g, '\\$');
 const relOf = (file) => file.relative.replace(/\\/g, '/');
