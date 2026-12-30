@@ -477,7 +477,7 @@ test('Django: findings fire for admin and mutating unprotected routes, unknown a
   assert.equal(mystery?.confidence, 'LOW');
 });
 
-test('DRF: inherited permission_classes wins over the settings default, get_permissions is unknown', async () => {
+test('DRF: inherited permission_classes wins over the settings default, get_permissions() over both', async () => {
   const r = await scan({
     'api/views.py': L(
       'from rest_framework.permissions import AllowAny, IsAuthenticated',
@@ -553,9 +553,9 @@ test('DRF: inherited permission_classes wins over the settings default, get_perm
   assert.equal(route(r, '/inherited-empty/', 'POST')?.auth, 'unprotected');
   assert.equal(route(r, '/mixed-base/', 'POST')?.auth, 'unprotected');
   assert.equal(route(r, '/inherited-auth/', 'GET')?.auth, 'protected');
-  // A get_permissions() override decides at runtime: unknown, never protected.
-  assert.equal(route(r, '/override/', 'GET')?.auth, 'unknown');
-  assert.equal(route(r, '/child-override/', 'GET')?.auth, 'unknown');
+  // A get_permissions() override wins over permission_classes: it is read, for this method.
+  assert.equal(route(r, '/override/', 'GET')?.auth, 'unprotected');
+  assert.equal(route(r, '/child-override/', 'GET')?.auth, 'unprotected');
 });
 
 test('DRF: a local variable named permission_classes is not a class attribute', async () => {
@@ -940,7 +940,7 @@ test('Django: URL conf wrappers read the user_passes_test lambda and local shado
   assert.equal(route(r, '/real/')?.auth, 'protected');
 });
 
-test('DRF: last permission_classes wins, project permission classes and overrides are unknown', async () => {
+test('DRF: last permission_classes wins, a project permission class is read, check_permissions() is unknown', async () => {
   const r = await scan({
     'api/permissions.py': L(
       'class IsAuthenticated:',
@@ -995,7 +995,7 @@ test('DRF: last permission_classes wins, project permission classes and override
   });
   assert.equal(route(r, '/twice/', 'POST')?.auth, 'unprotected');
   assert.equal(route(r, '/twice-safe/', 'POST')?.auth, 'protected');
-  assert.equal(route(r, '/project-perm/', 'POST')?.auth, 'unknown');
+  assert.equal(route(r, '/project-perm/', 'POST')?.auth, 'unprotected');
   assert.equal(route(r, '/check-override/', 'POST')?.auth, 'unknown');
   assert.equal(route(r, '/kwargs/', 'POST')?.auth, 'unknown');
 });

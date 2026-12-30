@@ -1,6 +1,7 @@
 import path from 'path';
 import { readText, getCode, getSkeleton, getLines, isTestPath, lineAt, balancedRange } from '../utils/fileContext.js';
 import { pyFunctionBody } from './authContext.js';
+import { createDrf } from './djangoDrf.js';
 import { ADMIN_ROUTE_PATTERNS, MUTATING_METHODS, isPublicByDesign } from './apiAuthScanner.js';
 
 /**
@@ -19,6 +20,8 @@ import { ADMIN_ROUTE_PATTERNS, MUTATING_METHODS, isPublicByDesign } from './apiA
  *     order where their dispatch actually runs, @method_decorator on
  *     dispatch, and DRF `permission_classes` (the class attribute, inherited
  *     from a project base class, or DEFAULT_PERMISSION_CLASSES in settings);
+ *   - view sets behind a DRF router, action by action (djangoDrf.js): permission classes
+ *     of the project are read, and so is get_permissions();
  *   - LoginRequiredMiddleware in settings, unless the view opts out with
  *     @login_not_required.
  *
@@ -237,7 +240,24 @@ export function scanDjango(files, ctx = {}) {
         info.urlLists.set(m[1], [...(info.urlLists.get(m[1]) || []), ...entries]);
       }
     }
-    if (/\burlpatterns\s*\+?=(?!\s*\[)/.test(skeleton)) info.dynamicUrlpatterns = true;
+    // urlpatterns = router.urls, urlpatterns += api.router.urls, [...] + router.urls
+    const plain = new Set();
+    for (const m of skeleton.matchAll(/^[ \t]*urlpatterns[ \t]*\+?=/gm)) {
+      let at = m.index + m[0].length;
+      let read = true;
+      while (read) {
+        at += skeleton.slice(at).match(/^\s*/)[0].length;
+        const name = skeleton.slice(at).match(/^[\w.]+\.urls\b(?!\s*[.([])/);
+        if (name) (info.urlpatterns ||= []).push({ start: at, end: at + name[0].length });
+        else if (skeleton[at] !== '[') { read = false; break; }
+        at = name ? at + name[0].length : balancedRange(skeleton, at, skeleton.length)[1] + 1;
+        const plus = skeleton.slice(at).match(/^[ \t]*\+(?!=)/);
+        if (!plus) break;
+        at += plus[0].length;
+      }
+      if (read) plain.add(m.index);
+    }
+    if ([...skeleton.matchAll(/^[ \t]*urlpatterns[ \t]*\+?=/gm)].some(m => !plain.has(m.index))) info.dynamicUrlpatterns = true;
     return info;
   };
 
@@ -260,12 +280,12 @@ export function scanDjango(files, ctx = {}) {
           const innerCode = info.code.slice(listOpen + 1, listClose);
           const innerSkel = info.skeleton.slice(listOpen + 1, listClose);
           const names = stringLiterals(innerCode).map(s =>
-            s.includes('.') && !s.startsWith('rest_framework.') ? `project:${s.split('.').pop()}` : s.split('.').pop());
+            s.includes('.') && !s.startsWith('rest_framework.') ? `path:${s}` : s.split('.').pop());
           const bare = splitRanges(innerSkel, 0, innerSkel.length)
             .map(([s, e]) => innerSkel.slice(s, e).trim())
             .filter(t => t && !/^['"]/.test(t));
           settings.permissionDefaults.push({
-            rel, names: [...names, ...bare.map(t => t.split('.').pop())],
+            rel, names: [...names, ...bare.map(t => `named:${t}`)],
             dynamic: bare.some(t => !/^[\w.]+$/.test(t))
           });
         } else {
@@ -300,20 +320,34 @@ export function scanDjango(files, ctx = {}) {
     return found.every(s => key(s) === key(found[0])) ? found[0] : { rel: found[0].rel, names: null, dynamic: true };
   })();
 
+  /** DEFAULT_PERMISSION_CLASSES as names judgePermissions() reads; null when they cannot be read. */
+  const defaultNames = () => {
+    if (!permissionDefault?.names || permissionDefault.dynamic) return null;
+    const info = infoOf(permissionDefault.rel);
+    return permissionDefault.names.map(n => {
+      if (n.startsWith('named:')) return permissionName(n.slice(6).split('.'), info);
+      if (!n.startsWith('path:')) return n;
+      const parts = n.slice(5).split('.');
+      const last = parts.pop();
+      const found = exportedBy(resolveModule(parts.join('.'), info.rel), last, 0);
+      return found?.kind === 'class' ? projectPermission(found.def) : `project:${last}`;
+    });
+  };
   const defaultSource = () => permissionDefault.implied ? `${permissionDefault.rel}, DRF's default without DEFAULT_PERMISSION_CLASSES` : `DEFAULT_PERMISSION_CLASSES in ${permissionDefault.rel}`;
+
+  const RESTRICTING = new Set(['IsAuthenticated', 'IsAdminUser', 'DjangoModelPermissions', 'DjangoObjectPermissions']);
+  const PARTIAL = new Set(['IsAuthenticatedOrReadOnly', 'DjangoModelPermissionsOrAnonReadOnly']);
 
   /** Verdict for a DRF permission list: protected / unprotected / unknown / partial (read-only anonymous). */
   const judgePermissions = (names, source) => {
-    const RESTRICTING = new Set(['IsAuthenticated', 'IsAdminUser', 'DjangoModelPermissions', 'DjangoObjectPermissions']);
-    const PARTIAL = new Set(['IsAuthenticatedOrReadOnly', 'DjangoModelPermissionsOrAnonReadOnly']);
     if (names === null) return { auth: 'unknown', evidence: `permission classes in ${source} could not be read` };
     if (names.length === 0) return { auth: 'unprotected', evidence: `empty permission_classes in ${source} (no permission required)` };
-    const restricting = names.find(n => RESTRICTING.has(n));
-    if (restricting) return { auth: 'protected', evidence: `${restricting} in ${source}` };
-    const partial = names.find(n => PARTIAL.has(n));
-    if (partial) return { auth: 'partial', evidence: `${partial} in ${source} allows anonymous reads` };
-    if (names.every(n => n === 'AllowAny')) return { auth: 'unprotected', evidence: `AllowAny in ${source}` };
-    return { auth: 'unknown', evidence: `custom permission class ${names.join(', ')} in ${source} is not recognised` };
+    const restricting = names.find(n => RESTRICTING.has(n) || n.startsWith('closed:'));
+    if (restricting) return { auth: 'protected', evidence: `${restricting.replace(/^\w+:/, '')} in ${source}` };
+    const partial = names.find(n => PARTIAL.has(n) || n.startsWith('reads:'));
+    if (partial) return { auth: 'partial', evidence: `${partial.replace(/^\w+:/, '')} in ${source} allows anonymous reads` };
+    if (names.every(n => n === 'AllowAny' || n.startsWith('open:'))) return { auth: 'unprotected', evidence: `${names[0].replace(/^\w+:/, '')} in ${source}` };
+    return { auth: 'unknown', evidence: `custom permission class ${names.map(n => n.replace(/^open:/, '')).join(', ')} in ${source} is not recognised` };
   };
 
   /** A partial verdict covers mutating methods only; reads stay unknown. */
@@ -349,18 +383,31 @@ export function scanDjango(files, ctx = {}) {
     return splitRanges(skelText, open + 1, close)
       .map(([s, e]) => skelText.slice(s, e).trim())
       .filter(Boolean)
+      // [IsAuthenticated & IsOwner] asks for both, like a list of two
+      .flatMap(t => /[|~()]/.test(t) ? [t] : t.split('&').map(x => x.trim()))
       .map(t => {
-        if (!/^[\w.]+$/.test(t)) return null;
-        const parts = t.split('.');
-        const last = parts[parts.length - 1];
-        if (!info) return last;
-        const resolved = resolveChain(parts, info);
-        if (resolved.kind === 'class' || resolved.kind === 'function') return `project:${last}`;
-        if (resolved.kind === 'external' && resolved.dotted.includes('.') &&
-            !resolved.dotted.startsWith('rest_framework.')) return `project:${last}`;
-        return last;
+        const either = t.split('|').map(x => x.trim());
+        if (either.length > 1 && either.every(x => /^[\w.]+$/.test(x))) {
+          // [IsAdmin | IsOwner]: one of them is enough, so each has to turn the caller away
+          const all = either.map(x => permissionName(x.split('.'), info));
+          return all.every(n => RESTRICTING.has(n) || n.startsWith('closed:')) ? all[0]
+            : all.some(n => n === 'AllowAny' || n.startsWith('open:')) ? 'AllowAny' : `project:${either.join(' | ')}`;
+        }
+        return /^[\w.]+$/.test(t) ? permissionName(t.split('.'), info) : null;
       });
   };
+  const permissionName = (parts, info) => {
+    const last = parts[parts.length - 1];
+    if (!info) return last;
+    const resolved = resolveChain(parts, info);
+    if (resolved.kind === 'class') return projectPermission(resolved.def);
+    if (resolved.kind === 'function') return `project:${last}`;
+    if (resolved.kind === 'external' && resolved.dotted.includes('.') &&
+        !resolved.dotted.startsWith('rest_framework.')) return `project:${last}`;
+    return last;
+  };
+  /** closed:IsOwner when its has_permission() turns away who is not signed in, project:IsOwner when that cannot be shown. */
+  const projectPermission = (cls) => `${drf.judgePermission(cls) || 'project'}:${cls.name}`;
 
   /**
    * True when a function body turns anonymous callers away. The check must be
@@ -821,7 +868,7 @@ export function scanDjango(files, ctx = {}) {
     }
     if (isApiView) {
       if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings' };
-      return settlePartial(judgePermissions(permissionDefault.names, defaultSource()), methods);
+      return settlePartial(judgePermissions(defaultNames(), defaultSource()), methods);
     }
     return { auth: 'unprotected', evidence: `no auth decorator on ${fn.name} (${fn.rel})` };
   };
@@ -939,6 +986,15 @@ export function scanDjango(files, ctx = {}) {
     classHandlerMethods(c).length > 0 ||
     classBases(c).some(b => VIEW_BASES.has(b.last) || DRF_BASES.has(b.last) || KNOWN_MIXINS.has(b.last)));
 
+  // Methods that a view runs before its handler, or that decide what may run
+  const MAY_GUARD = ['dispatch', 'initial', 'setup', 'as_view', 'handle_no_permission', 'check_permissions', 'check_object_permissions',
+    'get_permissions', 'perform_authentication', 'get_authenticators', 'initialize_request', '__init__', '__init_subclass__', '__getattribute__', '__getattr__'];
+  /** True for a project mixin that has nothing which could keep a request from the handler. */
+  const isPlainMixin = (cls) => classHierarchy(cls).every(c =>
+    !c.decorators.length && !classAttr(c, 'permission_classes') && !classAttr(c, 'decorators') &&
+    MAY_GUARD.every(name => classMethodIndex(c, name) === -1) &&
+    classBases(c).every(b => b.resolved.kind === 'class' || /^(?:object|ABC|Generic)$/.test(b.last) || /^(?:rest_framework\.(?:pagination|mixins)|typing)\./.test(b.resolved.dotted || '')));
+
   /** True when a decorator is the LoginRequiredMiddleware opt-out for dispatch. */
   const isLoginNotRequiredDecorator = (dec, info) => {
     const last = effectiveLast(dec.name.split('.'), info);
@@ -995,6 +1051,18 @@ export function scanDjango(files, ctx = {}) {
     // A get_permissions() override decides the permissions at runtime (it may
     // return [AllowAny()] for some methods), so permission_classes and the
     // settings default cannot be shown to apply.
+    if (isDrf && (now?.permission || classHierarchy(cls).some(c => classMethodIndex(c, 'get_permissions') !== -1)) && methods.length) {
+      const verdicts = methods.map(method => {
+        const names = drf.permissionsFor(cls, { action: now?.action || null, method, permission: now?.permission || null });
+        return names && names.every(Boolean) ? settlePartial(judgePermissions(names, `${now?.permission ? `@action ${now.action}` : 'get_permissions()'} of ${cls.name} (${cls.rel})`), [method]) : null;
+      });
+      const checks = classHierarchy(cls).some(c => classMethodIndex(c, 'check_permissions') !== -1);
+      if (verdicts.every(Boolean) && !checks) {
+        if (dispatchOverride) return overrideUnknown;
+        if (verdicts.every(v => v.auth === verdicts[0].auth)) return { ...verdicts[0], permissionVerdict: true };
+        return { auth: 'unknown', evidence: verdicts.find(v => v.auth !== 'protected').evidence, permissionVerdict: true, perMethod: Object.fromEntries(methods.map((m, i) => [m, verdicts[i]])) };
+      }
+    }
     if (isDrf && classHierarchy(cls).some(c => classMethodIndex(c, 'get_permissions') !== -1)) {
       return { auth: 'unknown', evidence: `get_permissions() is overridden on ${cls.name} or a base class (${cls.rel})` };
     }
@@ -1053,6 +1121,7 @@ export function scanDjango(files, ctx = {}) {
         // mixin". A recognisable plain view base stays unprotected.
         const unknownMixin = verdict.auth === 'unprotected' && !verdict.permissionVerdict &&
           !classLooksLikeView(base.resolved.def);
+        if (unknownMixin && isPlainMixin(base.resolved.def)) continue;
         if (unknownMixin) {
           unknown = unknown || { auth: 'unknown', evidence: `mixin ${base.expr} on ${cls.name} (${cls.rel}) is not recognised; it may guard the view` };
         }
@@ -1064,6 +1133,15 @@ export function scanDjango(files, ctx = {}) {
         continue;
       }
       if (base.last === 'object') continue;
+      const known = libraryView(base.resolved.dotted);
+      if (known) {
+        if (known.auth === 'protected' && !dispatchOverride && !blockedBy) return { ...known, evidence: `${known.evidence}, inherited by ${cls.name}` };
+        // Which permission_classes it has is known as well: the settings do not apply
+        if (known.auth === 'unprotected') inheritedPermission = inheritedPermission || { ...known, permissionVerdict: true };
+        else unknown = unknown || { auth: 'unknown', evidence: `${base.expr} sits behind a base class of ${cls.name}` };
+        if (!blockedBy) blockedBy = 'view';
+        continue;
+      }
       // DRF's pagination classes and its mixins for list(), create() and the like have no dispatch()
       if (/^rest_framework\.(?:pagination|mixins)\./.test(base.resolved.dotted || '')) continue;
       // An external base we cannot read may guard, or may shadow a later mixin.
@@ -1086,7 +1164,7 @@ export function scanDjango(files, ctx = {}) {
     }
     if (isDrf) {
       if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings' };
-      const verdict = settlePartial(judgePermissions(permissionDefault.names, defaultSource()), methods);
+      const verdict = settlePartial(judgePermissions(defaultNames(), defaultSource()), methods);
       return dispatchOverride && verdict.auth === 'protected' ? overrideUnknown : verdict;
     }
     return { auth: 'unprotected', evidence: `no auth mixin or decorator on ${cls.name} (${cls.rel})` };
@@ -1154,6 +1232,65 @@ export function scanDjango(files, ctx = {}) {
       const resolved = resolveChain(parts, info);
       return resolved.kind === 'class' && judgeClassIsDrf(resolved.def, depth + 1, new Set(seen).add(`${cls.rel}#${cls.name}`));
     });
+  };
+
+  /** What is known about a view that comes with a package, or null. */
+  const libraryView = (dotted = '') => {
+    const last = dotted.split('.').pop();
+    if (/^django\.contrib\.auth\.views\./.test(dotted)) {
+      if (/^PasswordChange(?:Done)?View$/.test(last)) return { auth: 'protected', evidence: `Django's ${last} (login required)` };
+      if (/^(?:LoginView|LogoutView|PasswordReset(?:Done|Confirm|Complete)?View)$/.test(last)) return { auth: 'unprotected', evidence: `Django's ${last}, public by design` };
+    }
+    if (/^allauth\.(?:account|socialaccount)\./.test(dotted)) {
+      if (/^(?:email|password_change|password_set|connections|EmailView|PasswordChangeView|PasswordSetView|ConnectionsView)$/.test(last)) return { auth: 'protected', evidence: `allauth's ${last} (login required)` };
+      if (/^(?:login|logout|signup|account_inactive|email_verification_sent|confirm_email|password_reset(?:_done|_from_key|_from_key_done)?|login_cancelled|login_error|(?:Login|Logout|Signup|ConfirmEmail|PasswordReset(?:Done|FromKey|FromKeyDone)?)View)$/.test(last)) return { auth: 'unprotected', evidence: `allauth's ${last}, public by design` };
+    }
+    if (/^rest_framework\.authtoken\.views\.(?:obtain_auth_token|ObtainAuthToken)$|^rest_framework_simplejwt\.views\.(?:Token\w*View|token_\w+)$/.test(dotted)) return { auth: 'unprotected', evidence: `${last} gives out tokens, public by design`, middlewareExempt: true };
+    return null;
+  };
+
+  let now = null; // the action of a view set that is being judged
+  const drf = createDrf({ pyRels, infoOf, resolveChain, classBases, classHierarchy, classAttr, classMethodIndex, splitRanges, permissionNames, defaultNames });
+
+  /** Records what a DRF router serves under a prefix. False when nothing is known about the router. */
+  const expandRouter = (parts, info, prefix, index) => {
+    const router = drf.routerOf(parts, info);
+    const routes = router && drf.routesOf(router);
+    if (!routes) return false;
+    for (const r of routes) {
+      const path = joinPath(prefix, r.path);
+      if (r.why) {
+        record({ path, auth: 'unknown', methods: [], viewName: r.view || 'router', evidence: r.why }, r.info, r.index);
+        continue;
+      }
+      record({ path, ...judgeActions(r.cls, r.actions), viewName: r.cls.name }, r.info, r.index);
+    }
+    return true;
+  };
+  /** The verdicts on the actions of a view set that share a path, one per method. */
+  const judgeActions = (cls, actions) => {
+    const perMethod = {};
+    for (const a of actions) {
+      now = a;
+      const verdict = judgeClass(cls, [a.method]);
+      now = null;
+      perMethod[a.method] = judgeAction(cls, a, verdict.perMethod?.[a.method] || verdict);
+    }
+    const methods = actions.map(a => a.method);
+    return { ...perMethod[methods[0]], methods, perMethod };
+  };
+  /** The verdict on one action, with the decorators above its method. */
+  const judgeAction = (cls, a, verdict) => {
+    if (verdict.auth === 'protected') return verdict;
+    const owner = classHierarchy(cls).find(c => classMethodIndex(c, a.action) !== -1);
+    if (!owner) return verdict;
+    const info = infoOf(owner.rel);
+    const decorators = classMethodDecorators(owner, a.action).map(line => {
+      const m = line.match(/^@([\w.]+)\s*(\()?/);
+      return m && { name: m[1], expr: line.slice(1), argsSkel: m[2] ? line.slice(line.indexOf('(') + 1, line.lastIndexOf(')')) : '', argsCode: '' };
+    }).filter(d => d && !/(?:^|\.)(?:action|list_route|detail_route)$/.test(d.name));
+    const guard = decorators.map(d => projectGuard(d, info) || listedGuard(d)).find(Boolean);
+    return guard ? { auth: 'protected', evidence: `@${guard} on ${owner.name}.${a.action} (${owner.rel})` } : verdict;
   };
 
   /**
@@ -1248,6 +1385,14 @@ export function scanDjango(files, ctx = {}) {
       }
       const resolved = resolveChain(asView[1].split('.'), info);
       if (resolved.kind === 'class') {
+        // as_view({"get": "list", "post": "create"}): the actions of a view set
+        const actions = [...code.slice(open + 1, close).matchAll(/(['"])(get|post|put|patch|delete)\1\s*:\s*(['"])(\w+)\3/gi)].map(m => ({ method: m[2].toUpperCase(), action: m[4], permission: drf.permissionOf(resolved.def, m[4]) }));
+        if (actions.length && actions.length === dictKeys.length && judgeClassIsDrf(resolved.def, 0, new Set())) {
+          const verdict = judgeActions(resolved.def, actions);
+          // record() goes by method; the route as a whole is guarded only when every action is
+          const auths = [...new Set(Object.values(verdict.perMethod).map(v => v.auth))];
+          return { ...verdict, ...(auths.length > 1 ? { auth: 'unknown' } : {}), viewName: resolved.def.name };
+        }
         const handlerMethods = classHandlerMethods(resolved.def);
         const methods = dictKeys.length ? dictKeys : handlerMethods;
         const verdict = judgeClass(resolved.def, methods);
@@ -1259,12 +1404,14 @@ export function scanDjango(files, ctx = {}) {
           const methods = dictKeys;
           if (DRF_BASES.has(last)) {
             if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings', methods, viewName: last, middlewareExempt: true };
-            const verdict = settlePartial(judgePermissions(permissionDefault.names, defaultSource()), methods);
+            const verdict = settlePartial(judgePermissions(defaultNames(), defaultSource()), methods);
             return { ...verdict, methods, viewName: last, middlewareExempt: true };
           }
           return { auth: 'unprotected', evidence: `Django generic view ${last} without an auth mixin`, methods, viewName: last };
         }
       }
+      const known = libraryView(resolved.dotted);
+      if (known) return { ...known, methods: dictKeys, viewName: asView[1] };
       return { auth: 'unknown', evidence: `view class ${asView[1]} could not be resolved`, methods: dictKeys, viewName: asView[1], unresolved: true };
     }
 
@@ -1293,6 +1440,8 @@ export function scanDjango(files, ctx = {}) {
         const verdict = judgeClass(resolved.def, methods);
         return { ...verdict, methods, viewName: resolved.def.name };
       }
+      const known = libraryView(resolved.dotted);
+      if (known) return { ...known, methods: [], viewName: skel };
       return { auth: 'unknown', evidence: `view ${skel} could not be resolved`, methods: [], viewName: skel, unresolved: true };
     }
 
@@ -1354,7 +1503,10 @@ export function scanDjango(files, ctx = {}) {
       const call = entrySkel.match(/^(path|re_path|url)\s*\(/);
       if (!call) {
         // A referenced pattern list, router.urls, static()/media helpers, anything dynamic.
+        const spread = entrySkel.match(/^\*\s*([\w.]+)$/);
+        if (spread && (/\.urls$/.test(spread[1]) ? expandRouter(spread[1].split('.').slice(0, -1), info, prefix, index) : expandList(spread[1], info, prefix, stack, index))) continue;
         if (/^[\w.]+$/.test(entrySkel)) {
+          if (/\.urls$/.test(entrySkel) && expandRouter(entrySkel.split('.').slice(0, -1), info, prefix, index)) continue;
           const local = info.urlLists.get(entrySkel);
           if (local) { expandEntries(local, info, prefix, stack); continue; }
           const resolved = resolveChain(entrySkel.split('.'), info);
@@ -1391,6 +1543,8 @@ export function scanDjango(files, ctx = {}) {
         }, info, index);
         continue;
       }
+      // path('api/', router.urls)
+      if (/^\s*[\w.]+\.urls\s*$/.test(view.skel) && expandRouter(view.skel.trim().split('.').slice(0, -1), info, routePath === '/' ? '' : routePath.replace(/\/$/, ''), index)) continue;
       let verdict = judgeView(view.code, view.skel, info);
       // The middleware guards a resolved view unless it opts out. DRF views
       // are exempt (DRF sets login_required = False on them), and an
@@ -1401,6 +1555,21 @@ export function scanDjango(files, ctx = {}) {
       }
       record({ path: routePath, ...verdict }, info, index);
     }
+  };
+
+  /** A list of URL patterns by name: of this file, or from user.urls import urlpatterns as user_urls. */
+  const expandList = (name, info, prefix, stack, index) => {
+    const local = info.urlLists.get(name);
+    if (local) { expandEntries(local, info, prefix, stack); return true; }
+    const parts = name.split('.');
+    const imp = info.imports.get(parts[0]);
+    const rel = !imp ? null : parts.length === 1 ? imp.orig && imp.moduleRel : resolveChain(parts.slice(0, -1), info).rel;
+    const target = rel ? infoOf(rel) : null;
+    if (!target || stack.includes(rel)) return false;
+    const orig = parts.length === 1 ? imp.orig : parts[parts.length - 1];
+    if (orig === 'urlpatterns' && target.urlpatterns) { expandModule(rel, prefix, stack, info, index); return true; }
+    if (target.urlLists.has(orig)) { expandEntries(target.urlLists.get(orig), target, prefix, [...stack, rel]); return true; }
+    return false;
   };
 
   const expandModule = (rel, prefix, stack, fromInfo, index) => {
@@ -1449,20 +1618,21 @@ export function scanDjango(files, ctx = {}) {
       const [, listClose] = balancedRange(target.skel, listOpen, target.skel.length);
       // Entries are offsets into the include argument; rebase them onto the file
       // by expanding a synthetic info view is overkill — parse entry text directly.
-      const base = info.code.indexOf(target.code.trim());
+      const found = info.code.indexOf(target.code.trim(), index);
+      const base = found === -1 ? -1 : found - target.code.search(/\S/);
       const entries = splitRanges(target.skel, listOpen + 1, listClose)
         .map(([s, e]) => ({ start: (base === -1 ? index : base) + s, end: (base === -1 ? index : base) + e }));
       expandEntries(entries, info, prefix, stack);
       return;
     }
     const expr = target.skel.trim();
-    // include(router.urls): DRF router routes are out of scope for this version
+    if (/^[\w.]+\.urls$/.test(expr) && expandRouter(expr.split('.').slice(0, -1), info, prefix, index)) return;
     if (/\brouter\b.*\.urls$/.test(expr) || /\.urls$/.test(expr) && !resolveChain(expr.split('.'), info).rel) {
       const resolved = resolveChain(expr.split('.'), info);
       if (resolved.kind !== 'module') {
         record({
           path: joinPath(prefix, ''), auth: 'unknown', methods: [], viewName: expr,
-          evidence: 'router.urls routes are not resolved in this version'
+          evidence: 'the routes behind router.urls could not be read'
         }, info, index);
         return;
       }
@@ -1493,6 +1663,8 @@ export function scanDjango(files, ctx = {}) {
       const target = resolveModule(m[2], rel);
       if (target) included.add(target);
     }
+    // from .cycle import urlpatterns as cycle_urls
+    for (const imp of info.imports.values()) if (imp.orig === 'urlpatterns' && imp.moduleRel) included.add(imp.moduleRel);
   }
   let roots = urlconfs.filter(rel => !included.has(rel));
   if (!roots.length && settings.rootUrlconf) roots = [settings.rootUrlconf];

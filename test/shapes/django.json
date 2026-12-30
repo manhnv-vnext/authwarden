@@ -126,8 +126,8 @@
       ]
     },
     "result": [
-      "POST /things/ unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -622,8 +622,8 @@
       ]
     },
     "result": [
-      "POST /things/ unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -1402,8 +1402,8 @@
       ]
     },
     "result": [
-      "POST /things/ unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -1610,8 +1610,8 @@
       ]
     },
     "result": [
-      "POST /things/ unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -2582,8 +2582,8 @@
       ]
     },
     "result": [
-      "POST /things/ unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -2864,8 +2864,8 @@
       ]
     },
     "result": [
-      "POST /things/ unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -3678,10 +3678,8 @@
       ]
     },
     "result": [
-      "POST /things/ unknown",
-      "AUTH-002 MEDIUM LOW"
-    ],
-    "known": true
+      "POST /things/ protected"
+    ]
   },
   {
     "name": "permissions.IsAuthenticated",
@@ -7277,6 +7275,1881 @@
     },
     "result": [
       "ANY /orders unknown"
+    ]
+  },
+  {
+    "name": "drf router: view set with IsAuthenticated",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsAuthenticated]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf router: view set with AllowAny",
+    "want": "unprotected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [AllowAny]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "drf router: nothing said, and the default of DRF",
+    "want": "unprotected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    queryset = Order.objects.all()",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "drf router: default permission in the settings",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "    \"DEFAULT_PERMISSION_CLASSES\": [\"shop.perms.IsMember\"],",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    queryset = Order.objects.all()",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf router: default permission in the settings is not found",
+    "want": "unknown",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "    \"DEFAULT_PERMISSION_CLASSES\": [\"shop.gone.IsAuthenticated\"],",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    queryset = Order.objects.all()",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf router: urlpatterns = router.urls",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = router.urls",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsAuthenticated]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "drf router: *router.urls in a nested list",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include([",
+        "        *router.urls,",
+        "    ])),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsAuthenticated]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf router: extra action that opens itself up",
+    "want": "unprotected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(viewsets.GenericViewSet):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    @action(detail=False, methods=[\"post\"], permission_classes=[AllowAny])",
+        "    def webhook(self, request):",
+        "        Order.objects.create(name=request.data[\"name\"])",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/webhook/ unprotected"
+    ]
+  },
+  {
+    "name": "drf router: extra action that closes itself",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(viewsets.GenericViewSet):",
+        "    permission_classes = [AllowAny]",
+        "",
+        "    @action(detail=True, methods=[\"post\"], permission_classes=[IsAuthenticated])",
+        "    def cancel(self, request, pk=None):",
+        "        self.get_object().cancel()",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/<pk>/cancel/ protected"
+    ]
+  },
+  {
+    "name": "drf router: extra action under the permission of its class",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(viewsets.GenericViewSet):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    @action(",
+        "        detail=True,",
+        "        methods=[\"post\"],",
+        "        url_path=\"stop\",",
+        "    )",
+        "    def cancel(self, request, pk=None):",
+        "        self.get_object().cancel()",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/<pk>/stop/ protected"
+    ]
+  },
+  {
+    "name": "drf router: a view set that is nowhere to be found",
+    "want": "unknown",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/orders/ unknown"
+    ]
+  },
+  {
+    "name": "drf as_view with a map of actions",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "",
+        "",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", OrderViewSet.as_view({\"post\": \"create\"})),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsAuthenticated]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "drf as_view with a map, get_permissions opens the action",
+    "want": "unprotected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "",
+        "",
+        "",
+        "urlpatterns = [",
+        "    path(\"orders\", OrderViewSet.as_view({\"post\": \"create\"})),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get_permissions(self):",
+        "        if self.action == \"create\":",
+        "            return [AllowAny()]",
+        "        return super().get_permissions()",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "drf mixin of the project without anything that guards",
+    "want": "unprotected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class Stamped:",
+        "    def perform_create(self, serializer):",
+        "        serializer.save()",
+        "",
+        "class OrderViewSet(Stamped, mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [AllowAny]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "drf mixin of the project with a dispatch of its own",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class Stamped:",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "class OrderViewSet(Stamped, mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    queryset = Order.objects.all()",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf permission: request.user.is_authenticated",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return request.user.is_authenticated",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf permission: request.user alone is always there",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf permission: is_anonymous first",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        if request.user.is_anonymous:",
+        "            return False",
+        "        return Member.objects.filter(user=request.user).exists()",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf permission: is_anonymous is let through",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        if request.user.is_anonymous:",
+        "            return True",
+        "        return Member.objects.filter(user=request.user).exists()",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf permission: signed in, or a flag in the request",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return request.user.is_authenticated or view.public",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf permission: open while a setting is off",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        if not settings.LOGIN_REQUIRED:",
+        "            return True",
+        "        return request.user.is_authenticated",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf permission: reads are free, writes are not",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        if request.method in SAFE_METHODS:",
+        "            return True",
+        "        return request.user.is_staff",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf permission: super() of IsAuthenticated and more",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(IsAuthenticated):",
+        "    def has_permission(self, request, view):",
+        "        return super().has_permission(request, view) and request.user.plan == \"pro\"",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf permission: super() of BasePermission",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return super().has_permission(request, view)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf permission: only the object is checked",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_object_permission(self, request, view, obj):",
+        "        return obj.owner == request.user",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf permission: nothing added to IsAuthenticated",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(IsAuthenticated):",
+        "    message = \"sign in\"",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf permission: model permissions, guests may be let in",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(DjangoModelPermissions):",
+        "    authenticated_users_only = settings.LOGIN_REQUIRED",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf permission: the user is looked at after a write",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        for rule in RULES:",
+        "            if rule.allows(request):",
+        "                return True",
+        "        return request.user.is_authenticated",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf permission: IsMember & IsOwner",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsAuthenticated & IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return rules.test(request)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf permission: one of two, both need a user",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsAuthenticated | IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf permission: one of two, one does not say",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [IsAuthenticated | IsMember]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return rules.test(request)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf get_permissions: by action, create needs a user",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [AllowAny]",
+        "",
+        "    def get_permissions(self):",
+        "        if self.action in [\"create\", \"update\"]:",
+        "            return [IsAuthenticated()]",
+        "        return [AllowAny()]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf get_permissions: by action, create is open",
+    "want": "unprotected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [AllowAny]",
+        "",
+        "    def get_permissions(self):",
+        "        if self.action not in (\"create\",):",
+        "            return [IsAuthenticated()]",
+        "        return [AllowAny()]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "drf get_permissions: classes collected in a variable",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [AllowAny]",
+        "",
+        "    def get_permissions(self):",
+        "        if self.action == \"list\":",
+        "            classes = [AllowAny]",
+        "        else:",
+        "            classes = [IsAuthenticated]",
+        "        return [cls() for cls in classes]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf get_permissions: self.permission_classes set before super()",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [AllowAny]",
+        "",
+        "    def get_permissions(self):",
+        "        if self.request.method == \"POST\":",
+        "            self.permission_classes = [IsAuthenticated]",
+        "        return super().get_permissions()",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ protected"
+    ]
+  },
+  {
+    "name": "drf get_permissions: self.permission_classes left as it was",
+    "want": "unprotected",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [AllowAny]",
+        "",
+        "    def get_permissions(self):",
+        "        if self.request.method == \"GET\":",
+        "            self.permission_classes = [IsAuthenticated]",
+        "        return super().get_permissions()",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "drf get_permissions: a condition that cannot be read",
+    "want": "unknown",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [AllowAny]",
+        "",
+        "    def get_permissions(self):",
+        "        if self.request.headers.get(\"X-Kiosk\"):",
+        "            return [AllowAny()]",
+        "        return [IsAuthenticated()]",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "drf get_permissions: a list that grows",
+    "want": "unknown",
+    "files": {
+      "shop/settings.py": [
+        "ROOT_URLCONF = \"shop.urls\"",
+        "REST_FRAMEWORK = {",
+        "    \"PAGE_SIZE\": 20,",
+        "}",
+        ""
+      ],
+      "shop/urls.py": [
+        "from django.urls import include, path",
+        "from rest_framework.routers import DefaultRouter",
+        "from shop.views import OrderViewSet",
+        "",
+        "router = DefaultRouter()",
+        "router.register(r\"orders\", OrderViewSet)",
+        "",
+        "urlpatterns = [",
+        "    path(\"api/\", include(router.urls)),",
+        "]",
+        ""
+      ],
+      "shop/views.py": [
+        "from rest_framework import mixins, viewsets",
+        "from rest_framework.decorators import action",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, SAFE_METHODS",
+        "from shop.perms import IsMember",
+        "",
+        "class OrderViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):",
+        "    permission_classes = [AllowAny]",
+        "",
+        "    def get_permissions(self):",
+        "        permissions = [IsAuthenticated()]",
+        "        permissions.append(extra())",
+        "        return permissions",
+        ""
+      ],
+      "shop/perms.py": [
+        "from rest_framework.permissions import AllowAny, BasePermission, DjangoModelPermissions, IsAuthenticated, SAFE_METHODS",
+        "",
+        "class IsMember(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return bool(request.user and request.user.is_authenticated)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   }
 ]

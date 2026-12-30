@@ -59,7 +59,7 @@ const MAX_STATEMENT = 5_000;
 const BLOCK = /^(?:async[ \t]+)?(if|elif|else|try|except|finally|with|for|while|def|class|match|case)\b/;
 
 /** The statements in [start, end): { kw, head, text, at, block }. */
-function statements(skeleton, start, end) {
+export function statements(skeleton, start, end) {
   const out = [];
   let at = start;
   while (at < end) {
