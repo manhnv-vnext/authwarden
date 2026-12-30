@@ -1,0 +1,2327 @@
+[
+  {
+    "name": "nestjs: guard on the class",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: guard on the method",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @UseGuards(AuthGuard)",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: no guard",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nestjs: guard of the whole app",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { MiddlewareConsumer, Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { OrdersController } from './orders.controller';",
+        "@Module({ controllers: [OrdersController], providers: [{ provide: APP_GUARD, useClass: AuthGuard }] })",
+        "export class AppModule {}",
+        ""
+      ],
+      "src/main.ts": [
+        "import { NestFactory } from '@nestjs/core';",
+        "import { AppModule } from './app.module';",
+        "async function bootstrap() {",
+        "  const app = await NestFactory.create(AppModule);",
+        "  app.setGlobalPrefix('api');",
+        "  await app.listen(3000);",
+        "}",
+        "bootstrap();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: @Public() lets a route out of the app guard",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @Public()",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [context.getHandler(), context.getClass()]);",
+        "    if (isPublic) return true;",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { MiddlewareConsumer, Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { OrdersController } from './orders.controller';",
+        "@Module({ controllers: [OrdersController], providers: [{ provide: APP_GUARD, useClass: AuthGuard }] })",
+        "export class AppModule {}",
+        ""
+      ],
+      "src/main.ts": [
+        "import { NestFactory } from '@nestjs/core';",
+        "import { AppModule } from './app.module';",
+        "async function bootstrap() {",
+        "  const app = await NestFactory.create(AppModule);",
+        "  ",
+        "  await app.listen(3000);",
+        "}",
+        "bootstrap();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nestjs: a guard that reads @Public(), on a route without it",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard extends Passport('jwt') {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  canActivate(context: ExecutionContext) {",
+        "    if (this.reflector.get<boolean>(IS_PUBLIC, context.getHandler())) {",
+        "      return true;",
+        "    }",
+        "    return super.canActivate(context);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { MiddlewareConsumer, Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { OrdersController } from './orders.controller';",
+        "@Module({ controllers: [OrdersController], providers: [{ provide: APP_GUARD, useClass: AuthGuard }] })",
+        "export class AppModule {}",
+        ""
+      ],
+      "src/main.ts": [
+        "import { NestFactory } from '@nestjs/core';",
+        "import { AppModule } from './app.module';",
+        "async function bootstrap() {",
+        "  const app = await NestFactory.create(AppModule);",
+        "  ",
+        "  await app.listen(3000);",
+        "}",
+        "bootstrap();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: guard that always lets through",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  canActivate(context: ExecutionContext) {",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nestjs: guard that only stores the user",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    request.user = await this.tokens.read(request.headers.authorization);",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nestjs: passport guard whose handleRequest lets everybody in",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard extends Passport('jwt') {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  handleRequest(err: any, user: any) {",
+        "    return user;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nestjs: passport guard whose handleRequest throws",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard extends Passport('jwt') {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  handleRequest(err: any, user: any) {",
+        "    if (err || !user) {",
+        "      throw err || new UnauthorizedException();",
+        "    }",
+        "    return user;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: AuthGuard('jwt') of passport",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Controller, Post, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from '@nestjs/passport';",
+        "@Controller('orders')",
+        "@UseGuards(AuthGuard('jwt'))",
+        "export class OrdersController {",
+        "  @Post()",
+        "  create() {",
+        "    return this.orders.create();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: throttler guard is not a check",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Controller, Post, UseGuards } from '@nestjs/common';",
+        "import { ThrottlerGuard } from '@nestjs/throttler';",
+        "@Controller('orders')",
+        "@UseGuards(ThrottlerGuard)",
+        "export class OrdersController {",
+        "  @Post()",
+        "  create() {",
+        "    return this.orders.create();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nestjs: roles guard does nothing without @Roles()",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  canActivate(context: ExecutionContext) {",
+        "    const roles = this.reflector.get<string[]>('roles', context.getHandler());",
+        "    if (!roles) {",
+        "      return true;",
+        "    }",
+        "    const { user } = context.switchToHttp().getRequest();",
+        "    return roles.some((role) => user?.roles?.includes(role));",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nestjs: roles guard with @Roles()",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "import { Roles } from './roles';",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @Roles('admin')",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/roles.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const Roles = (...roles: string[]) => SetMetadata('roles', roles);",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  canActivate(context: ExecutionContext) {",
+        "    const roles = this.reflector.get<string[]>('roles', context.getHandler());",
+        "    if (!roles) {",
+        "      return true;",
+        "    }",
+        "    const { user } = context.switchToHttp().getRequest();",
+        "    return roles.some((role) => user?.roles?.includes(role));",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: decorator made of others",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "import { SignedIn } from './signed-in';",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @SignedIn()",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/signed-in.ts": [
+        "import { applyDecorators, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "export function SignedIn() {",
+        "  return applyDecorators(UseGuards(AuthGuard));",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: decorator called on its target",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "import { Can } from './can';",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @Can('create')",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/can.ts": [
+        "import { SetMetadata, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "export const Can =",
+        "  (name: string) =>",
+        "  (target: any, key?: string, descriptor?: PropertyDescriptor) => {",
+        "    SetMetadata('can', name)(target, key, descriptor);",
+        "    UseGuards(AuthGuard)(target, key, descriptor);",
+        "  };",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: optional guard",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "import { OptionalAuthGuard } from './optional.guard';",
+        "@UseGuards(OptionalAuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/optional.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class OptionalAuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nestjs: middleware for the controller",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ],
+      "src/main.ts": [
+        "import { NestFactory } from '@nestjs/core';",
+        "import { AppModule } from './app.module';",
+        "async function bootstrap() {",
+        "  const app = await NestFactory.create(AppModule);",
+        "  ",
+        "  await app.listen(3000);",
+        "}",
+        "bootstrap();",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { MiddlewareConsumer, Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { SessionMiddleware } from './session.middleware';",
+        "import { OrdersController } from './orders.controller';",
+        "@Module({ controllers: [OrdersController], providers: [] })",
+        "export class AppModule {",
+        "  configure(consumer: MiddlewareConsumer) {",
+        "    consumer.apply(SessionMiddleware).forRoutes(OrdersController);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/session.middleware.ts": [
+        "import { Injectable, NestMiddleware, UnauthorizedException } from '@nestjs/common';",
+        "@Injectable()",
+        "export class SessionMiddleware implements NestMiddleware {",
+        "  async use(req, res, next) {",
+        "    const session = await getSession(req);",
+        "    if (!session) throw new UnauthorizedException();",
+        "    next();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: middleware that leaves this path out",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ],
+      "src/main.ts": [
+        "import { NestFactory } from '@nestjs/core';",
+        "import { AppModule } from './app.module';",
+        "async function bootstrap() {",
+        "  const app = await NestFactory.create(AppModule);",
+        "  ",
+        "  await app.listen(3000);",
+        "}",
+        "bootstrap();",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { MiddlewareConsumer, Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { SessionMiddleware } from './session.middleware';",
+        "import { OrdersController } from './orders.controller';",
+        "@Module({ controllers: [OrdersController], providers: [] })",
+        "export class AppModule {",
+        "  configure(consumer: MiddlewareConsumer) {",
+        "    consumer.apply(SessionMiddleware).exclude('orders').forRoutes('*');",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/session.middleware.ts": [
+        "import { Injectable, NestMiddleware, UnauthorizedException } from '@nestjs/common';",
+        "@Injectable()",
+        "export class SessionMiddleware implements NestMiddleware {",
+        "  async use(req, res, next) {",
+        "    const session = await getSession(req);",
+        "    if (!session) throw new UnauthorizedException();",
+        "    next();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nestjs: check in a method of the controller",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Req() req, @Body() dto: OrderDto) {",
+        "    this.requireUser(req);",
+        "    return this.orders.create(dto);",
+        "  }",
+        "  private requireUser(req) {",
+        "    if (!req.user) {",
+        "      throw new UnauthorizedException();",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: the caller in a parameter, checked",
+    "want": "protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@CurrentUser() user: User, @Body() dto: OrderDto) {",
+        "    if (!user) throw new UnauthorizedException();",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "nestjs: the caller in a parameter, not checked",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@CurrentUser() user: User, @Body() dto: OrderDto) {",
+        "    return this.orders.create(user?.id, dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nestjs: two root modules, guard only in the other one",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { MiddlewareConsumer, Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { OrdersController } from './orders.controller';",
+        "@Module({ controllers: [OrdersController], providers: [] })",
+        "export class AppModule {}",
+        ""
+      ],
+      "src/admin.module.ts": [
+        "import { Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AuthGuard } from './auth.guard';",
+        "@Module({ providers: [{ provide: APP_GUARD, useClass: AuthGuard }] })",
+        "export class AdminModule {}",
+        ""
+      ],
+      "src/main.ts": [
+        "import { NestFactory } from '@nestjs/core';",
+        "import { AppModule } from './app.module';",
+        "async function bootstrap() {",
+        "  const app = await NestFactory.create(AppModule);",
+        "  ",
+        "  await app.listen(3000);",
+        "}",
+        "bootstrap();",
+        ""
+      ],
+      "src/admin.ts": [
+        "import { NestFactory } from '@nestjs/core';",
+        "import { AdminModule } from './admin.module';",
+        "async function bootstrap() {",
+        "  const app = await NestFactory.create(AdminModule);",
+        "  ",
+        "  await app.listen(3000);",
+        "}",
+        "bootstrap();",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "nestjs graphql: guard on the resolver",
+    "want": "protected",
+    "files": {
+      "src/orders.resolver.ts": [
+        "import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';",
+        "import { UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "@UseGuards(AuthGuard)",
+        "@Resolver(() => Order)",
+        "export class OrdersResolver {",
+        "  ",
+        "  @Mutation(() => Order, { name: 'removeOrder' })",
+        "  async remove(@Args('id') id: string) {",
+        "    return this.orders.remove(id);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected"
+    ]
+  },
+  {
+    "name": "nestjs graphql: no guard",
+    "want": "unprotected",
+    "files": {
+      "src/orders.resolver.ts": [
+        "import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';",
+        "import { UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "",
+        "@Resolver(() => Order)",
+        "export class OrdersResolver {",
+        "  ",
+        "  @Mutation(() => Order, { name: 'removeOrder' })",
+        "  async remove(@Args('id') id: string) {",
+        "    return this.orders.remove(id);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "type-graphql: @Authorized()",
+    "want": "protected",
+    "files": {
+      "src/orders.resolver.ts": [
+        "import { Arg, Authorized, Mutation, Resolver } from 'type-graphql';",
+        "@Resolver()",
+        "export class OrdersResolver {",
+        "  @Authorized()",
+        "  @Mutation(() => Boolean)",
+        "  async removeOrder(@Arg('id') id: string) {",
+        "    return db.order.delete({ where: { id } });",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "type-graphql: no check",
+    "want": "unprotected",
+    "files": {
+      "src/orders.resolver.ts": [
+        "import { Arg, Mutation, Resolver } from 'type-graphql';",
+        "@Resolver()",
+        "export class OrdersResolver {",
+        "  @Mutation(() => Boolean)",
+        "  async removeOrder(@Arg('id') id: string) {",
+        "    return db.order.delete({ where: { id } });",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, nest: guard without await",
+    "want": "not protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    return !!request.headers.authorization;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, nest: guard catches and lets through",
+    "want": "not protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    try {",
+        "      request.user = await this.tokens.verify(request.headers.authorization);",
+        "    } catch {",
+        "      return true;",
+        "    }",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, nest: guard commented out",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "// @UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, nest: debug header",
+    "want": "not protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    if (request.headers['x-debug']) return true;",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "looks checked, nest: throws only without a header",
+    "want": "not protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const token = request.headers.authorization?.split(' ')[1];",
+        "    if (!token) throw new UnauthorizedException();",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, nest: canActivate refuses, but only when a flag is set",
+    "want": "not protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    if (!this.config.get('AUTH_ENABLED')) return true;",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "looks checked, nest: guard on another method only",
+    "want": "unprotected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "",
+        "  @UseGuards(AuthGuard)",
+        "  @Get('mine')",
+        "  mine() {",
+        "    return [];",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!user) throw new UnauthorizedException();",
+        "    request.user = user;",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, nest: body decides",
+    "want": "not protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    return request.body.role === 'admin';",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "looks checked, nest: user id header is believed",
+    "want": "not protected",
+    "files": {
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Delete, Param, Post, Req, UseGuards } from '@nestjs/common';",
+        "import { AuthGuard } from './auth.guard';",
+        "import { Public } from './public';",
+        "",
+        "@UseGuards(AuthGuard)",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  ",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/auth.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { AuthGuard as Passport } from '@nestjs/passport';",
+        "import { IS_PUBLIC } from './public';",
+        "@Injectable()",
+        "export class AuthGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) { super(); }",
+        "  canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    request.user = { id: request.headers['x-user-id'] };",
+        "    return Boolean(request.user);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/public.ts": [
+        "import { SetMetadata } from '@nestjs/common';",
+        "export const IS_PUBLIC = 'isPublic';",
+        "export const Public = () => SetMetadata(IS_PUBLIC, true);",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "global guard from a project alias that cannot be found",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@nestjs/common\":\"^11.0.0\",\"@nestjs/core\":\"^11.0.0\"}}"
+      ],
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Post } from '@nestjs/common';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AuthGuard } from '@shop/api/guards/auth.guard';",
+        "import { OrdersController } from './orders.controller';",
+        "@Module({ controllers: [OrdersController], providers: [{ provide: APP_GUARD, useClass: AuthGuard }] })",
+        "export class AppModule {}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "global guard that lets requests without a token through",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@nestjs/common\":\"^11.0.0\",\"@nestjs/core\":\"^11.0.0\"}}"
+      ],
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Post } from '@nestjs/common';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/access.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { ORDER_ACCESS } from './access.decorator';",
+        "@Injectable()",
+        "export class AccessGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) {}",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    const token = request.headers.authorization;",
+        "    if (!token) return true;",
+        "    request.user = await this.tokens.verify(token);",
+        "    if (!request.user) throw new UnauthorizedException();",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AccessGuard } from './access.guard';",
+        "import { OrdersController } from './orders.controller';",
+        "@Module({ controllers: [OrdersController], providers: [{ provide: APP_GUARD, useClass: AccessGuard }] })",
+        "export class AppModule {}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "global guard that asks every request",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@nestjs/common\":\"^11.0.0\",\"@nestjs/core\":\"^11.0.0\"}}"
+      ],
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Post } from '@nestjs/common';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/access.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { ORDER_ACCESS } from './access.decorator';",
+        "@Injectable()",
+        "export class AccessGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) {}",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    request.user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!request.user) throw new UnauthorizedException();",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AccessGuard } from './access.guard';",
+        "import { OrdersController } from './orders.controller';",
+        "@Module({ controllers: [OrdersController], providers: [{ provide: APP_GUARD, useClass: AccessGuard }] })",
+        "export class AppModule {}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "middleware for a list of controllers",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@nestjs/common\":\"^11.0.0\",\"@nestjs/core\":\"^11.0.0\"}}"
+      ],
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Post } from '@nestjs/common';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/signed-in.middleware.ts": [
+        "import { HttpException, HttpStatus, Injectable, NestMiddleware } from '@nestjs/common';",
+        "@Injectable()",
+        "export class SignedInMiddleware implements NestMiddleware {",
+        "  constructor(private users: UsersService) {}",
+        "  async use(req: Request, res: Response, next: NextFunction) {",
+        "    const user = await this.users.fromToken(req.headers.authorization);",
+        "    if (!user) throw new HttpException('Sign in', HttpStatus.UNAUTHORIZED);",
+        "    next();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';",
+        "import { SignedInMiddleware } from './signed-in.middleware';",
+        "import { OrdersController } from './orders.controller';",
+        "const signedIn = [OrdersController];",
+        "const others = [ReportsController];",
+        "@Module({ controllers: [OrdersController] })",
+        "export class AppModule implements NestModule {",
+        "  configure(consumer: MiddlewareConsumer) {",
+        "    consumer.apply(SignedInMiddleware).forRoutes(...signedIn);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "middleware for a list with other controllers",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@nestjs/common\":\"^11.0.0\",\"@nestjs/core\":\"^11.0.0\"}}"
+      ],
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Post } from '@nestjs/common';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/signed-in.middleware.ts": [
+        "import { HttpException, HttpStatus, Injectable, NestMiddleware } from '@nestjs/common';",
+        "@Injectable()",
+        "export class SignedInMiddleware implements NestMiddleware {",
+        "  constructor(private users: UsersService) {}",
+        "  async use(req: Request, res: Response, next: NextFunction) {",
+        "    const user = await this.users.fromToken(req.headers.authorization);",
+        "    if (!user) throw new HttpException('Sign in', HttpStatus.UNAUTHORIZED);",
+        "    next();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';",
+        "import { SignedInMiddleware } from './signed-in.middleware';",
+        "import { OrdersController } from './orders.controller';",
+        "const signedIn = [OrdersController];",
+        "const others = [ReportsController];",
+        "@Module({ controllers: [OrdersController] })",
+        "export class AppModule implements NestModule {",
+        "  configure(consumer: MiddlewareConsumer) {",
+        "    consumer.apply(SignedInMiddleware).forRoutes(...others);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, guard swallows",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@nestjs/common\":\"^11.0.0\",\"@nestjs/core\":\"^11.0.0\"}}"
+      ],
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Post } from '@nestjs/common';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/access.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { ORDER_ACCESS } from './access.decorator';",
+        "@Injectable()",
+        "export class AccessGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) {}",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    request.user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!request.user) this.log.warn(\"guest\");",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AccessGuard } from './access.guard';",
+        "import { OrdersController } from './orders.controller';",
+        "@Module({ controllers: [OrdersController], providers: [{ provide: APP_GUARD, useClass: AccessGuard }] })",
+        "export class AppModule {}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, guard lets GET-like and POST through",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@nestjs/common\":\"^11.0.0\",\"@nestjs/core\":\"^11.0.0\"}}"
+      ],
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Post } from '@nestjs/common';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/access.guard.ts": [
+        "import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';",
+        "import { Reflector } from '@nestjs/core';",
+        "import { ORDER_ACCESS } from './access.decorator';",
+        "@Injectable()",
+        "export class AccessGuard implements CanActivate {",
+        "  constructor(private reflector: Reflector, private tokens: TokenService) {}",
+        "  async canActivate(context: ExecutionContext) {",
+        "    const request = context.switchToHttp().getRequest();",
+        "    if (request.method === 'POST') return true;",
+        "    request.user = await this.tokens.verify(request.headers.authorization);",
+        "    if (!request.user) throw new UnauthorizedException();",
+        "    return true;",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { Module } from '@nestjs/common';",
+        "import { APP_GUARD } from '@nestjs/core';",
+        "import { AccessGuard } from './access.guard';",
+        "import { OrdersController } from './orders.controller';",
+        "@Module({ controllers: [OrdersController], providers: [{ provide: APP_GUARD, useClass: AccessGuard }] })",
+        "export class AppModule {}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, list middleware goes on",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@nestjs/common\":\"^11.0.0\",\"@nestjs/core\":\"^11.0.0\"}}"
+      ],
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Post } from '@nestjs/common';",
+        "",
+        "",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  constructor(private readonly orders: OrdersService) {}",
+        "  @Post()",
+        "  create(@Body() dto: OrderDto) {",
+        "    return this.orders.create(dto);",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/signed-in.middleware.ts": [
+        "import { HttpException, HttpStatus, Injectable, NestMiddleware } from '@nestjs/common';",
+        "@Injectable()",
+        "export class SignedInMiddleware implements NestMiddleware {",
+        "  constructor(private users: UsersService) {}",
+        "  async use(req: Request, res: Response, next: NextFunction) {",
+        "    const user = await this.users.fromToken(req.headers.authorization);",
+        "    if (!user) return next();",
+        "    next();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/app.module.ts": [
+        "import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';",
+        "import { SignedInMiddleware } from './signed-in.middleware';",
+        "import { OrdersController } from './orders.controller';",
+        "const signedIn = [OrdersController];",
+        "const others = [ReportsController];",
+        "@Module({ controllers: [OrdersController] })",
+        "export class AppModule implements NestModule {",
+        "  configure(consumer: MiddlewareConsumer) {",
+        "    consumer.apply(SignedInMiddleware).forRoutes(...signedIn);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

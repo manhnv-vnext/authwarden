@@ -33,7 +33,7 @@ const relOf = (file) => file.relative.replace(/\\/g, '/');
 const indentOf = (line) => (line.match(/^[ \t]*/) || [''])[0].length;
 
 /** Top-level comma-separated ranges inside [from, to) of a skeleton string. */
-function splitRanges(skeleton, from, to) {
+export function splitRanges(skeleton, from, to) {
   const ranges = [];
   let depth = 0;
   let start = from;
@@ -48,7 +48,7 @@ function splitRanges(skeleton, from, to) {
 }
 
 /** The string literal an argument is, or null when it is not a plain literal. */
-function stringLiteral(codeArg) {
+export function stringLiteral(codeArg) {
   const m = codeArg.trim().match(/^[rRbBuUfF]*('''|"""|'|")([\s\S]*)\1$/);
   if (!m || /[fF]/.test(codeArg.trim().slice(0, codeArg.trim().indexOf(m[1])))) return null;
   return m[2].replace(/\\(.)/g, '$1');

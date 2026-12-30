@@ -1,0 +1,4205 @@
+[
+  {
+    "name": "gin: no middleware",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: group with a middleware that looks the user up",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tapi := r.Group(\"/api\", requireUser())",
+        "\tapi.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\ttoken := c.GetHeader(\"Authorization\")",
+        "\t\tuser, err := findUserByToken(token)",
+        "\t\tif err != nil {",
+        "\t\t\tc.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: Use before the route",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.Use(requireUser())",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\ttoken := c.GetHeader(\"Authorization\")",
+        "\t\tuser, err := findUserByToken(token)",
+        "\t\tif err != nil {",
+        "\t\t\tc.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: Use after the route",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Use(requireUser())",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\ttoken := c.GetHeader(\"Authorization\")",
+        "\t\tuser, err := findUserByToken(token)",
+        "\t\tif err != nil {",
+        "\t\t\tc.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: middleware given to the route",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.DELETE(\"/orders/:id\", requireUser(), removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\ttoken := c.GetHeader(\"Authorization\")",
+        "\t\tuser, err := findUserByToken(token)",
+        "\t\tif err != nil {",
+        "\t\t\tc.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: answers 401 and forgets to abort",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.Use(requireUser())",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\ttoken := c.GetHeader(\"Authorization\")",
+        "\t\tuser, err := findUserByToken(token)",
+        "\t\tif err != nil {",
+        "\t\t\tc.JSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: only asks whether there is a header",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.Use(requireUser())",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\tif c.GetHeader(\"Authorization\") == \"\" {",
+        "\t\t\tc.AbortWithStatus(http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: finds out who it is and lets everybody through",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.Use(requireUser())",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\tif user, err := findUserByToken(c.GetHeader(\"Authorization\")); err == nil {",
+        "\t\t\tc.Set(\"user\", user)",
+        "\t\t}",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: the check has its own function that aborts",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        "\t\"github.com/gin-contrib/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.Use(requireUser())",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\tcheckUser(c, 1)",
+        "\t}",
+        "}",
+        "",
+        "func checkUser(c *gin.Context, minRole int) {",
+        "\tsession := sessions.Default(c)",
+        "\tid := session.Get(\"user_id\")",
+        "\tif id == nil {",
+        "\t\tc.JSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\t\tc.Abort()",
+        "\t\treturn",
+        "\t}",
+        "\tc.Next()",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: basic auth of the framework",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        "\t\"os\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tstaff := r.Group(\"/staff\", gin.BasicAuth(gin.Accounts{\"root\": os.Getenv(\"ROOT_PASSWORD\")}))",
+        "\tstaff.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /staff/orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: CORS and logging are no auth",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.Use(gin.Logger(), allowOrigin())",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func allowOrigin() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\tc.Header(\"Access-Control-Allow-Origin\", \"https://shop.example.com\")",
+        "\t\tif c.Request.Method == \"OPTIONS\" {",
+        "\t\t\tc.AbortWithStatus(204)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: list of paths that need no sign-in, this one not in it",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.Use(requireUser())",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "var openPaths = []string{\"/health\", \"/login\"}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\tfor _, p := range openPaths {",
+        "\t\t\tif c.Request.URL.Path == p {",
+        "\t\t\t\tc.Next()",
+        "\t\t\t\treturn",
+        "\t\t\t}",
+        "\t\t}",
+        "\t\ttoken := c.GetHeader(\"Authorization\")",
+        "\t\tuser, err := findUserByToken(token)",
+        "\t\tif err != nil {",
+        "\t\t\tc.AbortWithStatus(http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: list of paths that need no sign-in, this one in it",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        "\t\"strings\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.Use(requireUser())",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "var openPaths = []string{\"/health\", \"/orders\"}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\tfor _, p := range openPaths {",
+        "\t\t\tif strings.HasPrefix(c.Request.URL.Path, p) {",
+        "\t\t\t\tc.Next()",
+        "\t\t\t\treturn",
+        "\t\t\t}",
+        "\t\t}",
+        "\t\ttoken := c.GetHeader(\"Authorization\")",
+        "\t\tuser, err := findUserByToken(token)",
+        "\t\tif err != nil {",
+        "\t\t\tc.AbortWithStatus(http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: middleware only added when a setting is on",
+    "want": "unknown",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tif cfg.AuthEnabled {",
+        "\t\tr.Use(requireUser())",
+        "\t}",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\ttoken := c.GetHeader(\"Authorization\")",
+        "\t\tuser, err := findUserByToken(token)",
+        "\t\tif err != nil {",
+        "\t\t\tc.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "gin: middleware from a package not in the project",
+    "want": "unknown",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        "\t\"example.org/gateway\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.Use(gateway.RequireUser())",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "gin: routes set up in another package, with the group handed over",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "",
+        "go 1.22",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"example.com/shop/orders\"",
+        "\t\"example.com/shop/auth\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tapi := r.Group(\"/api\")",
+        "\tapi.Use(auth.RequireUser)",
+        "\torders.Register(api)",
+        "\tr.Run()",
+        "}",
+        "",
+        ""
+      ],
+      "auth/auth.go": [
+        "package auth",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "func RequireUser(c *gin.Context) {",
+        "\tclaims, err := parseToken(c.GetHeader(\"Authorization\"))",
+        "\tif err != nil {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tc.Set(\"claims\", claims)",
+        "\tc.Next()",
+        "}",
+        "",
+        ""
+      ],
+      "orders/orders.go": [
+        "package orders",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "func Register(g *gin.RouterGroup) {",
+        "\tg.DELETE(\"/orders/:id\", remove)",
+        "}",
+        "",
+        "func remove(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: the same, without the middleware",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "",
+        "go 1.22",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"example.com/shop/orders\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tapi := r.Group(\"/api\")",
+        "\torders.Register(api)",
+        "\tr.Run()",
+        "}",
+        "",
+        ""
+      ],
+      "orders/orders.go": [
+        "package orders",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "func Register(g *gin.RouterGroup) {",
+        "\tg.DELETE(\"/orders/:id\", remove)",
+        "}",
+        "",
+        "func remove(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: check in the handler",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tuserID, ok := c.Get(\"userID\")",
+        "\tif !ok {",
+        "\t\tc.JSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\t\treturn",
+        "\t}",
+        "\tdb.Where(\"user_id = ?\", userID).Delete(&Order{}, c.Param(\"id\"))",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: the handler checks after it has deleted",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tif _, ok := c.Get(\"userID\"); !ok {",
+        "\t\tc.JSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\t\treturn",
+        "\t}",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "gin: webhook that compares a signature",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        "\t\"crypto/hmac\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.POST(\"/hooks/orders\", receive)",
+        "\tr.Run()",
+        "}",
+        "",
+        "",
+        "func receive(c *gin.Context) {",
+        "\tif !validSignature(c) {",
+        "\t\tc.AbortWithStatus(http.StatusUnauthorized)",
+        "\t\treturn",
+        "\t}",
+        "\tdb.Create(&Event{})",
+        "}",
+        "",
+        "func validSignature(c *gin.Context) bool {",
+        "\tsent := c.GetHeader(\"X-Signature\")",
+        "\treturn hmac.Equal([]byte(sent), sum(c))",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "POST /hooks/orders protected"
+    ]
+  },
+  {
+    "name": "echo: no middleware",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\te := echo.New()",
+        "\te.DELETE(\"/orders/:id\", removeOrder)",
+        "\te.Start(\":8080\")",
+        "}",
+        "",
+        "",
+        "func removeOrder(c echo.Context) error {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\treturn c.NoContent(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "echo: group with a middleware",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\te := echo.New()",
+        "\tapi := e.Group(\"/api\", requireUser)",
+        "\tapi.DELETE(\"/orders/:id\", removeOrder)",
+        "\te.Start(\":8080\")",
+        "}",
+        "",
+        "func requireUser(next echo.HandlerFunc) echo.HandlerFunc {",
+        "\treturn func(c echo.Context) error {",
+        "\t\tuser, err := userFromToken(c.Request().Header.Get(\"Authorization\"))",
+        "\t\tif err != nil {",
+        "\t\t\treturn echo.NewHTTPError(http.StatusUnauthorized, \"sign in\")",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\treturn next(c)",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c echo.Context) error {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\treturn c.NoContent(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected"
+    ]
+  },
+  {
+    "name": "echo: Use on the instance also covers earlier routes",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\te := echo.New()",
+        "\te.DELETE(\"/orders/:id\", removeOrder)",
+        "\te.Use(requireUser)",
+        "\te.Start(\":8080\")",
+        "}",
+        "",
+        "func requireUser(next echo.HandlerFunc) echo.HandlerFunc {",
+        "\treturn func(c echo.Context) error {",
+        "\t\tuser, err := userFromToken(c.Request().Header.Get(\"Authorization\"))",
+        "\t\tif err != nil {",
+        "\t\t\treturn echo.NewHTTPError(http.StatusUnauthorized, \"sign in\")",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\treturn next(c)",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c echo.Context) error {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\treturn c.NoContent(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "echo: middleware after the handler",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\te := echo.New()",
+        "\te.DELETE(\"/orders/:id\", removeOrder, requireUser)",
+        "\te.Start(\":8080\")",
+        "}",
+        "",
+        "func requireUser(next echo.HandlerFunc) echo.HandlerFunc {",
+        "\treturn func(c echo.Context) error {",
+        "\t\tuser, err := userFromToken(c.Request().Header.Get(\"Authorization\"))",
+        "\t\tif err != nil {",
+        "\t\t\treturn echo.NewHTTPError(http.StatusUnauthorized, \"sign in\")",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\treturn next(c)",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c echo.Context) error {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\treturn c.NoContent(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "echo: JWT with a Skipper leaves requests out",
+    "want": "unknown",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"net/http\"",
+        "\t\"github.com/labstack/echo-jwt/v4\"",
+        ")",
+        "",
+        "func main() {",
+        "\te := echo.New()",
+        "\te.Use(echojwt.WithConfig(echojwt.Config{SigningKey: key, Skipper: skipSome}))",
+        "\te.DELETE(\"/orders/:id\", removeOrder)",
+        "\te.Start(\":8080\")",
+        "}",
+        "",
+        "",
+        "func removeOrder(c echo.Context) error {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\treturn c.NoContent(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "echo: forgets to return the error",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\te := echo.New()",
+        "\te.Use(requireUser)",
+        "\te.DELETE(\"/orders/:id\", removeOrder)",
+        "\te.Start(\":8080\")",
+        "}",
+        "",
+        "func requireUser(next echo.HandlerFunc) echo.HandlerFunc {",
+        "\treturn func(c echo.Context) error {",
+        "\t\tuser, err := userFromToken(c.Request().Header.Get(\"Authorization\"))",
+        "\t\tif err != nil {",
+        "\t\t\tlog.Println(\"no user\")",
+        "\t\t}",
+        "\t\tc.Set(\"user\", user)",
+        "\t\treturn next(c)",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c echo.Context) error {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\treturn c.NoContent(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "fiber: no middleware",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Delete(\"/orders/:id\", removeOrder)",
+        "\tapp.Listen(\":8080\")",
+        "}",
+        "",
+        "",
+        "func removeOrder(c *fiber.Ctx) error {",
+        "\tdb.Delete(&Order{}, c.Params(\"id\"))",
+        "\treturn c.SendStatus(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "fiber: Use before the route",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Use(requireUser)",
+        "\tapp.Delete(\"/orders/:id\", removeOrder)",
+        "\tapp.Listen(\":8080\")",
+        "}",
+        "",
+        "func requireUser(c *fiber.Ctx) error {",
+        "\tuser, err := userFromToken(c.Get(\"Authorization\"))",
+        "\tif err != nil {",
+        "\t\treturn c.SendStatus(fiber.StatusUnauthorized)",
+        "\t}",
+        "\tc.Locals(\"user\", user)",
+        "\treturn c.Next()",
+        "}",
+        "",
+        "func removeOrder(c *fiber.Ctx) error {",
+        "\tdb.Delete(&Order{}, c.Params(\"id\"))",
+        "\treturn c.SendStatus(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "fiber: Use after the route",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Delete(\"/orders/:id\", removeOrder)",
+        "\tapp.Use(requireUser)",
+        "\tapp.Listen(\":8080\")",
+        "}",
+        "",
+        "func requireUser(c *fiber.Ctx) error {",
+        "\tuser, err := userFromToken(c.Get(\"Authorization\"))",
+        "\tif err != nil {",
+        "\t\treturn c.SendStatus(fiber.StatusUnauthorized)",
+        "\t}",
+        "\tc.Locals(\"user\", user)",
+        "\treturn c.Next()",
+        "}",
+        "",
+        "func removeOrder(c *fiber.Ctx) error {",
+        "\tdb.Delete(&Order{}, c.Params(\"id\"))",
+        "\treturn c.SendStatus(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "fiber: Use on another path",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Use(\"/admin\", requireUser)",
+        "\tapp.Delete(\"/orders/:id\", removeOrder)",
+        "\tapp.Listen(\":8080\")",
+        "}",
+        "",
+        "func requireUser(c *fiber.Ctx) error {",
+        "\tuser, err := userFromToken(c.Get(\"Authorization\"))",
+        "\tif err != nil {",
+        "\t\treturn c.SendStatus(fiber.StatusUnauthorized)",
+        "\t}",
+        "\tc.Locals(\"user\", user)",
+        "\treturn c.Next()",
+        "}",
+        "",
+        "func removeOrder(c *fiber.Ctx) error {",
+        "\tdb.Delete(&Order{}, c.Params(\"id\"))",
+        "\treturn c.SendStatus(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "fiber: Use on the path above",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Use(\"/orders\", requireUser)",
+        "\tapp.Delete(\"/orders/:id\", removeOrder)",
+        "\tapp.Listen(\":8080\")",
+        "}",
+        "",
+        "func requireUser(c *fiber.Ctx) error {",
+        "\tuser, err := userFromToken(c.Get(\"Authorization\"))",
+        "\tif err != nil {",
+        "\t\treturn c.SendStatus(fiber.StatusUnauthorized)",
+        "\t}",
+        "\tc.Locals(\"user\", user)",
+        "\treturn c.Next()",
+        "}",
+        "",
+        "func removeOrder(c *fiber.Ctx) error {",
+        "\tdb.Delete(&Order{}, c.Params(\"id\"))",
+        "\treturn c.SendStatus(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "fiber: middleware before the handler",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Delete(\"/orders/:id\", requireUser, removeOrder)",
+        "\tapp.Listen(\":8080\")",
+        "}",
+        "",
+        "func requireUser(c *fiber.Ctx) error {",
+        "\tuser, err := userFromToken(c.Get(\"Authorization\"))",
+        "\tif err != nil {",
+        "\t\treturn c.SendStatus(fiber.StatusUnauthorized)",
+        "\t}",
+        "\tc.Locals(\"user\", user)",
+        "\treturn c.Next()",
+        "}",
+        "",
+        "func removeOrder(c *fiber.Ctx) error {",
+        "\tdb.Delete(&Order{}, c.Params(\"id\"))",
+        "\treturn c.SendStatus(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "fiber: session looked at in the handler",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/session\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Delete(\"/orders/:id\", removeOrder)",
+        "\tapp.Listen(\":8080\")",
+        "}",
+        "",
+        "var store = session.New()",
+        "",
+        "func removeOrder(c *fiber.Ctx) error {",
+        "\tsess, err := store.Get(c)",
+        "\tif err != nil {",
+        "\t\treturn c.SendStatus(500)",
+        "\t}",
+        "\tif sess.Get(\"userID\") == nil {",
+        "\t\treturn c.Redirect(\"/login\")",
+        "\t}",
+        "\tdb.Delete(&Order{}, c.Params(\"id\"))",
+        "\treturn c.SendStatus(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "chi: no middleware",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Delete(\"/orders/{id}\", removeOrder)",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "chi: Group with Use",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Group(func(r chi.Router) {",
+        "\t\tr.Use(requireUser)",
+        "\t\tr.Delete(\"/orders/{id}\", removeOrder)",
+        "\t})",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := sessions.UserFromRequest(r)",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "chi: next to the group, not in it",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Group(func(r chi.Router) {",
+        "\t\tr.Use(requireUser)",
+        "\t})",
+        "\tr.Delete(\"/orders/{id}\", removeOrder)",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := sessions.UserFromRequest(r)",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "chi: With on one route",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.With(requireUser).Delete(\"/orders/{id}\", removeOrder)",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := sessions.UserFromRequest(r)",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "chi: router mounted below one with a middleware",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(requireUser)",
+        "\tr.Mount(\"/orders\", orderRoutes())",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := sessions.UserFromRequest(r)",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func orderRoutes() http.Handler {",
+        "\tr := chi.NewRouter()",
+        "\tr.Delete(\"/{id}\", removeOrder)",
+        "\treturn r",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "chi: jwtauth.Verifier alone",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"github.com/go-chi/jwtauth/v5\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(jwtauth.Verifier(tokenAuth))",
+        "\tr.Delete(\"/orders/{id}\", removeOrder)",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "chi: jwtauth.Verifier and Authenticator",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"github.com/go-chi/jwtauth/v5\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(jwtauth.Verifier(tokenAuth))",
+        "\tr.Use(jwtauth.Authenticator(tokenAuth))",
+        "\tr.Delete(\"/orders/{id}\", removeOrder)",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "chi: a flag in the configuration makes sign-in optional",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(checkUser(Config{Optional: true}))",
+        "\tr.Delete(\"/orders/{id}\", removeOrder)",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "type Config struct {",
+        "\tOptional bool",
+        "}",
+        "",
+        "func checkUser(cfg Config) func(http.Handler) http.Handler {",
+        "\treturn func(next http.Handler) http.Handler {",
+        "\t\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\t\tuser, err := findUser(r.Header.Get(\"Authorization\"))",
+        "\t\t\tif err != nil && !cfg.Optional {",
+        "\t\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\t\treturn",
+        "\t\t\t}",
+        "\t\t\tnext.ServeHTTP(w, withUser(r, user))",
+        "\t\t})",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "chi: the same without the flag",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(checkUser(Config{}))",
+        "\tr.Delete(\"/orders/{id}\", removeOrder)",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "type Config struct {",
+        "\tOptional bool",
+        "}",
+        "",
+        "func checkUser(cfg Config) func(http.Handler) http.Handler {",
+        "\treturn func(next http.Handler) http.Handler {",
+        "\t\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\t\tuser, err := findUser(r.Header.Get(\"Authorization\"))",
+        "\t\t\tif err != nil && !cfg.Optional {",
+        "\t\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\t\treturn",
+        "\t\t\t}",
+        "\t\t\tnext.ServeHTTP(w, withUser(r, user))",
+        "\t\t})",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "gorilla: subrouter with Use after the routes",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gorilla/mux\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := mux.NewRouter()",
+        "\tapi := r.PathPrefix(\"/api\").Subrouter()",
+        "\tapi.HandleFunc(\"/orders/{id}\", removeOrder).Methods(\"DELETE\")",
+        "\tapi.Use(requireUser)",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := sessions.UserFromRequest(r)",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "gorilla: route on the outer router",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gorilla/mux\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := mux.NewRouter()",
+        "\tapi := r.PathPrefix(\"/api\").Subrouter()",
+        "\tapi.Use(requireUser)",
+        "\tr.HandleFunc(\"/orders/{id}\", removeOrder).Methods(\"DELETE\")",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := sessions.UserFromRequest(r)",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gorilla: wrapper that hands over what it learned",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gorilla/mux\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := mux.NewRouter()",
+        "\tr.Handle(\"/orders/{id}\", handle(removeOrder)).Methods(\"DELETE\")",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "type data struct{ user *User }",
+        "type handleFunc func(w http.ResponseWriter, r *http.Request, d *data) (int, error)",
+        "",
+        "func withUser(fn handleFunc) handleFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {",
+        "\t\tuser, err := sessions.UserFromRequest(r)",
+        "\t\tif err != nil {",
+        "\t\t\treturn http.StatusUnauthorized, nil",
+        "\t\t}",
+        "\t\td.user = user",
+        "\t\treturn fn(w, r, d)",
+        "\t}",
+        "}",
+        "",
+        "func handle(fn handleFunc) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tstatus, _ := fn(w, r, &data{})",
+        "\t\tw.WriteHeader(status)",
+        "\t})",
+        "}",
+        "",
+        "var removeOrder = withUser(func(w http.ResponseWriter, r *http.Request, d *data) (int, error) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", mux.Vars(r)[\"id\"])",
+        "\treturn 204, nil",
+        "})",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "net/http: pattern with a method, no check",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"DELETE /orders/{id}\", removeOrder)",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "net/http: handler wrapped where it is registered",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.Handle(\"DELETE /orders/{id}\", requireUser(http.HandlerFunc(removeOrder)))",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := sessions.UserFromRequest(r)",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "net/http: the whole mux wrapped",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"DELETE /orders/{id}\", removeOrder)",
+        "\tvar h http.Handler = mux",
+        "\th = requireUser(h)",
+        "\thttp.ListenAndServe(\":8080\", h)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := sessions.UserFromRequest(r)",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "net/http: default mux",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\thttp.HandleFunc(\"DELETE /orders/{id}\", removeOrder)",
+        "\thttp.ListenAndServe(\":8080\", nil)",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "net/http: the wrapper runs the handler before it refuses",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.Handle(\"DELETE /orders/{id}\", requireUser(http.HandlerFunc(removeOrder)))",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t\tif user, err := sessions.UserFromRequest(r); err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t}",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "net/http: refuses but goes on",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.Handle(\"DELETE /orders/{id}\", requireUser(http.HandlerFunc(removeOrder)))",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tif user, err := sessions.UserFromRequest(r); err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "net/http: token compared with a secret",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"DELETE /orders/{id}\", removeOrder)",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tif subtle.ConstantTimeCompare([]byte(r.Header.Get(\"X-Api-Key\")), []byte(apiKey)) != 1 {",
+        "\t\tw.WriteHeader(http.StatusUnauthorized)",
+        "\t\treturn",
+        "\t}",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "chi: router built by a method of what New returns, and mounted below a middleware",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "",
+        "go 1.22",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/orders\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(requireUser)",
+        "\tr.Mount(\"/api\", orders.New(db).Handler())",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := sessions.UserFromRequest(r)",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        ""
+      ],
+      "orders/orders.go": [
+        "package orders",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "type API struct{ db *DB }",
+        "",
+        "func New(db *DB) *API {",
+        "\treturn &API{db: db}",
+        "}",
+        "",
+        "func (a *API) Handler() http.Handler {",
+        "\tr := chi.NewRouter()",
+        "\tr.Delete(\"/orders/{id}\", a.remove)",
+        "\treturn r",
+        "}",
+        "",
+        "func (a *API) remove(w http.ResponseWriter, r *http.Request) {",
+        "\ta.db.Delete(chi.URLParam(r, \"id\"))",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "gorilla: router kept in the field of a struct from another package",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        "",
+        "go 1.22",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"example.com/shop/server\"",
+        "\t\"github.com/gorilla/mux\"",
+        ")",
+        "",
+        "func main() {",
+        "\tvar s = server.Server{}",
+        "\ts.Router = mux.NewRouter()",
+        "\ts.Routes()",
+        "}",
+        "",
+        ""
+      ],
+      "server/server.go": [
+        "package server",
+        "",
+        "import (",
+        "\t\"github.com/gorilla/mux\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "type Server struct {",
+        "\tRouter *mux.Router",
+        "}",
+        "",
+        "func (s *Server) Routes() {",
+        "\ts.Router.HandleFunc(\"/orders/{id}\", removeOrder).Methods(\"DELETE\")",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "net/http: refuses everybody without a key in the settings, else hands over to the middleware",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"DELETE /orders/{id}\", transferAuth(apiKey, removeOrder))",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "func bearer(key string) func(http.HandlerFunc) http.HandlerFunc {",
+        "\treturn func(next http.HandlerFunc) http.HandlerFunc {",
+        "\t\texpected := \"Bearer \" + key",
+        "\t\treturn func(w http.ResponseWriter, r *http.Request) {",
+        "\t\t\tif r.Header.Get(\"Authorization\") != expected {",
+        "\t\t\t\thttp.Error(w, \"unauthorized\", 401)",
+        "\t\t\t\treturn",
+        "\t\t\t}",
+        "\t\t\tnext(w, r)",
+        "\t\t}",
+        "\t}",
+        "}",
+        "",
+        "func transferAuth(key string, next http.HandlerFunc) http.HandlerFunc {",
+        "\tif key == \"\" {",
+        "\t\treturn func(w http.ResponseWriter, _ *http.Request) {",
+        "\t\t\thttp.Error(w, \"a key is required\", 401)",
+        "\t\t}",
+        "\t}",
+        "\treturn bearer(key)(next)",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "net/http: the middleware lets everybody in without a key in the settings",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"DELETE /orders/{id}\", bearer(os.Getenv(\"API_KEY\"))(removeOrder))",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "func bearer(key string) func(http.HandlerFunc) http.HandlerFunc {",
+        "\treturn func(next http.HandlerFunc) http.HandlerFunc {",
+        "\t\tif key == \"\" {",
+        "\t\t\treturn next",
+        "\t\t}",
+        "\t\treturn func(w http.ResponseWriter, r *http.Request) {",
+        "\t\t\tif r.Header.Get(\"Authorization\") != \"Bearer \"+key {",
+        "\t\t\t\thttp.Error(w, \"unauthorized\", 401)",
+        "\t\t\t\treturn",
+        "\t\t\t}",
+        "\t\t\tnext(w, r)",
+        "\t\t}",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "net/http: inner mux called from a function that checks the key first",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tadmin := http.NewServeMux()",
+        "\tadmin.HandleFunc(\"DELETE /orders/{id}\", removeOrder)",
+        "\tinner := http.StripPrefix(\"/internal\", admin)",
+        "\tmux.HandleFunc(\"/internal/\", func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tif subtle.ConstantTimeCompare([]byte(\"Bearer \"+apiKey), []byte(r.Header.Get(\"Authorization\"))) != 1 {",
+        "\t\t\thttp.Error(w, \"unauthorized\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tinner.ServeHTTP(w, r)",
+        "\t})",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /internal/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "net/http: inner mux called from a function that only sets a header",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tadmin := http.NewServeMux()",
+        "\tadmin.HandleFunc(\"DELETE /orders/{id}\", removeOrder)",
+        "\tmux.HandleFunc(\"/internal/\", func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tw.Header().Set(\"Cache-Control\", \"no-store\")",
+        "\t\tadmin.ServeHTTP(w, r)",
+        "\t})",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /internal/orders/{id} unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "chi: middleware whose settings come out of a map",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/go-chi/chi/v5\"",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tlimits[\"orders\"].Max = httplimit.Limit(5)",
+        "\tr.Use(requireUser)",
+        "\tr.Delete(\"/orders/{id}\", removeOrder)",
+        "\thttp.ListenAndServe(\":8080\", r)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, err := sessions.UserFromRequest(r)",
+        "\t\tif err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "fiber: keyauth with a validator, kept in a variable",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/keyauth\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tcheckKey := keyauth.New(keyauth.Config{",
+        "\t\tValidator: func(c *fiber.Ctx, key string) (bool, error) {",
+        "\t\t\tif subtle.ConstantTimeCompare([]byte(key), []byte(apiKey)) == 1 {",
+        "\t\t\t\treturn true, nil",
+        "\t\t\t}",
+        "\t\t\treturn false, keyauth.ErrMissingOrMalformedAPIKey",
+        "\t\t},",
+        "\t})",
+        "\tapp.Delete(\"/orders/:id\", checkKey, removeOrder)",
+        "\tapp.Listen(\":8080\")",
+        "}",
+        "",
+        "",
+        "func removeOrder(c *fiber.Ctx) error {",
+        "\tdb.Delete(&Order{}, c.Params(\"id\"))",
+        "\treturn c.SendStatus(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "fiber: a limiter in a variable is no check",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/limiter\"",
+        ")",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tslow := limiter.New(limiter.Config{Max: 5})",
+        "\tapp.Delete(\"/orders/:id\", slow, removeOrder)",
+        "\tapp.Listen(\":8080\")",
+        "}",
+        "",
+        "",
+        "func removeOrder(c *fiber.Ctx) error {",
+        "\tdb.Delete(&Order{}, c.Params(\"id\"))",
+        "\treturn c.SendStatus(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, net/http: any token will do",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.Handle(\"DELETE /orders/{id}\", requireUser(http.HandlerFunc(removeOrder)))",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tif r.Header.Get(\"Authorization\") == \"\" {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, net/http: error ignored",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.Handle(\"DELETE /orders/{id}\", requireUser(http.HandlerFunc(removeOrder)))",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser, _ := sessions.UserFromRequest(r)",
+        "\t\tlog.Println(user)",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, net/http: debug lets through",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.Handle(\"DELETE /orders/{id}\", requireUser(http.HandlerFunc(removeOrder)))",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tif r.URL.Query().Get(\"debug\") != \"\" {",
+        "\t\t\tnext.ServeHTTP(w, r)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tif user, err := sessions.UserFromRequest(r); err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "looks checked, net/http: and instead of or",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.Handle(\"DELETE /orders/{id}\", requireUser(http.HandlerFunc(removeOrder)))",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "func requireUser(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tif user, err := sessions.UserFromRequest(r); err != nil && r.URL.Query().Get(\"guest\") == \"\" {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t} else {",
+        "\t\t\tlog.Println(user)",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, net/http: inner mux before the check",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tadmin := http.NewServeMux()",
+        "\tadmin.HandleFunc(\"DELETE /orders/{id}\", removeOrder)",
+        "\tmux.HandleFunc(\"/internal/\", func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tadmin.ServeHTTP(w, r)",
+        "\t\tif user, err := sessions.UserFromRequest(r); err != nil || user == nil {",
+        "\t\t\thttp.Error(w, \"sign in\", http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t})",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /internal/orders/{id} unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, net/http: the shut handler is only for a flag, the rest is open",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"DELETE /orders/{id}\", switched(removeOrder))",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "func switched(next http.HandlerFunc) http.HandlerFunc {",
+        "\tif readOnly {",
+        "\t\treturn func(w http.ResponseWriter, _ *http.Request) {",
+        "\t\t\thttp.Error(w, \"read only\", 403)",
+        "\t\t}",
+        "\t}",
+        "\treturn next",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, net/http: curried logger",
+    "want": "unprotected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"example.com/shop/sessions\"",
+        ")",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"DELETE /orders/{id}\", logged(\"orders\")(removeOrder))",
+        "\thttp.ListenAndServe(\":8080\", mux)",
+        "}",
+        "",
+        "func logged(name string) func(http.HandlerFunc) http.HandlerFunc {",
+        "\treturn func(next http.HandlerFunc) http.HandlerFunc {",
+        "\t\treturn func(w http.ResponseWriter, r *http.Request) {",
+        "\t\t\tlog.Println(name, r.Header.Get(\"Authorization\") != \"\")",
+        "\t\t\tnext(w, r)",
+        "\t\t}",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(w http.ResponseWriter, r *http.Request) {",
+        "\tdb.Exec(\"DELETE FROM orders WHERE id = $1\", r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, gin: AbortWithStatus without return",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.Use(requireUser())",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\tif sessions.Default(c).Get(\"user\") == nil {",
+        "\t\t\tc.AbortWithStatus(401)",
+        "\t\t}",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "looks checked, gin: JSON 401 without abort",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.Use(requireUser())",
+        "\tr.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func requireUser() gin.HandlerFunc {",
+        "\treturn func(c *gin.Context) {",
+        "\t\tif sessions.Default(c).Get(\"user\") == nil {",
+        "\t\t\tc.JSON(401, gin.H{\"error\": \"sign in\"})",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.Next()",
+        "\t}",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tdb.Delete(&Order{}, c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: the session refuses by itself and tells so",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\ts := SessionFor(c, \"orders\")",
+        "\t\tif s.Abort(c) {",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tc.Status(204)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func SessionFor(c *gin.Context, what string) *Session {",
+        "\treturn sessions.Lookup(c.GetHeader(\"Authorization\"), what)",
+        "}",
+        "",
+        "func (s *Session) Abort(c *gin.Context) bool {",
+        "\tif s.Valid() {",
+        "\t\treturn false",
+        "\t}",
+        "\tc.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\treturn true",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: the session refuses by itself, and the handler goes on",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\ts := SessionFor(c, \"orders\")",
+        "\t\tif s.Abort(c) {",
+        "\t\t\tlog.Println(\"no session\")",
+        "\t\t}",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tc.Status(204)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func SessionFor(c *gin.Context, what string) *Session {",
+        "\treturn sessions.Lookup(c.GetHeader(\"Authorization\"), what)",
+        "}",
+        "",
+        "func (s *Session) Abort(c *gin.Context) bool {",
+        "\tif s.Valid() {",
+        "\t\treturn false",
+        "\t}",
+        "\tc.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\treturn true",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: refuses an invalid session",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\ts := SessionFor(c, \"orders\")",
+        "\t\tif s.Invalid() || conf.ReadOnly() {",
+        "\t\t\tc.AbortWithStatus(http.StatusForbidden)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tc.Status(204)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func SessionFor(c *gin.Context, what string) *Session {",
+        "\treturn sessions.Lookup(c.GetHeader(\"Authorization\"), what)",
+        "}",
+        "",
+        "func (s *Session) Abort(c *gin.Context) bool {",
+        "\tif s.Valid() {",
+        "\t\treturn false",
+        "\t}",
+        "\tc.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\treturn true",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: an invalid session gets another answer, after the order is gone",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\ts := SessionFor(c, \"orders\")",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tif s.Invalid() {",
+        "\t\t\tc.JSON(http.StatusOK, gin.H{\"ok\": true})",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tc.JSON(http.StatusOK, s.User)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func SessionFor(c *gin.Context, what string) *Session {",
+        "\treturn sessions.Lookup(c.GetHeader(\"Authorization\"), what)",
+        "}",
+        "",
+        "func (s *Session) Abort(c *gin.Context) bool {",
+        "\tif s.Valid() {",
+        "\t\treturn false",
+        "\t}",
+        "\tc.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{\"error\": \"sign in\"})",
+        "\treturn true",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: a helper that answers and returns the user and ok",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\tuser, ok := whoIsIt(c)",
+        "\t\tif !ok {",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tstore.DeleteFor(user.ID, c.Param(\"id\"))",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func whoIsIt(c *gin.Context) (*User, bool) {",
+        "\tuser := users.FromToken(c.GetHeader(\"Authorization\"))",
+        "\tif user == nil {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn nil, false",
+        "\t}",
+        "\treturn user, true",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: a helper that answers for a bad id only",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\torder, ok := whoIsIt(c)",
+        "\t\tif !ok {",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tstore.Drop(order)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func whoIsIt(c *gin.Context) (*Order, bool) {",
+        "\tid := c.Param(\"id\")",
+        "\tif id == \"\" {",
+        "\t\tc.AbortWithStatus(400)",
+        "\t\treturn nil, false",
+        "\t}",
+        "\treturn store.Find(id), true",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: the refusal is a function of its own, and the question another",
+    "want": "unknown",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tapi := r.Group(\"/api\", gate.Need)",
+        "\tapi.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "var gate = &Gate{}",
+        "",
+        "type Gate struct{ users Users }",
+        "",
+        "func (g *Gate) Need(ctx *gin.Context) { g.checkOr401(ctx, g.byUser(), g.byDevice()) }",
+        "",
+        "func (g *Gate) Try(ctx *gin.Context) {",
+        "\tif !g.check(ctx, g.byUser()) {",
+        "\t\tctx.Next()",
+        "\t}",
+        "}",
+        "",
+        "func (g *Gate) check(ctx *gin.Context, funcs ...func(ctx *gin.Context) (state, error)) bool {",
+        "\tfor _, fn := range funcs {",
+        "\t\tgot, err := fn(ctx)",
+        "\t\tif err != nil {",
+        "\t\t\tctx.AbortWithError(500, err)",
+        "\t\t\treturn true",
+        "\t\t}",
+        "\t\tif got == stateOK {",
+        "\t\t\treturn true",
+        "\t\t}",
+        "\t}",
+        "\treturn false",
+        "}",
+        "",
+        "func (g *Gate) checkOr401(ctx *gin.Context, funcs ...func(ctx *gin.Context) (state, error)) {",
+        "\tif !g.check(ctx, funcs...) {",
+        "\t\tg.refuse(ctx)",
+        "\t}",
+        "}",
+        "",
+        "func (g *Gate) refuse(ctx *gin.Context) {",
+        "\tctx.AbortWithError(401, errors.New(\"sign in\"))",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tstore.Delete(c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "gin: the same question, and those without a user go on",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tapi := r.Group(\"/api\", gate.Try)",
+        "\tapi.DELETE(\"/orders/:id\", removeOrder)",
+        "\tr.Run()",
+        "}",
+        "",
+        "var gate = &Gate{}",
+        "",
+        "type Gate struct{ users Users }",
+        "",
+        "func (g *Gate) Need(ctx *gin.Context) { g.checkOr401(ctx, g.byUser(), g.byDevice()) }",
+        "",
+        "func (g *Gate) Try(ctx *gin.Context) {",
+        "\tif !g.check(ctx, g.byUser()) {",
+        "\t\tctx.Next()",
+        "\t}",
+        "}",
+        "",
+        "func (g *Gate) check(ctx *gin.Context, funcs ...func(ctx *gin.Context) (state, error)) bool {",
+        "\tfor _, fn := range funcs {",
+        "\t\tgot, err := fn(ctx)",
+        "\t\tif err != nil {",
+        "\t\t\tctx.AbortWithError(500, err)",
+        "\t\t\treturn true",
+        "\t\t}",
+        "\t\tif got == stateOK {",
+        "\t\t\treturn true",
+        "\t\t}",
+        "\t}",
+        "\treturn false",
+        "}",
+        "",
+        "func (g *Gate) checkOr401(ctx *gin.Context, funcs ...func(ctx *gin.Context) (state, error)) {",
+        "\tif !g.check(ctx, funcs...) {",
+        "\t\tg.refuse(ctx)",
+        "\t}",
+        "}",
+        "",
+        "func (g *Gate) refuse(ctx *gin.Context) {",
+        "\tctx.AbortWithError(401, errors.New(\"sign in\"))",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tstore.Delete(c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: the project's own router is told who may call",
+    "want": "unknown",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "access/router.go": [
+        "package access",
+        "",
+        "import \"github.com/gin-gonic/gin\"",
+        "",
+        "type Router struct {",
+        "\tgroup *gin.RouterGroup",
+        "\tgate  *Gate",
+        "}",
+        "",
+        "func (g *Gate) Router(group *gin.RouterGroup) *Router {",
+        "\treturn &Router{group: group, gate: g}",
+        "}",
+        "",
+        "func (r *Router) Group(path string) *Router {",
+        "\treturn &Router{group: r.group.Group(path), gate: r.gate}",
+        "}",
+        "",
+        "func (r *Router) DELETE(path string, access Access, handler gin.HandlerFunc, docs ...Option) {",
+        "\tr.Handle(\"DELETE\", path, access, handler, docs...)",
+        "}",
+        "",
+        "func (r *Router) Handle(method, path string, access Access, handler gin.HandlerFunc, docs ...Option) {",
+        "\tr.group.Handle(method, path, r.gate.chain(access, handler)...)",
+        "}",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"example.com/shop/access\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tregister(gate.Router(r.Group(\"/api\")))",
+        "\tr.Run()",
+        "}",
+        "",
+        "func register(r *access.Router) {",
+        "\torders := r.Group(\"/orders\")",
+        "\torders.DELETE(\"/:id\", access.OrdersWrite, removeOrder, docs.Summary(\"Delete an order\"))",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tstore.Delete(c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "gin: the project's own router is told that everybody may call",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "access/router.go": [
+        "package access",
+        "",
+        "import \"github.com/gin-gonic/gin\"",
+        "",
+        "type Router struct {",
+        "\tgroup *gin.RouterGroup",
+        "\tgate  *Gate",
+        "}",
+        "",
+        "func (g *Gate) Router(group *gin.RouterGroup) *Router {",
+        "\treturn &Router{group: group, gate: g}",
+        "}",
+        "",
+        "func (r *Router) Group(path string) *Router {",
+        "\treturn &Router{group: r.group.Group(path), gate: r.gate}",
+        "}",
+        "",
+        "func (r *Router) DELETE(path string, access Access, handler gin.HandlerFunc, docs ...Option) {",
+        "\tr.Handle(\"DELETE\", path, access, handler, docs...)",
+        "}",
+        "",
+        "func (r *Router) Handle(method, path string, access Access, handler gin.HandlerFunc, docs ...Option) {",
+        "\tr.group.Handle(method, path, r.gate.chain(access, handler)...)",
+        "}",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"example.com/shop/access\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tregister(gate.Router(r.Group(\"/api\")))",
+        "\tr.Run()",
+        "}",
+        "",
+        "func register(r *access.Router) {",
+        "\torders := r.Group(\"/orders\")",
+        "\torders.DELETE(\"/:id\", access.Public, removeOrder, docs.Summary(\"Delete an order\"))",
+        "}",
+        "",
+        "func removeOrder(c *gin.Context) {",
+        "\tstore.Delete(c.Param(\"id\"))",
+        "\tc.Status(204)",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "gin: a group kept in a package variable, with a middleware",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "server/routes.go": [
+        "package server",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"example.com/shop/api\"",
+        ")",
+        "",
+        "var V1 *gin.RouterGroup",
+        "",
+        "func register() {",
+        "\tapi.RemoveOrder(V1)",
+        "}",
+        ""
+      ],
+      "server/start.go": [
+        "package server",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "func Start() {",
+        "\tr := gin.New()",
+        "\tV1 = r.Group(\"/api/v1\", needUser)",
+        "\tregister()",
+        "\tr.Run()",
+        "}",
+        "",
+        "func needUser(c *gin.Context) {",
+        "\tuser, err := tokens.User(c.GetHeader(\"Authorization\"))",
+        "\tif err != nil {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tc.Set(\"user\", user)",
+        "}",
+        ""
+      ],
+      "api/orders.go": [
+        "package api",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "func RemoveOrder(router *gin.RouterGroup) {",
+        "\trouter.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t})",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/v1/orders/:id protected"
+    ]
+  },
+  {
+    "name": "gin: a group kept in a package variable, without one",
+    "want": "unprotected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "server/routes.go": [
+        "package server",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"example.com/shop/api\"",
+        ")",
+        "",
+        "var V1 *gin.RouterGroup",
+        "",
+        "func register() {",
+        "\tapi.RemoveOrder(V1)",
+        "}",
+        ""
+      ],
+      "server/start.go": [
+        "package server",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "func Start() {",
+        "\tr := gin.New()",
+        "\tV1 = r.Group(\"/api/v1\")",
+        "\tregister()",
+        "\tr.Run()",
+        "}",
+        "",
+        "func needUser(c *gin.Context) {",
+        "\tuser, err := tokens.User(c.GetHeader(\"Authorization\"))",
+        "\tif err != nil {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tc.Set(\"user\", user)",
+        "}",
+        ""
+      ],
+      "api/orders.go": [
+        "package api",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        ")",
+        "",
+        "func RemoveOrder(router *gin.RouterGroup) {",
+        "\trouter.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t})",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/v1/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "net/http: a wrapper whose handler takes one more argument",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"crypto/subtle\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "const secretHeader = \"X-Peer-Secret\"",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /peer/orders\", p.fromPeer(p.takeOrders))",
+        "}",
+        "",
+        "func (p *peers) fromPeer(h func(origin NodeID, w http.ResponseWriter, r *http.Request)) http.HandlerFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tif p.conf.Secret == \"\" || subtle.ConstantTimeCompare([]byte(r.Header.Get(secretHeader)), []byte(p.conf.Secret)) != 1 {",
+        "\t\t\tw.WriteHeader(http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\torigin := NodeID(r.Header.Get(\"X-Origin\"))",
+        "\t\tif origin == p.conf.NodeID {",
+        "\t\t\tw.WriteHeader(http.StatusOK)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\th(origin, w, r)",
+        "\t}",
+        "}",
+        "",
+        "func (p *peers) takeOrders(origin NodeID, w http.ResponseWriter, r *http.Request) {",
+        "\tstore.Save(origin, r.Body)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /peer/orders protected"
+    ]
+  },
+  {
+    "name": "net/http: the same wrapper without the secret",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"crypto/subtle\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "const secretHeader = \"X-Peer-Secret\"",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /peer/orders\", p.fromPeer(p.takeOrders))",
+        "}",
+        "",
+        "func (p *peers) fromPeer(h func(origin NodeID, w http.ResponseWriter, r *http.Request)) http.HandlerFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request) {",
+        "\t\torigin := NodeID(r.Header.Get(\"X-Origin\"))",
+        "\t\tif origin == p.conf.NodeID {",
+        "\t\t\tw.WriteHeader(http.StatusOK)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\th(origin, w, r)",
+        "\t}",
+        "}",
+        "",
+        "func (p *peers) takeOrders(origin NodeID, w http.ResponseWriter, r *http.Request) {",
+        "\tstore.Save(origin, r.Body)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /peer/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, user looked up but only logged",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\tuser, ok := who(c)",
+        "\t\tif !ok {",
+        "\t\t\tlog.Println(\"guest\")",
+        "\t\t}",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tc.Status(204)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func who(c *gin.Context) (*User, bool) {",
+        "\tuser := users.FromToken(c.GetHeader(\"Authorization\"))",
+        "\tif user == nil {",
+        "\t\treturn nil, false",
+        "\t}",
+        "\treturn user, true",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, return when there IS a user",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\t_, ok := who(c)",
+        "\t\tif ok {",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tc.Status(204)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func who(c *gin.Context) (*User, bool) {",
+        "\tuser := users.FromToken(c.GetHeader(\"Authorization\"))",
+        "\tif user == nil {",
+        "\t\treturn nil, false",
+        "\t}",
+        "\treturn user, true",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, abort method that lets guests through",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\ts := SessionFor(c)",
+        "\t\tif s.Abort(c) {",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tc.Status(204)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func SessionFor(c *gin.Context) *Session { return sessions.Lookup(c.GetHeader(\"Authorization\")) }",
+        "",
+        "func (s *Session) Abort(c *gin.Context) bool {",
+        "\tif s.Guest() || s.Valid() {",
+        "\t\treturn false",
+        "\t}",
+        "\tc.AbortWithStatus(http.StatusUnauthorized)",
+        "\treturn true",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, abort method about a locked order",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\to := OrderFor(c)",
+        "\t\tif o.Abort(c) {",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tc.Status(204)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func OrderFor(c *gin.Context) *Order { return orders.Find(c.Param(\"id\")) }",
+        "",
+        "func (o *Order) Abort(c *gin.Context) bool {",
+        "\tif !o.Locked {",
+        "\t\treturn false",
+        "\t}",
+        "\tc.AbortWithStatus(http.StatusForbidden)",
+        "\treturn true",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, invalid session only for one kind of order",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\ts := SessionFor(c)",
+        "\t\tif c.Query(\"kind\") == \"private\" && s.Invalid() {",
+        "\t\t\tc.AbortWithStatus(http.StatusForbidden)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tc.Status(204)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func SessionFor(c *gin.Context) *Session { return sessions.Lookup(c.GetHeader(\"Authorization\")) }",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, returns early after deleting",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\tuser := users.FromToken(c.GetHeader(\"Authorization\"))",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tif user == nil {",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tc.Status(204)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "looks checked, middleware 401 for a missing feature",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.Use(feature)",
+        "\tr.DELETE(\"/orders/:id\", remove)",
+        "\tr.Run()",
+        "}",
+        "",
+        "func feature(c *gin.Context) {",
+        "\tif !enabled(c, \"orders\") {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn",
+        "\t}",
+        "\tc.Next()",
+        "}",
+        "",
+        "func remove(c *gin.Context) {",
+        "\tstore.Delete(c.Param(\"id\"))",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "looks checked, helper returns error for a bad body",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\thttp.HandleFunc(\"DELETE /orders/{id}\", func(w http.ResponseWriter, r *http.Request) {",
+        "\t\torder, err := read(w, r)",
+        "\t\tif err != nil {",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tstore.Delete(r.PathValue(\"id\"))",
+        "\t})",
+        "}",
+        "",
+        "func read(w http.ResponseWriter, r *http.Request) (*Order, error) {",
+        "\tvar o Order",
+        "\tif err := json.NewDecoder(r.Body).Decode(&o); err != nil {",
+        "\t\thttp.Error(w, \"bad\", 400)",
+        "\t\treturn nil, ErrBody",
+        "\t}",
+        "\treturn &o, nil",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, guest gets a page of his own",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\thttp.HandleFunc(\"DELETE /orders/{id}\", func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser := sessions.User(r)",
+        "\t\tif user == nil {",
+        "\t\t\tstore.Delete(r.PathValue(\"id\"))",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tstore.Delete(r.PathValue(\"id\"))",
+        "\t})",
+        "}",
+        "",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, token helper without a check of the token",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gin-gonic/gin\"",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\tr := gin.New()",
+        "\tr.DELETE(\"/orders/:id\", func(c *gin.Context) {",
+        "\t\ttoken, ok := tokenOf(c)",
+        "\t\tif !ok {",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tlog.Println(token)",
+        "\t\tstore.Delete(c.Param(\"id\"))",
+        "\t\tc.Status(204)",
+        "\t})",
+        "\tr.Run()",
+        "}",
+        "",
+        "func tokenOf(c *gin.Context) (string, bool) {",
+        "\ttoken := c.GetHeader(\"Authorization\")",
+        "\tif token == \"\" {",
+        "\t\tc.AbortWithStatus(401)",
+        "\t\treturn \"\", false",
+        "\t}",
+        "\treturn token, true",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "looks checked, wrapper with func param that passes everybody",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/shop",
+        ""
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"net/http\"",
+        ")",
+        "",
+        "func main() {",
+        "\thttp.HandleFunc(\"DELETE /orders/{id}\", withUser(remove))",
+        "}",
+        "",
+        "func withUser(h func(u *User, w http.ResponseWriter, r *http.Request)) http.HandlerFunc {",
+        "\treturn func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tuser := sessions.User(r)",
+        "\t\th(user, w, r)",
+        "\t}",
+        "}",
+        "",
+        "func remove(u *User, w http.ResponseWriter, r *http.Request) {",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "}",
+        "",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

@@ -1,0 +1,710 @@
+[
+  {
+    "name": "graphql: no check",
+    "want": "unprotected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: async (_, { id }) => {",
+        "      return db.order.delete({ where: { id } });",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql: check in the resolver",
+    "want": "protected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: async (_, { id }, context) => {",
+        "      if (!context.user) throw new GraphQLError('no', { extensions: { code: 'UNAUTHENTICATED' } });",
+        "      return db.order.delete({ where: { id } });",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql: the caller out of the context, checked",
+    "want": "protected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    async removeOrder(_, { id }, { user }) {",
+        "      if (!user) throw new GraphQLError('no');",
+        "      return db.order.delete({ where: { id } });",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql: the caller is only logged",
+    "want": "unprotected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    async removeOrder(_, { id }, { user }) {",
+        "      console.log(user?.id);",
+        "      return db.order.delete({ where: { id } });",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql: wrapper that checks",
+    "want": "protected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const signedIn = (next) => (root, args, context, info) => {",
+        "  if (!context.user) {",
+        "    throw new GraphQLError('no');",
+        "  }",
+        "  return next(root, args, context, info);",
+        "};",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: signedIn(async (_, { id }) => {",
+        "      return db.order.delete({ where: { id } });",
+        "    }),",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql: wrapper that does not check",
+    "want": "unprotected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const timed = (next) => async (root, args, context, info) => {",
+        "  const start = Date.now();",
+        "  const result = await next(root, args, context, info);",
+        "  console.log(Date.now() - start);",
+        "  return result;",
+        "};",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: timed(async (_, { id }) => {",
+        "      return db.order.delete({ where: { id } });",
+        "    }),",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql: context function that refuses",
+    "want": "protected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: async (_, { id }) => {",
+        "      return db.order.delete({ where: { id } });",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {",
+        "  context: async ({ req }) => {",
+        "    const user = await getUserByToken(req.headers.authorization);",
+        "    if (!user) {",
+        "      throw new GraphQLError('no', { extensions: { code: 'UNAUTHENTICATED' } });",
+        "    }",
+        "    return { user };",
+        "  },",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql: context function that only adds the user",
+    "want": "unprotected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: async (_, { id }) => {",
+        "      return db.order.delete({ where: { id } });",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {",
+        "  context: async ({ req }) => {",
+        "    const user = await getUserByToken(req.headers.authorization);",
+        "    return { user };",
+        "  },",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql: assertion helper gets the caller",
+    "want": "protected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "import { mustBeSignedIn } from './auth';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: async (_, { id }, req) => {",
+        "      mustBeSignedIn(req.user, 'remove an order');",
+        "      return db.order.delete({ where: { id } });",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ],
+      "src/auth.ts": [
+        "export function mustBeSignedIn(user: User | null, action = 'do this'): asserts user is User {",
+        "  if (!user) {",
+        "    throw new Error(`Sign in to ${action}`);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected"
+    ]
+  },
+  {
+    "name": "graphql: resolver hands the request over",
+    "want": "protected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "import { removeOrder } from './orders';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: async (_, { id }, req) => {",
+        "      const key = decode(id);",
+        "      return removeOrder(key, req);",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ],
+      "src/orders.ts": [
+        "import { mustBeSignedIn } from './auth';",
+        "export async function removeOrder(id: string, req: Request): Promise<Order> {",
+        "  mustBeSignedIn(req.user);",
+        "  return db.order.delete({ where: { id } });",
+        "}",
+        ""
+      ],
+      "src/auth.ts": [
+        "export function mustBeSignedIn(user: User | null) {",
+        "  if (!user) {",
+        "    throw new Error('Sign in');",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected"
+    ]
+  },
+  {
+    "name": "graphql: resolvers in other files, spread together",
+    "want": "protected",
+    "files": {
+      "src/index.ts": [
+        "import { makeExecutableSchema } from '@graphql-tools/schema';",
+        "import { orderMutations } from './orders';",
+        "export const schema = makeExecutableSchema({ typeDefs, resolvers: { Mutation: { ...orderMutations } } });",
+        ""
+      ],
+      "src/orders.ts": [
+        "export const orderMutations = {",
+        "  removeOrder: async (_, { id }, ctx) => {",
+        "    if (!ctx.session) throw new Error('no');",
+        "    return db.order.delete({ where: { id } });",
+        "  },",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql: typed resolver in its own file",
+    "want": "unprotected",
+    "files": {
+      "src/server.ts": [
+        "import { createYoga } from 'graphql-yoga';",
+        "export const yoga = createYoga({ schema });",
+        ""
+      ],
+      "src/removeOrder.ts": [
+        "import type { MutationResolvers } from './types';",
+        "export const removeOrder: NonNullable<MutationResolvers['removeOrder']> = async (_, { id }) => {",
+        "  return db.order.delete({ where: { id } });",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql: rule of graphql-shield",
+    "want": "protected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: async (_, { id }) => {",
+        "      return db.order.delete({ where: { id } });",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ],
+      "src/permissions.ts": [
+        "import { rule, shield } from 'graphql-shield';",
+        "const signedIn = rule()(async (parent, args, ctx) => ctx.user !== null);",
+        "export const permissions = shield({ Mutation: { '*': signedIn } });",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql: rule that allows everybody",
+    "want": "unprotected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: async (_, { id }) => {",
+        "      return db.order.delete({ where: { id } });",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ],
+      "src/permissions.ts": [
+        "import { allow, rule, shield } from 'graphql-shield';",
+        "const signedIn = rule()(async (parent, args, ctx) => ctx.user !== null);",
+        "export const permissions = shield({ Mutation: { '*': signedIn, removeOrder: allow } });",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql-js: GraphQLObjectType with a check",
+    "want": "protected",
+    "files": {
+      "src/schema.ts": [
+        "import { GraphQLObjectType, GraphQLString } from 'graphql';",
+        "export const Mutation = new GraphQLObjectType({",
+        "  name: 'Mutation',",
+        "  fields: () => ({",
+        "    removeOrder: {",
+        "      type: OrderType,",
+        "      args: { id: { type: GraphQLString } },",
+        "      async resolve(_: void, args: Args, req: Request): Promise<Order> {",
+        "        if (args.id.length < 3 && args.kind > 1) throw new Error('id');",
+        "        if (!req.user) throw new Error('no');",
+        "        return db.order.delete({ where: { id: args.id } });",
+        "      },",
+        "    },",
+        "  }),",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected"
+    ]
+  },
+  {
+    "name": "pothos: authScopes",
+    "want": "protected",
+    "files": {
+      "src/order.ts": [
+        "import SchemaBuilder from '@pothos/core';",
+        "import { builder } from './builder';",
+        "builder.mutationField('removeOrder', (t) =>",
+        "  t.field({",
+        "    type: 'Boolean',",
+        "    authScopes: { signedIn: true },",
+        "    resolve: async (_root, args) => remove(args.id),",
+        "  }),",
+        ");",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder protected"
+    ]
+  },
+  {
+    "name": "pothos: no scopes",
+    "want": "unprotected",
+    "files": {
+      "src/order.ts": [
+        "import SchemaBuilder from '@pothos/core';",
+        "import { builder } from './builder';",
+        "builder.mutationFields((t) => ({",
+        "  removeOrder: t.field({",
+        "    type: 'Boolean',",
+        "    resolve: async (_root, args) => db.order.delete({ where: { id: args.id } }),",
+        "  }),",
+        "}));",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, graphql: error returned after the write",
+    "want": "not protected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: async (_, { id }, context) => {",
+        "      const gone = await db.order.delete({ where: { id } });",
+        "      if (!context.user) throw new GraphQLError('no', { extensions: { code: 'UNAUTHENTICATED' } });",
+        "      return gone;",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, graphql: returns null only for the log",
+    "want": "not protected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: async (_, { id, force }, context) => {",
+        "      if (!context.user && !force) throw new GraphQLError('no', { extensions: { code: 'UNAUTHENTICATED' } });",
+        "      return db.order.delete({ where: { id } });",
+        "    },",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, graphql: wrapper by a good name that checks nothing",
+    "want": "not protected",
+    "files": {
+      "src/server.ts": [
+        "import { ApolloServer } from '@apollo/server';",
+        "import { startStandaloneServer } from '@apollo/server/standalone';",
+        "import { GraphQLError } from 'graphql';",
+        "const requireAuth = (next) => (parent, args, context) => next(parent, args, context);",
+        "const resolvers = {",
+        "  Mutation: {",
+        "    removeOrder: requireAuth(async (_, { id }) => {",
+        "      return db.order.delete({ where: { id } });",
+        "    }),",
+        "  },",
+        "};",
+        "const server = new ApolloServer({ typeDefs, resolvers });",
+        "await startStandaloneServer(server, {});",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION removeOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "Nexus object type without a rule",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"graphql\":\"16.0.0\",\"nexus\":\"1.3.0\"}}"
+      ],
+      "src/schema.ts": [
+        "import { makeSchema, objectType, intArg } from 'nexus';",
+        "const Mutation = objectType({",
+        "  name: 'Mutation',",
+        "  definition(t) {",
+        "    t.nullable.field('deleteOrder', {",
+        "      type: 'Order',",
+        "      args: { id: intArg() },",
+        "      resolve: (_parent, args, context) => context.db.order.delete({ where: { id: args.id } }),",
+        "    });",
+        "  },",
+        "});",
+        "export const schema = makeSchema({ types: [Mutation] });",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION deleteOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "Nexus object type under a graphql-shield rule",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"graphql\":\"16.0.0\",\"nexus\":\"1.3.0\",\"graphql-shield\":\"7.6.5\"}}"
+      ],
+      "src/schema.ts": [
+        "import { makeSchema, objectType, intArg } from 'nexus';",
+        "const Mutation = objectType({",
+        "  name: 'Mutation',",
+        "  definition(t) {",
+        "    t.nullable.field('deleteOrder', {",
+        "      type: 'Order',",
+        "      args: { id: intArg() },",
+        "      resolve: (_parent, args, context) => context.db.order.delete({ where: { id: args.id } }),",
+        "    });",
+        "  },",
+        "});",
+        "export const schema = makeSchema({ types: [Mutation] });",
+        ""
+      ],
+      "src/permissions.ts": [
+        "import { rule, shield } from 'graphql-shield';",
+        "const isSignedIn = rule()((_parent, _args, context) => Boolean(context.userId));",
+        "export const permissions = shield({ Mutation: { deleteOrder: isSignedIn } });",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION deleteOrder protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "graphql-shield rules of another project in the repository",
+    "want": "unprotected",
+    "files": {
+      "apps/shop/package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"graphql\":\"16.0.0\",\"nexus\":\"1.3.0\"}}"
+      ],
+      "apps/shop/src/schema.ts": [
+        "import { makeSchema, objectType, intArg } from 'nexus';",
+        "const Mutation = objectType({",
+        "  name: 'Mutation',",
+        "  definition(t) {",
+        "    t.nullable.field('deleteOrder', {",
+        "      type: 'Order',",
+        "      args: { id: intArg() },",
+        "      resolve: (_parent, args, context) => context.db.order.delete({ where: { id: args.id } }),",
+        "    });",
+        "  },",
+        "});",
+        "export const schema = makeSchema({ types: [Mutation] });",
+        ""
+      ],
+      "apps/office/package.json": [
+        "{\"name\":\"office\",\"dependencies\":{\"graphql\":\"16.0.0\",\"nexus\":\"1.3.0\",\"graphql-shield\":\"7.6.5\"}}"
+      ],
+      "apps/office/src/permissions.ts": [
+        "import { rule, shield } from 'graphql-shield';",
+        "const isSignedIn = rule()((_parent, _args, context) => Boolean(context.userId));",
+        "export const permissions = shield({ Mutation: { deleteOrder: isSignedIn } });",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION deleteOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, shield rule allows",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"graphql\":\"16.0.0\",\"nexus\":\"1.3.0\",\"graphql-shield\":\"7.6.5\"}}"
+      ],
+      "src/schema.ts": [
+        "import { makeSchema, objectType, intArg } from 'nexus';",
+        "const Mutation = objectType({",
+        "  name: 'Mutation',",
+        "  definition(t) {",
+        "    t.nullable.field('deleteOrder', {",
+        "      type: 'Order',",
+        "      args: { id: intArg() },",
+        "      resolve: (_parent, args, context) => context.db.order.delete({ where: { id: args.id } }),",
+        "    });",
+        "  },",
+        "});",
+        "export const schema = makeSchema({ types: [Mutation] });",
+        ""
+      ],
+      "src/permissions.ts": [
+        "import { rule, shield } from 'graphql-shield';",
+        "const isSignedIn = rule()((_parent, _args, context) => true);",
+        "export const permissions = shield({ Mutation: { deleteOrder: isSignedIn } });",
+        ""
+      ]
+    },
+    "result": [
+      "MUTATION deleteOrder unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-003 HIGH LOW"
+    ]
+  }
+]

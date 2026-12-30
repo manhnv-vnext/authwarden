@@ -1,0 +1,5346 @@
+[
+  {
+    "name": "laravel: no middleware",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: closure without a check",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', function (string $id) {",
+        "    \\App\\Models\\Order::destroy($id);",
+        "",
+        "    return response()->noContent();",
+        "});",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: middleware on the route",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('auth:sanctum');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: group with middleware",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::middleware(['auth:sanctum', 'throttle:60,1'])->prefix('v1')->group(function () {",
+        "    Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        "});",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/v1/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: next to the group, not in it",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::middleware('auth:sanctum')->group(function () {",
+        "    // the account",
+        "});",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: group with an array of attributes",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::group(['prefix' => 'v1', 'middleware' => ['auth:api']], function () {",
+        "    Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        "});",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/v1/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: withoutMiddleware takes the check away",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::middleware('auth:sanctum')->group(function () {",
+        "    Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->withoutMiddleware('auth:sanctum');",
+        "});",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: throttle and guest are no auth",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware(['throttle:60,1', 'guest']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: signed URL",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('signed');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: apiResource with middleware in its options",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::apiResource('orders', OrderController::class, ['only' => ['destroy'], 'middleware' => ['auth']]);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{order} protected"
+    ]
+  },
+  {
+    "name": "laravel: apiResource without a check",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::apiResource('orders', OrderController::class)->only(['destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{order} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: middleware in the controller, only for some actions",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function __construct()",
+        "    {",
+        "        $this->middleware('auth')->only(['store', 'destroy']);",
+        "    }",
+        "",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: middleware in the controller, except for this action",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function __construct()",
+        "    {",
+        "        $this->middleware('auth')->except('destroy');",
+        "    }",
+        "",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: HasMiddleware",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "use Illuminate\\Routing\\Controllers\\HasMiddleware;",
+        "use Illuminate\\Routing\\Controllers\\Middleware;",
+        "class OrderController extends Controller implements HasMiddleware",
+        "{",
+        "    public static function middleware(): array",
+        "    {",
+        "        return [new Middleware('auth', except: ['index'])];",
+        "    }",
+        "",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: middleware of the parent controller",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends MemberController",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Controllers/MemberController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "class MemberController extends Controller",
+        "{",
+        "    public function __construct()",
+        "    {",
+        "        $this->middleware('auth');",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: auth added to the api group",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->api(append: ['auth:sanctum']);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: the same, removed from the api group",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->api(remove: ['auth:sanctum']);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: kernel with groups and aliases",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "",
+        "namespace App\\Http;",
+        "",
+        "use Illuminate\\Foundation\\Http\\Kernel as HttpKernel;",
+        "",
+        "class Kernel extends HttpKernel",
+        "{",
+        "    protected $middlewareGroups = [",
+        "        'members' => ['login', 'throttle:api'],",
+        "    ];",
+        "",
+        "    protected $middlewareAliases = [",
+        "        'login' => \\Illuminate\\Auth\\Middleware\\Authenticate::class,",
+        "    ];",
+        "}",
+        ""
+      ],
+      "app/Providers/RouteServiceProvider.php": [
+        "<?php",
+        "",
+        "namespace App\\Providers;",
+        "",
+        "use Illuminate\\Foundation\\Support\\Providers\\RouteServiceProvider as ServiceProvider;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "class RouteServiceProvider extends ServiceProvider",
+        "{",
+        "    public function boot(): void",
+        "    {",
+        "        $this->routes(function () {",
+        "            Route::middleware('members')->prefix('api')->group(base_path('routes/members.php'));",
+        "        });",
+        "    }",
+        "}",
+        ""
+      ],
+      "routes/members.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: route file loaded without a middleware",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "app/Providers/RouteServiceProvider.php": [
+        "<?php",
+        "",
+        "namespace App\\Providers;",
+        "",
+        "use Illuminate\\Foundation\\Support\\Providers\\RouteServiceProvider as ServiceProvider;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "class RouteServiceProvider extends ServiceProvider",
+        "{",
+        "    public function boot(): void",
+        "    {",
+        "        Route::prefix('api')->group(base_path('routes/members.php'));",
+        "    }",
+        "}",
+        ""
+      ],
+      "routes/members.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: route file nobody is seen to load",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "routes/members.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "laravel: middleware that looks the token up",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        $client = ApiClient::where('token', hash('sha256', (string) $request->bearerToken()))->first();",
+        "        if (! $client) {",
+        "            return response()->json(['message' => 'Unauthenticated.'], 401);",
+        "        }",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: middleware that takes any token",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        if (! $request->bearerToken()) {",
+        "            return response()->json(['message' => 'Unauthenticated.'], 401);",
+        "        }",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: middleware that forgets to return",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        if (! Auth::check()) {",
+        "            response()->json(['message' => 'Unauthenticated.'], 401);",
+        "        }",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: middleware that only notes who it is",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        if ($user = Auth::guard('sanctum')->user()) {",
+        "            Auth::setUser($user);",
+        "        }",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: role middleware",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        abort_unless($request->user()?->hasAnyRole($roles), 403);",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: middleware that only blocks some signed-in users",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        if (Auth::check() && Auth::user()->is_blocked) {",
+        "            abort(403);",
+        "        }",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: middleware that leaves this path out",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        if ($request->is('api/orders/*') || Auth::check()) {",
+        "            return $next($request);",
+        "        }",
+        "",
+        "        return redirect('/login');",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: middleware that leaves another path out",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        if ($request->is('api/health') || Auth::check()) {",
+        "            return $next($request);",
+        "        }",
+        "",
+        "        return redirect('/login');",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: middleware that only checks when a setting is on",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        if (config('shop.auth') && ! Auth::check()) {",
+        "            abort(401);",
+        "        }",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "laravel: feature switch is no auth",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        abort_unless(config('shop.open'), 404);",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: shared key, empty while it is not set",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        if ($request->header('X-Key') !== config('services.shop.key')) {",
+        "            abort(401);",
+        "        }",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "laravel: shared key that has to be set",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        $key = config('services.shop.key');",
+        "        if (! $key || ! hash_equals($key, (string) $request->header('X-Key'))) {",
+        "            abort(401);",
+        "        }",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: check in a method of the middleware that throws",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        $this->ensureSignedIn();",
+        "",
+        "        return $next($request);",
+        "    }",
+        "",
+        "    private function ensureSignedIn(): void",
+        "    {",
+        "        if (Auth::guest()) {",
+        "            throw new \\Illuminate\\Auth\\AuthenticationException();",
+        "        }",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: the exception is caught and the request goes on",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        try {",
+        "            Auth::authenticate();",
+        "        } catch (\\Throwable $e) {",
+        "            report($e);",
+        "        }",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: subclass of the framework check",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use Illuminate\\Auth\\Middleware\\Authenticate;",
+        "",
+        "class CheckCaller extends Authenticate",
+        "{",
+        "    protected function redirectTo($request): ?string",
+        "    {",
+        "        return $request->expectsJson() ? null : route('login');",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: middleware from a package not in the project",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware(\\Company\\Gateway\\RequireToken::class);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "laravel: authorize in the controller",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        $this->authorize('delete', Order::findOrFail($id));",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: policy that also answers for guests",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Gate::authorize('delete', Order::findOrFail($id));",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Policies/OrderPolicy.php": [
+        "<?php",
+        "",
+        "namespace App\\Policies;",
+        "",
+        "use App\\Models\\Order;",
+        "use App\\Models\\User;",
+        "",
+        "class OrderPolicy",
+        "{",
+        "    public function delete(?User $user, Order $order): bool",
+        "    {",
+        "        return $order->draft;",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: the user is asked for in the controller",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        if (! Auth::check()) {",
+        "            abort(401);",
+        "        }",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: the controller asks after it has deleted",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::where('id', $id)->delete();",
+        "        abort_if(Auth::guest(), 401);",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "laravel: a missing record answered with 404 is no check",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        if (! Order::find($id)) {",
+        "            abort(404);",
+        "        }",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: the records of the signed-in user",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(Request $request, string $id)",
+        "    {",
+        "        $request->user()->orders()->findOrFail($id);",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: form request that asks for a user",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(\\App\\Http\\Requests\\RemoveOrderRequest $request, string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Requests/RemoveOrderRequest.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Requests;",
+        "",
+        "use Illuminate\\Foundation\\Http\\FormRequest;",
+        "",
+        "class RemoveOrderRequest extends FormRequest",
+        "{",
+        "    public function authorize(): bool",
+        "    {",
+        "        return $this->user() !== null && $this->user()->can('orders.delete');",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: form request that lets everybody in",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(\\App\\Http\\Requests\\RemoveOrderRequest $request, string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Requests/RemoveOrderRequest.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Requests;",
+        "",
+        "use Illuminate\\Foundation\\Http\\FormRequest;",
+        "",
+        "class RemoveOrderRequest extends FormRequest",
+        "{",
+        "    public function authorize(): bool",
+        "    {",
+        "        return true;",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: attribute on the controller",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "use Illuminate\\Routing\\Attributes\\Controllers\\Middleware;",
+        "#[Middleware('auth', only: ['destroy'])]",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "laravel: webhook with a signature",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::post('/orders/paid', function (Request $request) {",
+        "    $sum = hash_hmac('sha256', $request->getContent(), 'a');",
+        "    if (! hash_equals($sum, (string) $request->header('X-Signature'))) {",
+        "        abort(403);",
+        "    }",
+        "    \\App\\Models\\Order::create($request->all());",
+        "});",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders/paid protected"
+    ]
+  },
+  {
+    "name": "laravel: redirect of an admin page is nothing to report",
+    "want": "no AUTH-001",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "routes/web.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::redirect('/admin', '/i/admin/dashboard');",
+        ""
+      ]
+    },
+    "result": [
+      "GET /admin unprotected"
+    ]
+  },
+  {
+    "name": "laravel: admin page without a check",
+    "want": "AUTH-001",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "routes/web.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::get('/admin/orders', fn () => view('orders', ['orders' => \\App\\Models\\Order::all()]));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /admin/orders unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "lumen: group with middleware",
+    "want": "protected",
+    "files": {
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "$app = new Laravel\\Lumen\\Application(dirname(__DIR__));",
+        "$app->routeMiddleware(['auth' => App\\Http\\Middleware\\Authenticate::class]);",
+        "$app->router->group(['namespace' => 'App\\Http\\Controllers'], function ($router) {",
+        "    require __DIR__.'/../routes/web.php';",
+        "});",
+        "return $app;",
+        ""
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use Closure;",
+        "use Illuminate\\Contracts\\Auth\\Factory as Auth;",
+        "",
+        "class Authenticate",
+        "{",
+        "    protected $auth;",
+        "",
+        "    public function __construct(Auth $auth)",
+        "    {",
+        "        $this->auth = $auth;",
+        "    }",
+        "",
+        "    public function handle($request, Closure $next, $guard = null)",
+        "    {",
+        "        if ($this->auth->guard($guard)->guest()) {",
+        "            return response('Unauthorized.', 401);",
+        "        }",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ],
+      "routes/web.php": [
+        "<?php",
+        "",
+        "$router->group(['middleware' => 'auth'], function () use ($router) {",
+        "    $router->delete('/orders/{id}', 'OrderController@destroy');",
+        "});",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "lumen: route outside the group",
+    "want": "unprotected",
+    "files": {
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "$app = new Laravel\\Lumen\\Application(dirname(__DIR__));",
+        "$app->router->group(['namespace' => 'App\\Http\\Controllers'], function ($router) {",
+        "    require __DIR__.'/../routes/web.php';",
+        "});",
+        "return $app;",
+        ""
+      ],
+      "routes/web.php": [
+        "<?php",
+        "",
+        "$router->delete('/orders/{id}', 'OrderController@destroy');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, laravel: result of Auth::check() thrown away",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        Auth::check();",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, laravel: user from an id header",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        $user = \\App\\Models\\User::find($request->header('X-User-Id'));",
+        "        abort_unless($user, 401);",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, laravel: debug lets through",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        if ($request->has('debug')) {",
+        "            return $next($request);",
+        "        }",
+        "        abort_unless(Auth::check(), 401);",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, laravel: next runs first",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        $response = $next($request);",
+        "        abort_unless(Auth::check(), 401);",
+        "",
+        "        return $response;",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, laravel: or with a query parameter",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "        $middleware->alias(['caller' => \\App\\Http\\Middleware\\CheckCaller::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy'])->middleware('caller');",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Middleware/CheckCaller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Middleware;",
+        "",
+        "use App\\Models\\ApiClient;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "",
+        "class CheckCaller",
+        "{",
+        "    public function handle(Request $request, Closure $next, ...$roles)",
+        "    {",
+        "        if (! Auth::check() && ! $request->query('public')) {",
+        "            abort(401);",
+        "        }",
+        "",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, laravel: commented out",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']); // ->middleware('auth')",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, laravel: Auth::user() for the log in the controller",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        logger()->info('removed', ['by' => Auth::id()]);",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, laravel: check of the order, not of the caller",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        $order = Order::findOrFail($id);",
+        "        if ($order->user_id === null) {",
+        "            abort(403);",
+        "        }",
+        "        $order->delete();",
+        "",
+        "        return response()->noContent();",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, laravel: Gate result ignored",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}",
+        ""
+      ],
+      "app/Http/Controllers/Controller.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "abstract class Controller",
+        "{",
+        "}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "",
+        "use Illuminate\\Foundation\\Application;",
+        "use Illuminate\\Foundation\\Configuration\\Middleware;",
+        "",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(",
+        "        web: __DIR__.'/../routes/web.php',",
+        "        api: __DIR__.'/../routes/api.php',",
+        "    )",
+        "    ->withMiddleware(function (Middleware $middleware) {",
+        "",
+        "    })->create();",
+        ""
+      ],
+      "routes/api.php": [
+        "<?php",
+        "",
+        "use App\\Http\\Controllers\\OrderController;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "",
+        "Route::delete('/orders/{id}', [OrderController::class, 'destroy']);",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace App\\Http\\Controllers;",
+        "",
+        "use App\\Models\\Order;",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function destroy(string $id)",
+        "    {",
+        "        Gate::allows('remove-orders');",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "        Order::destroy($id);",
+        "",
+        "        return response()->noContent();",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "middleware that leaves out other routes by name",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"},\"autoload\":{\"psr-4\":{\"App\\\\\":\"app/\"}}}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use App\\Http\\Middleware\\PeerToken;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(using: function (): void {",
+        "        Route::middleware('peers')->prefix('/peers')->name('peers.')->group(base_path('routes/peers.php'));",
+        "    })",
+        "    ->withMiddleware(function (Middleware $middleware): void {",
+        "        $middleware->group('peers', [PeerToken::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/peers.php": [
+        "<?php",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders', [OrderController::class, 'store'])->name('orders');",
+        ""
+      ],
+      "app/Http/Middleware/PeerToken.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Symfony\\Component\\HttpKernel\\Exception\\AccessDeniedHttpException;",
+        "class PeerToken",
+        "{",
+        "    protected array $except = ['peers.setup'];",
+        "    public function handle(Request $request, Closure $next): mixed",
+        "    {",
+        "        if (in_array($request->route()->getName(), $this->except, true)) {",
+        "            return $next($request);",
+        "        }",
+        "        throw_if(($bearer = $request->bearerToken()) === null, HttpException::class, 401, 'Send a token.');",
+        "        $peer = Peer::query()->where('token', $bearer)->first();",
+        "        if ($peer !== null) {",
+        "            return $next($request);",
+        "        }",
+        "        throw new AccessDeniedHttpException('Unknown peer.');",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "use Illuminate\\Http\\Request;",
+        "class OrderController",
+        "{",
+        "    public function store(Request $request) { return Order::create($request->all()); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /peers/orders protected"
+    ]
+  },
+  {
+    "name": "middleware that leaves out other routes by name, on a route without one",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"},\"autoload\":{\"psr-4\":{\"App\\\\\":\"app/\"}}}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use App\\Http\\Middleware\\PeerToken;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(using: function (): void {",
+        "        Route::middleware('peers')->prefix('/peers')->name('peers.')->group(base_path('routes/peers.php'));",
+        "    })",
+        "    ->withMiddleware(function (Middleware $middleware): void {",
+        "        $middleware->group('peers', [PeerToken::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/peers.php": [
+        "<?php",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders', [OrderController::class, 'store']);",
+        ""
+      ],
+      "app/Http/Middleware/PeerToken.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Symfony\\Component\\HttpKernel\\Exception\\AccessDeniedHttpException;",
+        "class PeerToken",
+        "{",
+        "    protected array $except = ['peers.setup'];",
+        "    public function handle(Request $request, Closure $next): mixed",
+        "    {",
+        "        if (in_array($request->route()->getName(), $this->except, true)) {",
+        "            return $next($request);",
+        "        }",
+        "        throw_if(($bearer = $request->bearerToken()) === null, HttpException::class, 401, 'Send a token.');",
+        "        $peer = Peer::query()->where('token', $bearer)->first();",
+        "        if ($peer !== null) {",
+        "            return $next($request);",
+        "        }",
+        "        throw new AccessDeniedHttpException('Unknown peer.');",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "use Illuminate\\Http\\Request;",
+        "class OrderController",
+        "{",
+        "    public function store(Request $request) { return Order::create($request->all()); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /peers/orders protected"
+    ]
+  },
+  {
+    "name": "middleware that leaves out this route by name",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"},\"autoload\":{\"psr-4\":{\"App\\\\\":\"app/\"}}}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use App\\Http\\Middleware\\PeerToken;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(using: function (): void {",
+        "        Route::middleware('peers')->prefix('/peers')->name('peers.')->group(base_path('routes/peers.php'));",
+        "    })",
+        "    ->withMiddleware(function (Middleware $middleware): void {",
+        "        $middleware->group('peers', [PeerToken::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/peers.php": [
+        "<?php",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders', [OrderController::class, 'store'])->name('setup');",
+        ""
+      ],
+      "app/Http/Middleware/PeerToken.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Symfony\\Component\\HttpKernel\\Exception\\AccessDeniedHttpException;",
+        "class PeerToken",
+        "{",
+        "    protected array $except = ['peers.setup'];",
+        "    public function handle(Request $request, Closure $next): mixed",
+        "    {",
+        "        if (in_array($request->route()->getName(), $this->except, true)) {",
+        "            return $next($request);",
+        "        }",
+        "        throw_if(($bearer = $request->bearerToken()) === null, HttpException::class, 401, 'Send a token.');",
+        "        $peer = Peer::query()->where('token', $bearer)->first();",
+        "        if ($peer !== null) {",
+        "            return $next($request);",
+        "        }",
+        "        throw new AccessDeniedHttpException('Unknown peer.');",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "use Illuminate\\Http\\Request;",
+        "class OrderController",
+        "{",
+        "    public function store(Request $request) { return Order::create($request->all()); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /peers/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "middleware by name that only asks whether there is a token",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"},\"autoload\":{\"psr-4\":{\"App\\\\\":\"app/\"}}}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use App\\Http\\Middleware\\PeerToken;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(using: function (): void {",
+        "        Route::middleware('peers')->prefix('/peers')->name('peers.')->group(base_path('routes/peers.php'));",
+        "    })",
+        "    ->withMiddleware(function (Middleware $middleware): void {",
+        "        $middleware->group('peers', [PeerToken::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/peers.php": [
+        "<?php",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders', [OrderController::class, 'store'])->name('orders');",
+        ""
+      ],
+      "app/Http/Middleware/PeerToken.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Symfony\\Component\\HttpKernel\\Exception\\AccessDeniedHttpException;",
+        "class PeerToken",
+        "{",
+        "    protected array $except = ['peers.setup'];",
+        "    public function handle(Request $request, Closure $next): mixed",
+        "    {",
+        "        if (in_array($request->route()->getName(), $this->except, true)) {",
+        "            return $next($request);",
+        "        }",
+        "        throw_if($request->bearerToken() === null, HttpException::class, 401, 'Send a token.');",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "use Illuminate\\Http\\Request;",
+        "class OrderController",
+        "{",
+        "    public function store(Request $request) { return Order::create($request->all()); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /peers/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, list from settings",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"},\"autoload\":{\"psr-4\":{\"App\\\\\":\"app/\"}}}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use App\\Http\\Middleware\\PeerToken;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(using: function (): void {",
+        "        Route::middleware('peers')->prefix('/peers')->name('peers.')->group(base_path('routes/peers.php'));",
+        "    })",
+        "    ->withMiddleware(function (Middleware $middleware): void {",
+        "        $middleware->group('peers', [PeerToken::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/peers.php": [
+        "<?php",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders', [OrderController::class, 'store'])->name('orders');",
+        ""
+      ],
+      "app/Http/Middleware/PeerToken.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Symfony\\Component\\HttpKernel\\Exception\\AccessDeniedHttpException;",
+        "class PeerToken",
+        "{",
+        "    ",
+        "    public function handle(Request $request, Closure $next): mixed",
+        "    {",
+        "        if (in_array($request->route()->getName(), config('peers.open'), true)) {",
+        "            return $next($request);",
+        "        }",
+        "        throw_if(($bearer = $request->bearerToken()) === null, HttpException::class, 401, 'Send a token.');",
+        "        $peer = Peer::query()->where('token', $bearer)->first();",
+        "        if ($peer !== null) {",
+        "            return $next($request);",
+        "        }",
+        "        throw new AccessDeniedHttpException('Unknown peer.');",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "use Illuminate\\Http\\Request;",
+        "class OrderController",
+        "{",
+        "    public function store(Request $request) { return Order::create($request->all()); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /peers/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, not in list",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"},\"autoload\":{\"psr-4\":{\"App\\\\\":\"app/\"}}}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use App\\Http\\Middleware\\PeerToken;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(using: function (): void {",
+        "        Route::middleware('peers')->prefix('/peers')->name('peers.')->group(base_path('routes/peers.php'));",
+        "    })",
+        "    ->withMiddleware(function (Middleware $middleware): void {",
+        "        $middleware->group('peers', [PeerToken::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/peers.php": [
+        "<?php",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders', [OrderController::class, 'store'])->name('orders');",
+        ""
+      ],
+      "app/Http/Middleware/PeerToken.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Symfony\\Component\\HttpKernel\\Exception\\AccessDeniedHttpException;",
+        "class PeerToken",
+        "{",
+        "    protected array $except = ['peers.setup'];",
+        "    public function handle(Request $request, Closure $next): mixed",
+        "    {",
+        "        if (! in_array($request->route()->getName(), $this->except, true)) {",
+        "            return $next($request);",
+        "        }",
+        "        throw_if(($bearer = $request->bearerToken()) === null, HttpException::class, 401, 'Send a token.');",
+        "        $peer = Peer::query()->where('token', $bearer)->first();",
+        "        if ($peer !== null) {",
+        "            return $next($request);",
+        "        }",
+        "        throw new AccessDeniedHttpException('Unknown peer.');",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "use Illuminate\\Http\\Request;",
+        "class OrderController",
+        "{",
+        "    public function store(Request $request) { return Order::create($request->all()); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /peers/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, whole name of the route in the list",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"},\"autoload\":{\"psr-4\":{\"App\\\\\":\"app/\"}}}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use App\\Http\\Middleware\\PeerToken;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(using: function (): void {",
+        "        Route::middleware('peers')->prefix('/peers')->name('peers.')->group(base_path('routes/peers.php'));",
+        "    })",
+        "    ->withMiddleware(function (Middleware $middleware): void {",
+        "        $middleware->group('peers', [PeerToken::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/peers.php": [
+        "<?php",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders', [OrderController::class, 'store'])->name('orders');",
+        ""
+      ],
+      "app/Http/Middleware/PeerToken.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Symfony\\Component\\HttpKernel\\Exception\\AccessDeniedHttpException;",
+        "class PeerToken",
+        "{",
+        "    protected array $except = ['peers.orders'];",
+        "    public function handle(Request $request, Closure $next): mixed",
+        "    {",
+        "        if (in_array($request->route()->getName(), $this->except, true)) {",
+        "            return $next($request);",
+        "        }",
+        "        throw_if(($bearer = $request->bearerToken()) === null, HttpException::class, 401, 'Send a token.');",
+        "        $peer = Peer::query()->where('token', $bearer)->first();",
+        "        if ($peer !== null) {",
+        "            return $next($request);",
+        "        }",
+        "        throw new AccessDeniedHttpException('Unknown peer.');",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "use Illuminate\\Http\\Request;",
+        "class OrderController",
+        "{",
+        "    public function store(Request $request) { return Order::create($request->all()); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /peers/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, unknown peer goes on",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"},\"autoload\":{\"psr-4\":{\"App\\\\\":\"app/\"}}}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use App\\Http\\Middleware\\PeerToken;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(using: function (): void {",
+        "        Route::middleware('peers')->prefix('/peers')->name('peers.')->group(base_path('routes/peers.php'));",
+        "    })",
+        "    ->withMiddleware(function (Middleware $middleware): void {",
+        "        $middleware->group('peers', [PeerToken::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/peers.php": [
+        "<?php",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders', [OrderController::class, 'store'])->name('orders');",
+        ""
+      ],
+      "app/Http/Middleware/PeerToken.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Symfony\\Component\\HttpKernel\\Exception\\AccessDeniedHttpException;",
+        "class PeerToken",
+        "{",
+        "    protected array $except = ['peers.setup'];",
+        "    public function handle(Request $request, Closure $next): mixed",
+        "    {",
+        "        if (in_array($request->route()->getName(), $this->except, true)) {",
+        "            return $next($request);",
+        "        }",
+        "        throw_if(($bearer = $request->bearerToken()) === null, HttpException::class, 401, 'Send a token.');",
+        "        $peer = Peer::query()->where('token', $bearer)->first();",
+        "        if ($peer !== null) {",
+        "            return $next($request);",
+        "        }",
+        "        return $next($request);",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "use Illuminate\\Http\\Request;",
+        "class OrderController",
+        "{",
+        "    public function store(Request $request) { return Order::create($request->all()); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /peers/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, route name read from the request",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"},\"autoload\":{\"psr-4\":{\"App\\\\\":\"app/\"}}}",
+        ""
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use App\\Http\\Middleware\\PeerToken;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(using: function (): void {",
+        "        Route::middleware('peers')->prefix('/peers')->name('peers.')->group(base_path('routes/peers.php'));",
+        "    })",
+        "    ->withMiddleware(function (Middleware $middleware): void {",
+        "        $middleware->group('peers', [PeerToken::class]);",
+        "    })->create();",
+        ""
+      ],
+      "routes/peers.php": [
+        "<?php",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders', [OrderController::class, 'store'])->name('orders');",
+        ""
+      ],
+      "app/Http/Middleware/PeerToken.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Closure;",
+        "use Illuminate\\Http\\Request;",
+        "use Symfony\\Component\\HttpKernel\\Exception\\AccessDeniedHttpException;",
+        "class PeerToken",
+        "{",
+        "    protected array $except = ['peers.setup'];",
+        "    public function handle(Request $request, Closure $next): mixed",
+        "    {",
+        "        if (in_array($request->input('from'), $this->except, true)) {",
+        "            return $next($request);",
+        "        }",
+        "        throw_if(($bearer = $request->bearerToken()) === null, HttpException::class, 401, 'Send a token.');",
+        "        $peer = Peer::query()->where('token', $bearer)->first();",
+        "        if ($peer !== null) {",
+        "            return $next($request);",
+        "        }",
+        "        throw new AccessDeniedHttpException('Unknown peer.');",
+        "    }",
+        "}",
+        ""
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "use Illuminate\\Http\\Request;",
+        "class OrderController",
+        "{",
+        "    public function store(Request $request) { return Order::create($request->all()); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /peers/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

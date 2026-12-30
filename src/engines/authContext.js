@@ -27,7 +27,7 @@ import { createPyDependencies, pyDependencyList, resolvePyModule } from './fasta
  * called `author` are not authentication.
  */
 export const AUTH_IDENT = new RegExp([
-  '\\b(?:require|ensure|verify|check|is|has|must|needs?|with|only)_?(?:auth\\w*|login|logged\\w*|user|admin\\w*|token|jwt|session|role\\w*|signed\\w*|perm\\w*|scope\\w*|access\\w*|api_?key|member\\w*|owner\\w*|org\\w*|platform\\w*)\\b',
+  '\\b(?:require|ensure|verify|check|is|has|must|needs?|with|only)_?(?:auth\\w*|login|logged\\w*|user|admin\\w*|token|jwt|session|role\\w*|signed\\w*|perm\\w*|capabilit\\w*|scope\\w*|access\\w*|api_?key|member\\w*|owner\\w*|org\\w*|platform\\w*)\\b',
   // validateUser is usually an input validator; validateToken / validateSession are auth
   '\\bvalidate_?(?:auth\\w*|token|jwt|session|api_?key|access_?token|id_?token)\\b',
   // requireJwtAuth, ensureSessionAuth
@@ -72,8 +72,10 @@ export const NON_ENFORCING = /optional|\bensure_?(?:logged_?out|not_?logged_?in|
 // Deliberately narrow: validateUserInput(), authorizePayment(), checkUserExists() and ensureUser(email) are not auth.
 const ENFORCING_CALL = new RegExp([
   '\\b(?:require|ensure|verify|must)_?(?:jwt|token|bearer|session|cookie|user|api_?key|basic|admin)_?auth(?:entication|orization)?\\s*\\(',
-  '\\b(?:require|ensure|assert|must|protect|deny)_?(?:auth\\w*|login|logged_?in|user|users|admin|admins|token|jwt|session|roles?|signed_?in|perms?|permissions?|scopes?|access|api_?key|member(?:ship)?|owner(?:ship)?|caller|identity|id_?token)\\s*\\(',
+  '\\b(?:require|ensure|assert|must|protect|deny)_?(?:auth\\w*|login|logged_?in|user|users|admin|admins|token|jwt|session|roles?|signed_?in|perms?|permissions?|capabilit(?:y|ies)|scopes?|access|api_?key|member(?:ship)?|owner(?:ship)?|caller|identity|id_?token)\\s*\\(',
   '\\bcheck_?(?:auth\\w*|login|logged_?in|admin|token|jwt|session|roles?|perms?|permissions?|scopes?|access|api_?key)\\s*\\(',
+  // requireUserId(request), requireUserSession(event): Remix and Nuxt
+  '\\brequire_?(?:user|account)_?(?:session|id)\\s*\\(',
   '\\b(?:authenticate|authorize)(?:_?(?:request|user|caller|token|jwt|admin|roles?|access))?\\s*\\(',
   '\\.protect\\s*\\(', '\\bredirectToSignIn\\s*\\('
 ].join('|'), 'gi');
@@ -83,7 +85,7 @@ const VERIFY_CALL = /\bverify_?(?:auth\w*|token|jwt|session|id_?token|access_?to
 // Reads who the caller is
 const AUTH_CALL = new RegExp('(?:' + AUTH_IDENT.source + ')[\\w.]*\\s*\\(', 'i');
 export const IDENTITY_CALL = /\b(?:getServerSession|getToken|getSession|currentUser|getUser|getCurrentUser|getAuth|getClaims|getUserFromToken|getLoginSession|validateSession|validateRequest|verifySession)\s*\(|\bsupabase\.auth\.get(?:User|Session|Claims)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(/;
-const IDENTITY_REF = /\b(?:req|request|ctx|context)\.(?:user|auth|isAuthenticated|oidc|session\??\.(?:user\w*|uid|passport|loggedin|loggedIn|isLoggedIn|authenticated|isAuthenticated))\b|\bsession\??\.(?:isLoggedIn|loggedIn|loggedin|isAuthenticated|authenticated|userId|user_id|uid)\b|\bctx\.state\.user\b|\breq\.isAuthenticated\s*\(|\bsession\??\.user\b|\bUser\.Identity\b|\bClaimsPrincipal\b|\bHttpContext\.User\b/;
+const IDENTITY_REF = /\b(?:req|request|ctx|context)\.(?:user|auth|isAuthenticated|oidc|session\??\.(?:user\w*|uid|passport|loggedin|loggedIn|isLoggedIn|authenticated|isAuthenticated))\b|\bsession\??\.(?:isLoggedIn|loggedIn|loggedin|isAuthenticated|authenticated|userId|user_id|uid)\b|\bctx\.state\.user\b|\blocals\.(?:user|session|auth)\b|\bevent\.context\.(?:user|session|auth)\b|\breq\.isAuthenticated\s*\(|\bsession\??\.user\b|\bUser\.Identity\b|\bClaimsPrincipal\b|\bHttpContext\.User\b/;
 // A raw credential (header / cookie). Its mere presence proves nothing; comparing it to a secret does.
 const CREDENTIAL_REF = /\b(?:req|request)\.headers\.authorization\b|headers(?:\(\))?\.get\(\s*['"](?:authorization|x-api-key)['"]|headers\[\s*['"](?:authorization|x-api-key)['"]\s*\]|cookies\.get\(\s*['"][^'"]*(?:session|token|auth|jwt|sid)[^'"]*['"]/i;
 const HEADER_CREDENTIAL = CREDENTIAL_REF;
@@ -109,7 +111,9 @@ export function identityVariables(skel) {
     // getAuth().getUser(uid): any call in the chain that is given a record key makes it a lookup
     const lookup = [...rhs.matchAll(/[\w$.]+\s*\(([^()]*)\)/g)].some(c => LOOKUP_ARGS.test(c[1])) || REQUEST_DATA.test(rhs);
     const isIdentity = (IDENTITY_CALL.test(rhs) || AUTH_CALL.test(rhs) || IDENTITY_REF.test(rhs)) && !lookup;
-    if (!isIdentity) continue;
+    // const userId = session.get('userId'): a signed cookie session
+    const kept = /^\s*(?:\w*[sS]ession)\s*\??\.\s*get\s*\(/.test(rhs) && /^(?:user|account)(?:_?id)?$|^(?:uid|auth)$/i.test(m[1]);
+    if (!isIdentity && !kept) continue;
     for (const id of patternBindings(m[1])) vars.add(id);
   }
   // let session; ... session = await auth(): empty until the caller is known
@@ -260,6 +264,45 @@ export function surely(skel, codeText = skel) {
     if (/^\s*else\b/.test(skel.slice(end, end + 200))) continue;
     if (AUTH_CONDITION.test(skel.slice(o, c + 1)) || AUTH_REFUSAL.test(codeText.slice(k, end))) continue;
     out = out.slice(0, k) + out.slice(k, end).replace(/[^\n{}]/g, ' ') + out.slice(end);
+  }
+  return out;
+}
+
+const CREDENTIAL_WORD = /(?<![\w$])(?:\w*_?token|api_?key|\w*(?:hashed|hash)_?(?:key|token)|key_?hash|session_?(?:id|token|key)|(?:key|token)_?(?:hash|digest)|jwt|bearer|authorization\w*)(?![\w$])/i;
+const REQUEST_INPUT = /\b(?:params?|query|searchParams|body|input|json|formData|valid|parsed?)\b/;
+const ISSUES = /(?:^|\.)(?:create|generate|send|store|save|insert|update|delete|remove|revoke|sign|encode|encrypt|hash|set|issue|log\w*)/i;
+
+/** True when an argument list uses something the caller sent as data: params.token, or a variable read from it. */
+export function usesRequestData(skel, args) {
+  if (REQUEST_INPUT.test(args)) return true;
+  return [...args.matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*/g)].some(([name]) => {
+    const word = name.replace(/\$/g, '\\$');
+    const from = skel.match(new RegExp(`\\b(?:const|let|var)\\s+(?:${word}|\\{[^{}]*(?<![\\w$])${word}(?![\\w$])[^{}]*\\})\\s*=(?![=>])\\s*([^;\\n]*)`));
+    return Boolean(from) && REQUEST_INPUT.test(from[1]);
+  });
+}
+
+/**
+ * Records looked up by the credential of the request, where a missing one is refused in so many words:
+ *   const key = await db.apiKey.findFirst({ where: { token: hash(token) } }); if (!key) throw new HttpError(401)
+ * A token from the path or the body, such as that of an invitation, is not one of them.
+ */
+export function credentialRecords(skel, codeText = skel) {
+  const out = [];
+  for (const m of skel.matchAll(/\b(?:const|let|var)\s+(\{[^=;]*\}|[A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=(?![=>])\s*await\s+([A-Za-z_$][\w$]*(?:\s*\.\s*[\w$]+)*)\s*\(/g)) {
+    if (ISSUES.test(m[2].replace(/\s+/g, ''))) continue;
+    const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
+    const args = skel.slice(o + 1, c);
+    if (!CREDENTIAL_WORD.test(args) || usesRequestData(skel, args)) continue;
+    for (const name of patternBindings(m[1])) {
+      const test = new RegExp(`\\bif\\s*\\(\\s*(?:!\\s*${name.replace(/\$/g, '\\$')}(?![\\w$])|${name.replace(/\$/g, '\\$')}\\s*===?\\s*(?:null|undefined)\\b)`, 'g');
+      for (const t of skel.slice(c).matchAll(test)) {
+        const close = balancedRange(skel, skel.indexOf('(', c + t.index))[1];
+        const k = close + 1 + skel.slice(close + 1).search(/\S/);
+        const branch = skel[k] === '{' ? codeText.slice(k, balancedRange(skel, k)[1]) : codeText.slice(k, k + 200).split(/;|\n/)[0];
+        if (/\b40[13]\b|unauthori[sz]ed|unauthenticated|forbidden/i.test(branch)) { out.push(name); break; }
+      }
+    }
   }
   return out;
 }

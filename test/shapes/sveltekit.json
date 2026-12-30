@@ -1,0 +1,517 @@
+[
+  {
+    "name": "sveltekit: +server without a check",
+    "want": "unprotected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "sveltekit: +server that throws 401",
+    "want": "protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    if (!event.locals.user) throw error(401, 'Sign in');",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "sveltekit: error(401) without throw (SvelteKit 2)",
+    "want": "protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    if (!event.locals.user) error(401, 'Sign in');",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "sveltekit: user only read for the log",
+    "want": "unprotected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    if (event.locals.user) console.log(event.locals.user.id);",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "sveltekit: hook refuses everything under /api",
+    "want": "protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ],
+      "src/hooks.server.ts": [
+        "import { redirect, error } from '@sveltejs/kit';",
+        "export const handle = async ({ event, resolve }) => {",
+        "  event.locals.user = await getUser(event.cookies.get('session'));",
+        "  if (event.url.pathname.startsWith('/api') && !event.locals.user) {",
+        "    throw error(401, 'Sign in');",
+        "  }",
+        "  return resolve(event);",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "sveltekit: hook covers another path",
+    "want": "unprotected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ],
+      "src/hooks.server.ts": [
+        "import { redirect, error } from '@sveltejs/kit';",
+        "export const handle = async ({ event, resolve }) => {",
+        "  event.locals.user = await getUser(event.cookies.get('session'));",
+        "  if (event.url.pathname.startsWith('/admin') && !event.locals.user) {",
+        "    throw redirect(303, '/login');",
+        "  }",
+        "  return resolve(event);",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "sveltekit: hook that only fills locals",
+    "want": "unprotected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ],
+      "src/hooks.server.ts": [
+        "import { redirect, error } from '@sveltejs/kit';",
+        "export const handle = async ({ event, resolve }) => {",
+        "  event.locals.user = await getUser(event.cookies.get('session'));",
+        "  return resolve(event);",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "sveltekit: hook that hands over to a function of $lib",
+    "want": "protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ],
+      "src/hooks.server.ts": [
+        "import { handleRequest } from '$lib/server/hooks';",
+        "export const handle = async (input) => handleRequest(input);",
+        ""
+      ],
+      "src/lib/server/hooks.ts": [
+        "import { error } from '@sveltejs/kit';",
+        "export async function handleRequest({ event, resolve }) {",
+        "  const user = await getUser(event.cookies.get('session'));",
+        "  if (event.url.pathname.startsWith('/api/') && !user) {",
+        "    throw error(401, 'Sign in');",
+        "  }",
+        "  event.locals.user = user;",
+        "  return resolve(event);",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "sveltekit: helper from $lib",
+    "want": "protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "import { requireStaff } from '$lib/server/auth';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    await requireStaff(event);",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ],
+      "src/lib/server/auth.ts": [
+        "import { error } from '@sveltejs/kit';",
+        "export async function requireStaff(event) {",
+        "  if (!event.locals.user) throw error(401, 'Sign in');",
+        "  if (event.locals.user.role !== 'staff') throw error(403, 'Staff only');",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "sveltekit: form action without a check",
+    "want": "unprotected",
+    "files": {
+      "src/routes/orders/+page.server.ts": [
+        "import type { Actions } from './$types';",
+        "export const actions: Actions = {",
+        "  remove: async ({ request }) => {",
+        "    const form = await request.formData();",
+        "    await db.order.delete({ where: { id: form.get('id') } });",
+        "  }",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders?/remove unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "sveltekit: form action that redirects to the login page",
+    "want": "protected",
+    "files": {
+      "src/routes/orders/+page.server.ts": [
+        "import { redirect } from '@sveltejs/kit';",
+        "export const actions = {",
+        "  remove: async ({ request, locals }) => {",
+        "    if (!locals.user) throw redirect(303, '/login');",
+        "    const form = await request.formData();",
+        "    await db.order.delete({ where: { id: form.get('id') } });",
+        "  }",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders?/remove protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "sveltekit: a check in the layout does not cover the action",
+    "want": "not protected",
+    "files": {
+      "src/routes/orders/+page.server.ts": [
+        "export const actions = {",
+        "  remove: async ({ request }) => {",
+        "    const form = await request.formData();",
+        "    await db.order.delete({ where: { id: form.get('id') } });",
+        "  }",
+        "};",
+        ""
+      ],
+      "src/routes/orders/+layout.server.ts": [
+        "import { redirect } from '@sveltejs/kit';",
+        "export const load = async ({ locals }) => {",
+        "  if (!locals.user) throw redirect(303, '/login');",
+        "  return { user: locals.user };",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders?/remove unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, sveltekit: delete before the check",
+    "want": "not protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    await db.audit.create({ data: {} });",
+        "    await db.order.deleteMany({});",
+        "    if (!event.locals.user) throw error(401, 'Sign in');",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, sveltekit: 401 made but not returned",
+    "want": "not protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    if (!event.locals.user) json({ message: 'Sign in' }, { status: 401 });",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, sveltekit: hook with an or",
+    "want": "not protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ],
+      "src/hooks.server.ts": [
+        "import { redirect, error } from '@sveltejs/kit';",
+        "export const handle = async ({ event, resolve }) => {",
+        "  event.locals.user = await getUser(event.cookies.get('session'));",
+        "  if (event.url.pathname.startsWith('/api') && !event.locals.user && !event.url.searchParams.has('guest')) throw error(401);",
+        "  return resolve(event);",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, sveltekit: hook only for POST",
+    "want": "not protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ],
+      "src/hooks.server.ts": [
+        "import { redirect, error } from '@sveltejs/kit';",
+        "export const handle = async ({ event, resolve }) => {",
+        "  event.locals.user = await getUser(event.cookies.get('session'));",
+        "  if (event.url.pathname.startsWith('/api') && event.request.method === 'POST' && !event.locals.user) throw error(401);",
+        "  return resolve(event);",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, sveltekit: only a cookie has to be there",
+    "want": "not protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    if (!event.cookies.get('session')) throw error(401);",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, sveltekit: check inside an if about the body",
+    "want": "not protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    const { strict } = await event.request.json();",
+        "    if (strict) {",
+        "      if (!event.locals.user) throw error(401);",
+        "    }",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, sveltekit: hook with a public test that is not read",
+    "want": "not protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ],
+      "src/hooks.server.ts": [
+        "import { redirect, error } from '@sveltejs/kit';",
+        "export const handle = async ({ event, resolve }) => {",
+        "  event.locals.user = await getUser(event.cookies.get('session'));",
+        "  if (isPublic(event)) return resolve(event);",
+        "  if (!event.locals.user) throw error(401);",
+        "  return resolve(event);",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, sveltekit: hook wraps the check in try",
+    "want": "not protected",
+    "files": {
+      "src/routes/api/orders/[id]/+server.ts": [
+        "import { json, error } from '@sveltejs/kit';",
+        "import type { RequestHandler } from './$types';",
+        "export const DELETE: RequestHandler = async (event) => {",
+        "    await db.order.delete({ where: { id: event.params.id } });",
+        "    return new Response(null, { status: 204 });",
+        "};",
+        ""
+      ],
+      "src/hooks.server.ts": [
+        "import { redirect, error } from '@sveltejs/kit';",
+        "export const handle = async ({ event, resolve }) => {",
+        "  event.locals.user = await getUser(event.cookies.get('session'));",
+        "  try {",
+        "    if (!event.locals.user) throw error(401);",
+        "  } catch (e) {",
+        "    console.error(e);",
+        "  }",
+        "  return resolve(event);",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/:id unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-003 HIGH LOW"
+    ]
+  }
+]

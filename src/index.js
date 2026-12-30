@@ -17,6 +17,7 @@ import { buildProjectAuthContext } from './engines/authContext.js';
 import { scanOsv } from './engines/osvScanner.js';
 import { scanConnexion } from './engines/connexionScanner.js';
 import { scanDjango } from './engines/djangoScanner.js';
+import { scanFrameworks } from './engines/frameworks/index.js';
 import { DEPENDENCY_FILES } from './engines/dependencies.js';
 
 const JS_SOURCE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
@@ -24,10 +25,7 @@ const JS_SOURCE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
 // Frameworks whose routing AuthWarden does not model. A project built on one gets a LIMITED row
 // in the coverage scorecard, so "no findings" is not read as "no unprotected routes".
 const PARTIAL_FRAMEWORKS = [
-  { target: 'NestJS', exts: JS_SOURCE_EXTS, signal: /['"]@nestjs\/(?:common|core)['"]/, detail: 'Controllers & guards not analysed: no route inventory or missing-auth findings' },
-  { target: 'Connexion', exts: new Set(['.py']), signal: /^\s*(?:from|import)\s+connexion\b/m, detail: 'Routes and auth read from the OpenAPI spec and handlers; object-level checks by pattern only' },
-  { target: 'Koa', exts: JS_SOURCE_EXTS, signal: /['"](?:koa|@koa\/router|koa-router)['"]/, detail: 'Routes read Express-style; Koa middleware not modelled' },
-  { target: 'Hono', exts: JS_SOURCE_EXTS, signal: /['"]hono['"]/, detail: 'Routes read Express-style; Hono middleware not modelled' }
+  { target: 'Connexion', exts: new Set(['.py']), signal: /^\s*(?:from|import)\s+connexion\b/m, detail: 'Routes and auth read from the OpenAPI spec and handlers; object-level checks by pattern only' }
 ];
 
 /** Masks secrets (as found by the secret scanner) in the snippets and data-flow code of every other finding. */
@@ -163,6 +161,9 @@ export async function runScan(targetPath = '.', options = {}) {
   // Upstream auth (Next.js middleware, ASP.NET fallback policy, Spring filter chain) + route inventory
   const authCtx = { project: buildProjectAuthContext(files, options), routes: [] };
 
+  // 0. Frameworks with an engine of their own; the scanner below skips the routes they have read
+  allFindings.push(...scanFrameworks(files, authCtx));
+
   for (const file of files) {
     // 1. API & Auth Scanner
     if (['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.py', '.cs', '.java'].includes(file.ext)) {
@@ -236,7 +237,7 @@ export async function runScan(targetPath = '.', options = {}) {
   // 10. Custom organisation rules (rules/*.json or options.rulesDir).
   // They live in the scanned repository, so they are validated, run in a worker with a
   // time limit, and skipped entirely in untrusted mode unless a rules directory was given.
-  const warnings = [];
+  const warnings = (authCtx.failed || []).map(f => `The routes of ${f.engine} could not be read (${f.message}); they are missing from this report. Please open an issue.`);
   if (!options.untrusted || options.rulesDir) {
     const rulesDir = path.resolve(rootDir, options.rulesDir || 'rules');
     const loaded = loadCustomRules(rulesDir);
@@ -360,14 +361,14 @@ export async function runScan(targetPath = '.', options = {}) {
     coverageScorecard.push({
       target: 'Go',
       status: 'ACTIVE',
-      detail: 'SAST rules'
+      detail: 'Auth (net/http, Gin, Echo, Fiber, chi, gorilla/mux) & SAST rules'
     });
   }
   if (detectedExts.has('.php')) {
     coverageScorecard.push({
       target: 'PHP',
       status: 'ACTIVE',
-      detail: 'SAST rules'
+      detail: 'Auth (Laravel, Lumen) & SAST rules'
     });
   }
   if (detectedExts.has('.dart') || files.some(f => f.name === 'pubspec.yaml')) {
@@ -388,7 +389,7 @@ export async function runScan(targetPath = '.', options = {}) {
     coverageScorecard.push({
       target: 'Ruby',
       status: 'LIMITED',
-      detail: 'Secrets & IaC only (SAST in roadmap)'
+      detail: 'Auth (Rails), secrets & IaC (SAST in roadmap)'
     });
   }
 

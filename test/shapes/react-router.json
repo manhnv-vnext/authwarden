@@ -1,0 +1,895 @@
+[
+  {
+    "name": "react router: action without a check",
+    "want": "unprotected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "react router: requireUserId(request)",
+    "want": "protected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "import { requireUserId } from '~/session.server';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  await requireUserId(request);",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "app/session.server.ts": [
+        "import { redirect } from 'react-router';",
+        "export async function requireUserId(request: Request) {",
+        "  const session = await storage.getSession(request.headers.get('cookie'));",
+        "  const userId = session.get('userId');",
+        "  if (!userId) throw redirect('/login');",
+        "  return userId;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id protected"
+    ]
+  },
+  {
+    "name": "react router: requireUserId() without await",
+    "want": "not protected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "import { requireUserId } from '~/session.server';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  requireUserId(request);",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "app/session.server.ts": [
+        "import { redirect } from 'react-router';",
+        "export async function requireUserId(request: Request) {",
+        "  const session = await storage.getSession(request.headers.get('cookie'));",
+        "  const userId = session.get('userId');",
+        "  if (!userId) throw redirect('/login');",
+        "  return userId;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "react router: the loader is checked, the action is not",
+    "want": "AUTH-002",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        "export async function loader({ request }) {",
+        "  await requireUserId(request);",
+        "  return db.order.findMany();",
+        "}",
+        ""
+      ],
+      "app/session.server.ts": [
+        "import { redirect } from 'react-router';",
+        "export async function requireUserId(request: Request) {",
+        "  const session = await storage.getSession(request.headers.get('cookie'));",
+        "  const userId = session.get('userId');",
+        "  if (!userId) throw redirect('/login');",
+        "  return userId;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders/:id protected",
+      "POST /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "react router: the loader of a parent does not cover the action",
+    "want": "AUTH-002",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "app/routes/orders.tsx": [
+        "import { requireUserId } from '~/session.server';",
+        "export async function loader({ request }) {",
+        "  await requireUserId(request);",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "app/session.server.ts": [
+        "import { redirect } from 'react-router';",
+        "export async function requireUserId(request: Request) {",
+        "  const session = await storage.getSession(request.headers.get('cookie'));",
+        "  const userId = session.get('userId');",
+        "  if (!userId) throw redirect('/login');",
+        "  return userId;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders protected",
+      "POST /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "react router: middleware of a parent route",
+    "want": "protected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "app/routes/orders.tsx": [
+        "import { redirect } from 'react-router';",
+        "export const middleware = [",
+        "  async ({ request, context }, next) => {",
+        "    const user = await getUserFromSession(request);",
+        "    if (!user) throw redirect('/login');",
+        "    context.set(userContext, user);",
+        "    return next();",
+        "  },",
+        "];",
+        "export default function Orders() {",
+        "  return null;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "react router: middleware of a sibling route",
+    "want": "unprotected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "app/routes/admin.tsx": [
+        "import { redirect } from 'react-router';",
+        "export const middleware = [",
+        "  async ({ request }, next) => {",
+        "    const user = await getUserFromSession(request);",
+        "    if (!user) throw redirect('/login');",
+        "    return next();",
+        "  },",
+        "];",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "react router: a layout in routes.ts with middleware",
+    "want": "protected",
+    "files": {
+      "app/routes.ts": [
+        "import { type RouteConfig, layout, route, prefix } from '@react-router/dev/routes';",
+        "export default [",
+        "  layout('./layouts/signed-in.tsx', [",
+        "    ...prefix('orders', [route(':id', './orders/remove.tsx')]),",
+        "  ]),",
+        "] satisfies RouteConfig;",
+        ""
+      ],
+      "app/orders/remove.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "app/layouts/signed-in.tsx": [
+        "import { redirect } from 'react-router';",
+        "export const middleware = [",
+        "  async ({ request }, next) => {",
+        "    const user = await getUserFromSession(request);",
+        "    if (!user) throw redirect('/login');",
+        "    return next();",
+        "  },",
+        "];",
+        ""
+      ]
+    },
+    "result": [
+      "POST /:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "react router: route builder that authenticates before the handler",
+    "want": "protected",
+    "files": {
+      "app/routes/api.orders.ts": [
+        "import { createActionRoute } from '~/builder.server';",
+        "export const { action, loader } = createActionRoute({ method: 'DELETE' }, async ({ body }) => {",
+        "  await db.order.delete({ where: { id: body.id } });",
+        "  return Response.json({ ok: true });",
+        "});",
+        ""
+      ],
+      "app/builder.server.ts": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export function createActionRoute(options, handler) {",
+        "  async function action({ request, params }: ActionFunctionArgs) {",
+        "    const authResult = await authenticateRequest(request, options);",
+        "    if (!authResult.ok) {",
+        "      return Response.json({ error: authResult.error }, { status: authResult.status });",
+        "    }",
+        "    return handler({ body: await request.json(), params, authentication: authResult });",
+        "  }",
+        "  return { action, loader: () => new Response(null, { status: 405 }) };",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "GET /api/orders protected",
+      "POST /api/orders protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "react router: route builder that only parses the body",
+    "want": "not protected",
+    "files": {
+      "app/routes/api.orders.ts": [
+        "import { createActionRoute } from '~/builder.server';",
+        "export const { action } = createActionRoute({ method: 'DELETE' }, async ({ body }) => {",
+        "  await db.order.delete({ where: { id: body.id } });",
+        "  return Response.json({ ok: true });",
+        "});",
+        ""
+      ],
+      "app/builder.server.ts": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export function createActionRoute(options, handler) {",
+        "  async function action({ request }: ActionFunctionArgs) {",
+        "    const parsed = await parseRequest(request, options);",
+        "    if (!parsed.ok) {",
+        "      return Response.json({ error: parsed.error }, { status: 400 });",
+        "    }",
+        "    return handler({ body: parsed.body });",
+        "  }",
+        "  return { action };",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "react router: Hono server in front, every path",
+    "want": "protected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "server/index.ts": [
+        "import { createHonoServer } from 'react-router-hono-server/node';",
+        "import { protect } from './guard';",
+        "export const server = await createHonoServer({",
+        "  configure: (server) => {",
+        "    server.use('*', protect({ loginPath: '/login', publicPaths: ['/login', '/qr/not-logged-in'] }));",
+        "  },",
+        "});",
+        ""
+      ],
+      "server/guard.ts": [
+        "import { createMiddleware } from 'hono/factory';",
+        "import { getSession } from 'remix-hono/session';",
+        "export function protect({ publicPaths, loginPath }: { publicPaths: string[]; loginPath: string }) {",
+        "  const open = publicPaths.map((p) => pathToRegexp(p).regexp);",
+        "  return createMiddleware(async (c, next) => {",
+        "    const isPublic = matches(open, c.req.path);",
+        "    if (isPublic) {",
+        "      return next();",
+        "    }",
+        "    const session = getSession(c);",
+        "    const auth = session.get('auth');",
+        "    if (!auth) return redirectToLogin(c, loginPath);",
+        "    const isValidSession = await validateSession(auth.refreshToken);",
+        "    if (!isValidSession) {",
+        "      return redirectToLogin(c, loginPath);",
+        "    }",
+        "    return next();",
+        "  });",
+        "}",
+        "function redirectToLogin(c, to) {",
+        "  return c.redirect(to);",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "react router: Hono server in front, this path left out",
+    "want": "unprotected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "server/index.ts": [
+        "import { createHonoServer } from 'react-router-hono-server/node';",
+        "import { protect } from './guard';",
+        "export const server = await createHonoServer({",
+        "  configure: (server) => {",
+        "    server.use('*', protect({ loginPath: '/login', publicPaths: ['/login', '/orders/*path'] }));",
+        "  },",
+        "});",
+        ""
+      ],
+      "server/guard.ts": [
+        "import { createMiddleware } from 'hono/factory';",
+        "import { getSession } from 'remix-hono/session';",
+        "export function protect({ publicPaths, loginPath }: { publicPaths: string[]; loginPath: string }) {",
+        "  const open = publicPaths.map((p) => pathToRegexp(p).regexp);",
+        "  return createMiddleware(async (c, next) => {",
+        "    const isPublic = matches(open, c.req.path);",
+        "    if (isPublic) {",
+        "      return next();",
+        "    }",
+        "    const session = getSession(c);",
+        "    const auth = session.get('auth');",
+        "    if (!auth) return redirectToLogin(c, loginPath);",
+        "    const isValidSession = await validateSession(auth.refreshToken);",
+        "    if (!isValidSession) {",
+        "      return redirectToLogin(c, loginPath);",
+        "    }",
+        "    return next();",
+        "  });",
+        "}",
+        "function redirectToLogin(c, to) {",
+        "  return c.redirect(to);",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "react router: Hono server in front, list of public paths not readable",
+    "want": "unknown",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "server/index.ts": [
+        "import { createHonoServer } from 'react-router-hono-server/node';",
+        "import { protect } from './guard';",
+        "export const server = await createHonoServer({",
+        "  configure: (server) => {",
+        "    server.use('*', protect({ loginPath: '/login', publicPaths: loadPublicPaths() }));",
+        "  },",
+        "});",
+        ""
+      ],
+      "server/guard.ts": [
+        "import { createMiddleware } from 'hono/factory';",
+        "import { getSession } from 'remix-hono/session';",
+        "export function protect({ publicPaths, loginPath }: { publicPaths: string[]; loginPath: string }) {",
+        "  const open = publicPaths.map((p) => pathToRegexp(p).regexp);",
+        "  return createMiddleware(async (c, next) => {",
+        "    const isPublic = matches(open, c.req.path);",
+        "    if (isPublic) {",
+        "      return next();",
+        "    }",
+        "    const session = getSession(c);",
+        "    const auth = session.get('auth');",
+        "    if (!auth) return redirectToLogin(c, loginPath);",
+        "    const isValidSession = await validateSession(auth.refreshToken);",
+        "    if (!isValidSession) {",
+        "      return redirectToLogin(c, loginPath);",
+        "    }",
+        "    return next();",
+        "  });",
+        "}",
+        "function redirectToLogin(c, to) {",
+        "  return c.redirect(to);",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "react router: a token looked up by its hash, inside try",
+    "want": "protected",
+    "files": {
+      "app/routes/api.users.ts": [
+        "import { authenticateSync } from '~/sync.server';",
+        "export async function action({ request }) {",
+        "  try {",
+        "    const { organizationId } = await authenticateSync(request);",
+        "    return await db.user.create({ data: { organizationId } });",
+        "  } catch (err) {",
+        "    return handleSyncError(err);",
+        "  }",
+        "}",
+        ""
+      ],
+      "app/sync.server.ts": [
+        "import { redirect } from 'react-router';",
+        "export async function authenticateSync(request: Request) {",
+        "  const authHeader = request.headers.get('Authorization');",
+        "  if (!authHeader) throw new SyncError('Sign in', 401);",
+        "  const tokenHash = hashToken(authHeader.slice(7));",
+        "  const row = await db.syncToken.findUnique({ where: { tokenHash } });",
+        "  if (!row) {",
+        "    throw new SyncError('Invalid token', 401);",
+        "  }",
+        "  return { organizationId: row.organizationId };",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/users protected"
+    ]
+  },
+  {
+    "name": "react router: secret compared in constant time after a length test",
+    "want": "protected",
+    "files": {
+      "app/routes/api.ingest.ts": [
+        "import { timingSafeEqual } from 'node:crypto';",
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request }: ActionFunctionArgs) {",
+        "  const given = Buffer.from(request.headers.get('x-ingest-secret') ?? '');",
+        "  const expected = Buffer.from(env.INGEST_SECRET);",
+        "  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {",
+        "    return new Response('Unauthorized', { status: 401 });",
+        "  }",
+        "  await db.event.create({ data: await request.json() });",
+        "  return null;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/ingest protected"
+    ]
+  },
+  {
+    "name": "react router: result with a ready response",
+    "want": "protected",
+    "files": {
+      "app/routes/api.orders.ts": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request }: ActionFunctionArgs) {",
+        "  const auth = await authenticateApiKey(request, { action: 'write' });",
+        "  if (auth.response) return auth.response;",
+        "  await db.order.create({ data: await request.json() });",
+        "  return null;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "react router: a ready response of something else",
+    "want": "unprotected",
+    "files": {
+      "app/routes/api.orders.ts": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "export async function action({ request }: ActionFunctionArgs) {",
+        "  const parsed = await parseOrder(request);",
+        "  if (parsed.response) return parsed.response;",
+        "  await db.order.create({ data: parsed.order });",
+        "  return null;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, remix: getUserId does not refuse",
+    "want": "not protected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "import { getUserId } from '~/session.server';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  const userId = await getUserId(request);",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "app/session.server.ts": [
+        "export async function getUserId(request: Request) {",
+        "  const session = await storage.getSession(request.headers.get('cookie'));",
+        "  return session.get('userId') ?? null;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, remix: redirect not returned",
+    "want": "not protected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "import { redirect } from 'react-router';",
+        "import { getUser } from '~/session.server';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  const user = await getUser(request);",
+        "  if (!user) redirect('/login');",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "looks checked, remix: requireUserId that returns null",
+    "want": "not protected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "import { requireUserId } from '~/session.server';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  await requireUserId(request);",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "app/session.server.ts": [
+        "export async function requireUserId(request: Request) {",
+        "  const session = await storage.getSession(request.headers.get('cookie'));",
+        "  if (!session.has('userId')) return null;",
+        "  return session.get('userId');",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, remix: requireUserId caught",
+    "want": "not protected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "import { requireUserId } from '~/session.server';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  try {",
+        "    await requireUserId(request);",
+        "  } catch {",
+        "    // guests may do this",
+        "  }",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "app/session.server.ts": [
+        "import { redirect } from 'react-router';",
+        "export async function requireUserId(request: Request) {",
+        "  const session = await storage.getSession(request.headers.get('cookie'));",
+        "  const userId = session.get('userId');",
+        "  if (!userId) throw redirect('/login');",
+        "  return userId;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, remix: in another intent only",
+    "want": "not protected",
+    "files": {
+      "app/routes/orders.$id.tsx": [
+        "import type { ActionFunctionArgs } from 'react-router';",
+        "import { requireUserId } from '~/session.server';",
+        "export async function action({ request, params }: ActionFunctionArgs) {",
+        "  const form = await request.formData();",
+        "  if (form.get('intent') === 'archive') {",
+        "    await requireUserId(request);",
+        "  }",
+        "  await db.order.delete({ where: { id: params.id } });",
+        "  return null;",
+        "}",
+        ""
+      ],
+      "app/session.server.ts": [
+        "import { redirect } from 'react-router';",
+        "export async function requireUserId(request: Request) {",
+        "  const session = await storage.getSession(request.headers.get('cookie'));",
+        "  const userId = session.get('userId');",
+        "  if (!userId) throw redirect('/login');",
+        "  return userId;",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Remix: Shopify's authenticate.admin()",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@remix-run/node\":\"^2.0.0\",\"@shopify/shopify-app-remix\":\"^3.0.0\"}}"
+      ],
+      "app/shopify.server.ts": [
+        "import { shopifyApp } from '@shopify/shopify-app-remix/server';",
+        "const shopify = shopifyApp({ apiKey: process.env.SHOPIFY_API_KEY });",
+        "export const authenticate = shopify.authenticate;",
+        ""
+      ],
+      "app/routes/app.orders.tsx": [
+        "import type { ActionFunctionArgs } from '@remix-run/node';",
+        "import { authenticate } from '../shopify.server';",
+        "export const action = async ({ request }: ActionFunctionArgs) => {",
+        "  const { admin } = await authenticate.admin(request);",
+        "  await db.order.create({ data: await request.json() });",
+        "  return null;",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /app/orders protected"
+    ]
+  },
+  {
+    "name": "Remix: Shopify's authenticate.admin() after the work",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@remix-run/node\":\"^2.0.0\",\"@shopify/shopify-app-remix\":\"^3.0.0\"}}"
+      ],
+      "app/shopify.server.ts": [
+        "import { shopifyApp } from '@shopify/shopify-app-remix/server';",
+        "const shopify = shopifyApp({ apiKey: process.env.SHOPIFY_API_KEY });",
+        "export const authenticate = shopify.authenticate;",
+        ""
+      ],
+      "app/routes/app.orders.tsx": [
+        "import type { ActionFunctionArgs } from '@remix-run/node';",
+        "import { authenticate } from '../shopify.server';",
+        "export const action = async ({ request }: ActionFunctionArgs) => {",
+        "  if (request.method === \"PUT\") {",
+        "    await authenticate.admin(request);",
+        "  }",
+        "  await db.order.create({ data: await request.json() });",
+        "  return null;",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /app/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Remix: a failed authenticate.admin() that is caught",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@remix-run/node\":\"^2.0.0\",\"@shopify/shopify-app-remix\":\"^3.0.0\"}}"
+      ],
+      "app/shopify.server.ts": [
+        "import { shopifyApp } from '@shopify/shopify-app-remix/server';",
+        "const shopify = shopifyApp({ apiKey: process.env.SHOPIFY_API_KEY });",
+        "export const authenticate = shopify.authenticate;",
+        ""
+      ],
+      "app/routes/app.orders.tsx": [
+        "import type { ActionFunctionArgs } from '@remix-run/node';",
+        "import { authenticate } from '../shopify.server';",
+        "export const action = async ({ request }: ActionFunctionArgs) => {",
+        "  await authenticate.admin(request).catch(() => null);",
+        "  await db.order.create({ data: await request.json() });",
+        "  return null;",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /app/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, authenticate of the project itself",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@remix-run/node\":\"^2.0.0\",\"@shopify/shopify-app-remix\":\"^3.0.0\"}}"
+      ],
+      "app/shopify.server.ts": [
+        "export const authenticate = { admin: async (request) => ({ admin: null }) };",
+        ""
+      ],
+      "app/routes/app.orders.tsx": [
+        "import type { ActionFunctionArgs } from '@remix-run/node';",
+        "import { authenticate } from '../shopify.server';",
+        "export const action = async ({ request }: ActionFunctionArgs) => {",
+        "  const { admin } = await authenticate.admin(request);",
+        "  await db.order.create({ data: await request.json() });",
+        "  return null;",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /app/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, not awaited",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@remix-run/node\":\"^2.0.0\",\"@shopify/shopify-app-remix\":\"^3.0.0\"}}"
+      ],
+      "app/shopify.server.ts": [
+        "import { shopifyApp } from '@shopify/shopify-app-remix/server';",
+        "const shopify = shopifyApp({ apiKey: process.env.SHOPIFY_API_KEY });",
+        "export const authenticate = shopify.authenticate;",
+        ""
+      ],
+      "app/routes/app.orders.tsx": [
+        "import type { ActionFunctionArgs } from '@remix-run/node';",
+        "import { authenticate } from '../shopify.server';",
+        "export const action = async ({ request }: ActionFunctionArgs) => {",
+        "  const { admin } = authenticate.admin(request);",
+        "  await db.order.create({ data: await request.json() });",
+        "  return null;",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /app/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, unauthenticated.admin",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"name\":\"shop\",\"dependencies\":{\"@remix-run/node\":\"^2.0.0\",\"@shopify/shopify-app-remix\":\"^3.0.0\"}}"
+      ],
+      "app/shopify.server.ts": [
+        "import { shopifyApp } from '@shopify/shopify-app-remix/server';",
+        "const shopify = shopifyApp({ apiKey: process.env.SHOPIFY_API_KEY });",
+        "export const authenticate = shopify.authenticate;",
+        ""
+      ],
+      "app/routes/app.orders.tsx": [
+        "import type { ActionFunctionArgs } from '@remix-run/node';",
+        "import { authenticate } from '../shopify.server';",
+        "export const action = async ({ request }: ActionFunctionArgs) => {",
+        "  const { admin } = await unauthenticated.admin('shop');",
+        "  await db.order.create({ data: await request.json() });",
+        "  return null;",
+        "};",
+        ""
+      ]
+    },
+    "result": [
+      "POST /app/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

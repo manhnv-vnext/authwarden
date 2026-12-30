@@ -1,6 +1,7 @@
+import { createAliases } from './moduleAliases.js';
 import path from 'path';
 import { readText, getCode, getSkeleton, balancedRange, bodyBraceAfter } from '../utils/fileContext.js';
-import { bodyEnforces, identityVariables, patternBindings, swallowingTries, surely, IDENTITY_CALL, LOOKUP_ARGS } from './authContext.js';
+import { bodyEnforces, identityVariables, patternBindings, swallowingTries, surely, IDENTITY_CALL, LOOKUP_ARGS, credentialRecords, usesRequestData } from './authContext.js';
 
 /**
  * Auth checks made in a function the handler calls, in the same file or in another project file:
@@ -25,14 +26,23 @@ const EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '/index.ts', '/i
 const esc = (s) => s.replace(/\$/g, '\\$');
 const relOf = (file) => file.relative.replace(/\\/g, '/');
 
+// The line goes on: const f = (a) =>⏎ (b) => ...; ok = a &&⏎ b
+const GOES_ON = /(?:=>|&&|\|\||\?\?|[?:+=])\s*$/;
+
+/** The next character that is not white space (a comment is blanked to spaces, however long). */
+function nextChar(skel, i) {
+  for (i++; i < skel.length && /\s/.test(skel[i]);) i++;
+  return skel[i] || '';
+}
+
 /** End of an expression starting at `from`: first `;`, `,`, closing bracket or line break at depth 0. */
-function expressionEnd(skel, from) {
+export function expressionEnd(skel, from) {
   let depth = 0;
   for (let i = from; i < skel.length; i++) {
     const ch = skel[i];
     if ('([{'.includes(ch)) depth++;
     else if (')]}'.includes(ch)) { if (--depth < 0) return i; }
-    else if (depth === 0 && (ch === ';' || ch === ',' || (ch === '\n' && !/^\s*[.?:&|]/.test(skel.slice(i + 1, i + 40)) && skel.slice(from, i).trim()))) return i;
+    else if (depth === 0 && (ch === ';' || ch === ',' || (ch === '\n' && !/[.?:&|]/.test(nextChar(skel, i)) && skel.slice(from, i).trim() && !GOES_ON.test(skel.slice(Math.max(from, i - 20), i))))) return i;
   }
   return skel.length;
 }
@@ -95,7 +105,7 @@ function findFunction(skel, name) {
 }
 
 /** The function whose head ends at `end`: after its "(", or after "x => " for a `single` parameter. */
-function functionFrom(skel, end, { async, keyword, single }) {
+export function functionFrom(skel, end, { async, keyword, single }) {
   let at = end;
   let params = [end - 1, end - 1];
   if (single) {
@@ -179,17 +189,19 @@ function withoutInnerFunctions(skel, at = -1) {
 }
 
 /** Splits an argument or parameter list, (start, end) exclusive of its brackets, at top-level commas: [[from, to], ...]. */
-function listRanges(skel, start, end) {
+export function listRanges(skel, start, end) {
   const out = [];
   let depth = 0;
+  let angle = 0; // Map<string, User>; inside brackets < and > may as well compare numbers
   let from = start;
   for (let i = start; i < end; i++) {
     const ch = skel[i];
     if ('([{'.includes(ch)) depth++;
     else if (')]}'.includes(ch)) depth--;
-    else if (ch === '<' && /[\w$]/.test(skel[i - 1] || '')) depth++;
-    else if (ch === '>' && skel[i - 1] !== '=' && depth > 0) depth--;
-    else if (ch === ',' && depth === 0) { out.push([from, i]); from = i + 1; }
+    else if (depth) continue;
+    else if (ch === '<' && /[\w$]/.test(skel[i - 1] || '')) angle++;
+    else if (ch === '>' && skel[i - 1] !== '=' && angle > 0) angle--;
+    else if (ch === ',' && angle === 0) { out.push([from, i]); from = i + 1; }
   }
   if (skel.slice(from, end).trim()) out.push([from, end]);
   return out;
@@ -589,6 +601,7 @@ function createResolver(project, extraAuth) {
   const files = project?.filesByRel || new Map();
   const memo = new Map(); // file -> Map(name -> verdict)
   const importMemo = new Map();
+  const aliases = createAliases(files);
   const packageMemo = new Map(); // package.json -> its "imports"
 
   const packageImports = (pkg) => {
@@ -604,7 +617,7 @@ function createResolver(project, extraAuth) {
     return packageMemo.get(pkg);
   };
 
-  /** The project file an import specifier names: relative, through "@/" and "~/", or a "#" alias of package.json. */
+  /** The project file an import specifier names: relative, through an alias or the name of a monorepo package. */
   const resolveSpec = (from, spec) => {
     const dir = path.posix.dirname(relOf(from));
     let bases = [];
@@ -616,6 +629,13 @@ function createResolver(project, extraAuth) {
         bases.push(prefix + spec.slice(2), prefix + 'src/' + spec.slice(2));
         if (d === '.' || d === '/') break;
       }
+    } else if (/^(?:\$lib|~~|@@)(?:\/|$)/.test(spec)) {
+      // SvelteKit's $lib is src/lib; ~~ and @@ are the root of a Nuxt project
+      const rest = spec.replace(/^\$lib/, 'src/lib').replace(/^(?:~~|@@)\//, '');
+      for (let d = dir; ; d = path.posix.dirname(d)) {
+        bases.push((d === '.' ? '' : d + '/') + rest);
+        if (d === '.' || d === '/') break;
+      }
     } else if (spec.startsWith('#')) {
       // Only the nearest package.json counts, even when it has no "imports"
       for (let d = dir; ; d = path.posix.dirname(d)) {
@@ -624,10 +644,16 @@ function createResolver(project, extraAuth) {
         if (target) bases = [path.posix.join(d, target)];
         if (pkg || d === '.' || d === '/') break;
       }
+      // Nuxt 4: #server/utils/auth and #shared/roles are directories of the project
+      if (!bases.length && /^#(?:server|shared)\//.test(spec)) for (let d = dir; ; d = path.posix.dirname(d)) {
+        bases.push((d === '.' ? '' : d + '/') + spec.slice(1));
+        if (d === '.' || d === '/') break;
+      }
     }
+    if (!spec.startsWith('.')) bases = [...aliases.pathsOf(dir, spec), ...bases];
     for (const base of bases) {
       // import './user.js' may name user.ts
-      for (const b of [base, base.replace(/\.m?js$/, '')]) {
+      for (const b of [base, base.replace(/(?:\.d)?\.[cm]?js$|\.d\.ts$/, '')]) {
         for (const ext of EXTS) {
           const hit = files.get(b + ext);
           if (hit) return hit;
@@ -653,8 +679,35 @@ function createResolver(project, extraAuth) {
         if (orig) out.set((alias || orig).trim(), { file: target, exported: orig.trim() === 'default' ? null : orig.trim() });
       }
     }
+    // const { requireUser } = await import('./auth.server')
+    for (const m of getCode(file).matchAll(/\b(?:const|let)\s+\{([^{}=]*)\}\s*=\s*await\s+import\s*\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+      const target = resolveSpec(file, m[2]);
+      if (target) for (const part of m[1].split(',')) {
+        const [orig, alias] = part.trim().split(/\s*:\s*/);
+        if (orig && !out.has(alias || orig)) out.set(alias || orig, { file: target, exported: orig === 'default' ? null : orig });
+      }
+    }
+    for (const [name, target] of autoImports(file)) if (!out.has(name)) out.set(name, { file: target, exported: name });
     importMemo.set(file, out);
     return out;
+  };
+
+  /** Nuxt and Nitro: what server/utils and shared/utils export is there without an import in every server file. */
+  const autoMemo = new Map(); // project directory -> Map(name -> file)
+  const autoImports = (file) => {
+    const m = relOf(file).match(/^(.*?)(?:server|routes|middleware|api)\/(?:.*\/)?[^/]+$/);
+    if (!m || !EXTS.includes(file.ext)) return [];
+    if (!autoMemo.has(m[1])) {
+      const found = new Map();
+      for (const [rel, other] of files) {
+        if (!rel.startsWith(m[1]) || !EXTS.includes(other.ext) || !/^(?:server\/utils|shared\/utils|utils)\//.test(rel.slice(m[1].length))) continue;
+        for (const e of (getSkeleton(other) || '').matchAll(/\bexport\s+(?:default\s+)?(?:(?:async\s+)?function\s*\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/g)) if (!found.has(e[1])) found.set(e[1], other);
+      }
+      autoMemo.set(m[1], found);
+    }
+    const found = autoMemo.get(m[1]);
+    // Only a file in the style of Nitro: handlers from defineEventHandler() that is nowhere imported
+    return found.size && /\/server\/|^server\/|(?:EventHandler|eventHandler)\b/.test(relOf(file) + (getSkeleton(file) || '')) ? found : [];
   };
 
   /** Where a function is declared, following imports and barrel files: { file, from, to, async } or null. */
@@ -712,13 +765,14 @@ function createResolver(project, extraAuth) {
     const swallowed = swallowingTries(skel, THROWS);
     for (const [o, c] of swallowed) skel = skel.slice(0, o) + skel.slice(o, c).replace(new RegExp(THROWS.source, 'g'), blank) + skel.slice(c);
     const nested = hops > 1 ? calls(fn.file, skel, hops - 1, name, THROWS).filter(c => c.kind !== 'maybe') : [];
-    const identities = boundIdentities(skel, nested);
+    const records = credentialRecords(skel, code);
+    const identities = [...boundIdentities(skel, nested), ...records];
     const first = beforeFirstExit(skel, identities);
     const answered = beforeFirstExit(skel, identities, code);
     // if (!process.env.API_SECRET) return true: open to everyone while the secret is not set
     const opens = /\bif\s*\(\s*!\s*[\w$.?]+\s*\)\s*(?:\{[^{}]*?)?\breturn\s+true\b/.test(code);
     let kind = null;
-    if (nested.some(c => c.kind === 'throws' && c.start < first.length) || bodyEnforces(first, code, extraAuth, { stops: THROWS, identities, swallowed })) kind = 'throws';
+    if (nested.some(c => c.kind === 'throws' && c.start < first.length) || bodyEnforces(first, code, extraAuth, { stops: THROWS, identities, swallowed }) || endsInRefusal(skel, code, identities) || returnsCaller(skel, code)) kind = 'throws';
     else if (bodyEnforces(answered, code, extraAuth, { stops: RESPONDS, identities }) || nested.some(c => c.kind === 'responds' && passesOn(answered, boundIdentities(answered, [c])))) kind = 'responds';
     else if (opens) kind = null;
     else if (nested.length || identityVariables(skel).size || readsIdentity(skel) || comparesSecret(code) || readsCookieSession(skel)) kind = 'answers';
@@ -726,9 +780,44 @@ function createResolver(project, extraAuth) {
     if ((!kind || kind === 'answers') && refusesSome(getSkeleton(fn.file).slice(fn.from, fn.to + 1), code)) kind = 'maybe';
     // `Bearer ${process.env.CRON_SECRET}` is "Bearer undefined" while the secret is not set
     if (kind === 'answers' && !nested.length && textOfUnsetSecret(code)) kind = 'maybe';
-    const verdict = kind ? { kind, async: fn.async, file: fn.file } : null;
+    // The credential may be an argument: findKey(token) says who the caller is only if the token is the caller's
+    const byRecord = records.length > 0 && kind === 'throws' && !nested.some(c => c.kind === 'throws') && !bodyEnforces(first, code, extraAuth, { stops: THROWS, identities: identities.filter(n => !records.includes(n)), swallowed });
+    const verdict = kind ? { kind, async: fn.async, file: fn.file, byRecord } : null;
     known.set(key, verdict);
     return verdict;
+  };
+
+  /** let user; ... if (!user) throw createError({ status: 401 }); return user;   the only way out is with a user, or with a 401. */
+  const returnsCaller = (skel, code) => {
+    const end = /\bif\s*\(\s*!\s*((?:current|auth\w*|session|signedIn)?_?(?:user|session|account|viewer|principal|identity|actor|member))\s*\)\s*(\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}|\s*throw\b[^;]*;)\s*return\s+\1\s*;?\s*\}\s*$/i.exec(skel);
+    if (!end || !/\bthrow\b/.test(end[2]) || skel[0] !== '{') return false;
+    if (!/\b401\b|unauthori[sz]ed|unauthenticated/i.test(code.slice(end.index, end.index + end[0].length))) return false;
+    return !/\breturn\b/.test(withoutInnerFunctions(skel.slice(0, end.index))) && !new RegExp(`\\b${esc(end[1])}\\s*=\\s*(?:\\{|\\w+\\s*\\?\\?|[^;\\n]*\\.\\s*(?:body|query|params)\\b)`).test(skel);
+  };
+
+  /** if (session && user) return { session, user }; throw new Error('Unauthorized'): every return needs a caller, and the end throws. */
+  const endsInRefusal = (skel, code, identities) => {
+    const known = new Set([...identities, ...identityVariables(skel)]);
+    // const { session, user } = await getOptionalSession(req): the end has to name the refusal then
+    if (/\bthrow\b[^;]*(?:unauthori[sz]ed|unauthenticated|\b401\b)[^;]*;?\s*\}\s*$/i.test(code)) {
+      for (const m of skel.matchAll(/\b(?:const|let|var)\s+(\{[^=;]*\}|[A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=(?![=>])\s*(?:await\s+)?[\w$.]*(?:session|auth|viewer|current_?user|principal)\w*\s*\(([^;]*)/gi)) {
+        if (!LOOKUP_ARGS.test(m[2])) patternBindings(m[1]).forEach(n => known.add(n));
+      }
+    }
+    if (!known.size || skel[0] !== '{') return false;
+    const own = withoutInnerFunctions(skel);
+    const inside = own.slice(1, -1).trimEnd().replace(/;$/, '');
+    const last = inside.slice(Math.max(inside.lastIndexOf(';'), inside.lastIndexOf('}')) + 1);
+    if (!/^\s*throw\b/.test(last) || /\btry\b/.test(own)) return false;
+    const returns = [...own.matchAll(/\breturn\b/g)];
+    return returns.length > 0 && returns.every(r => [...own.slice(0, r.index).matchAll(/\bif\s*\(/g)].some(i => {
+      const cond = rangeOf(own, i.index + i[0].length - 1);
+      const text = own.slice(cond[0] + 1, cond[1]);
+      let k = cond[1] + 1;
+      while (/\s/.test(own[k] || '')) k++;
+      const end = own[k] === '{' ? rangeOf(own, k)[1] : expressionEnd(own, k);
+      return k <= r.index && r.index < end && /^\s*[\w$.?]+(?:\s*&&\s*[\w$.?]+)*\s*$/.test(text) && text.split('&&').some(t => known.has(t.trim().split(/[.?]/)[0]));
+    }));
   };
 
   /** return getServerSession(authOptions): the caller's session, not a lookup such as getUser(email). */
@@ -777,8 +866,13 @@ function createResolver(project, extraAuth) {
       if (!v) continue;
       // const { whoami } = tools; whoami(): a local value, not the helper that is imported under this name
       if (importsOf(file).has(name.split('.')[0])) {
-        locals = locals || localBindings(skel);
+        // const { requireUser } = await import('./auth'): that is the import
+        locals = locals || localBindings(skel.replace(/\b(?:const|let)\s+\{[^{}=]*\}\s*=\s*await\s+import\s*\(/g, blank));
         if (locals.has(name.split('.')[0])) continue;
+      }
+      if (v.byRecord) {
+        const open = m.index + m[0].length - 1;
+        if (usesRequestData(skel, skel.slice(open + 1, rangeOf(skel, open)[1]))) continue;
       }
       let kind = v.kind;
       if (kind === 'throws') {
@@ -1176,7 +1270,7 @@ function createResolver(project, extraAuth) {
     return parent && parent.state !== 'open' ? parent : { state, file };
   };
 
-  return { check, wrapper, handler, weakness, maybe };
+  return { check, wrapper, handler, weakness, maybe, locate, importsOf, resolveSpec, isInstalled: aliases.isInstalled };
 }
 
 // Options that switch a wrapper's check off for one route

@@ -6,6 +6,7 @@
  */
 import { loadShapes, saveShapes, compare } from '../test/shapes/run.mjs';
 
+process.env.AUTHWARDEN_DEBUG = '1'; // an engine that breaks must show
 const update = process.argv.includes('--update');
 let total = 0;
 let regressions = 0;

@@ -1,0 +1,35 @@
+import { scanDjangoNinja } from './djangoNinja.js';
+import { scanGo } from './go.js';
+import { scanHonoKoa } from './honoKoa.js';
+import { scanLaravel } from './laravel.js';
+import { scanNest } from './nest.js';
+import { scanTanstackStart } from './tanstackStart.js';
+import { scanTrpc } from './trpc.js';
+import { scanGraphql } from './graphql.js';
+import { scanNitro } from './nitro.js';
+import { scanRails } from './rails.js';
+import { scanRemix } from './remix.js';
+import { scanSvelteKit } from './sveltekit.js';
+
+/**
+ * Engines for one framework each. An engine takes (files, ctx), adds its routes to ctx.routes and returns
+ * its findings; see report.js. It adds every file whose routes it has read to ctx.routedFiles, so
+ * that the readers in apiAuthScanner.js do not read them a second time.
+ */
+const ENGINES = [scanHonoKoa, scanNest, scanTrpc, scanGraphql, scanSvelteKit, scanNitro, scanRemix, scanTanstackStart, scanDjangoNinja, scanGo, scanLaravel, scanRails];
+
+export function scanFrameworks(files, ctx) {
+  ctx.routedFiles = ctx.routedFiles || new Set();
+  ctx.mountFiles = ctx.mountFiles || new Map(); // file that serves the routes of an engine -> name of the framework
+  return ENGINES.flatMap(engine => {
+    const before = ctx.routes?.length || 0;
+    try {
+      return engine(files, ctx);
+    } catch (err) {
+      // Code no engine has seen before must not end the scan, and must not look like a clean result either
+      if (process.env.AUTHWARDEN_DEBUG) throw err;
+      (ctx.failed ||= []).push({ engine: engine.name.replace(/^scan/, ''), message: String(err?.message || err), routes: (ctx.routes?.length || 0) - before });
+      return [];
+    }
+  });
+}

@@ -13,7 +13,7 @@ const enginesDir = new URL('src/engines/', root);
 
 function engineRuleIds() {
   const ids = new Set();
-  for (const f of fs.readdirSync(enginesDir)) {
+  for (const f of fs.readdirSync(enginesDir, { recursive: true }).filter(name => name.endsWith('.js'))) {
     const src = fs.readFileSync(new URL(f, enginesDir), 'utf8');
     for (const m of src.matchAll(/\b(?:ruleId|id):\s*'([A-Z]+-\d{3})'/g)) ids.add(m[1]);
   }

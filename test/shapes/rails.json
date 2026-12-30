@@ -1,0 +1,4673 @@
+[
+  {
+    "name": "rails: no before_action",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: authenticate_user! of Devise",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :authenticate_user!",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: before_action only for another action",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :authenticate_user!, only: %i[create update]",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: before_action except for this action",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :authenticate_user!, except: [:index, :destroy]",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: before_action in the parent",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  before_action :authenticate_user!",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: skip_before_action in the child",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  before_action :authenticate_user!",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  skip_before_action :authenticate_user!",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: skip_before_action for another action",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  before_action :authenticate_user!",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  skip_before_action :authenticate_user!, only: :index",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: the same callback again, only for some actions, replaces the first",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  before_action :authenticate_user!",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :authenticate_user!, only: :create",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: skipped when the caller asks for it",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  before_action :authenticate_user!",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  skip_before_action :authenticate_user!, if: -> { params[:preview].present? }",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: a token or a session, one of the two",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :check_token!, if: :token_given?",
+        "  before_action :authenticate_user!, unless: :token_given?",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def token_given?",
+        "    request.headers[\"X-Api-Token\"].present?",
+        "  end",
+        "",
+        "  def check_token!",
+        "    head :unauthorized unless ApiKey.find_by(token: request.headers[\"X-Api-Token\"])",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/api_key.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApiKey < ApplicationRecord",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: concern with an included block",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  include Authentication",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/concerns/authentication.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "module Authentication",
+        "  extend ActiveSupport::Concern",
+        "",
+        "  included do",
+        "    before_action :require_login",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def require_login",
+        "    head :unauthorized unless User.find_by(id: session[:user_id])",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: allow_unauthenticated_access of Rails 8",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::Base",
+        "  include Authentication",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  allow_unauthenticated_access only: %i[destroy]",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/concerns/authentication.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "module Authentication",
+        "  extend ActiveSupport::Concern",
+        "",
+        "  included do",
+        "    before_action :require_authentication",
+        "  end",
+        "",
+        "  class_methods do",
+        "    def allow_unauthenticated_access(**options)",
+        "      skip_before_action :require_authentication, **options",
+        "    end",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def require_authentication",
+        "    resume_session || request_authentication",
+        "  end",
+        "",
+        "  def resume_session",
+        "    Current.session ||= Session.find_by(id: cookies.signed[:session_id])",
+        "  end",
+        "",
+        "  def request_authentication",
+        "    redirect_to new_session_path",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: the authentication concern of Rails 8",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::Base",
+        "  include Authentication",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/concerns/authentication.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "module Authentication",
+        "  extend ActiveSupport::Concern",
+        "",
+        "  included do",
+        "    before_action :require_authentication",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def require_authentication",
+        "    resume_session || request_authentication",
+        "  end",
+        "",
+        "  def resume_session",
+        "    Current.session ||= Session.find_by(id: cookies.signed[:session_id])",
+        "  end",
+        "",
+        "  def request_authentication",
+        "    redirect_to new_session_path",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: around_action that yields to signed-in users only",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  around_action :members_only",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def members_only",
+        "    return head(:unauthorized) unless current_user",
+        "",
+        "    yield",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: before_action with a gem that is not in the project",
+    "want": "unknown",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :authorize_access_request!",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "rails: own guard that answers 401",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    render json: { error: \"Sign in\" }, status: :unauthorized unless current_user",
+        "  end",
+        "",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: own guard that only sets the user",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    @user = User.find_by(id: session[:user_id])",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: current_user is the first user",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    head :unauthorized unless current_user",
+        "  end",
+        "",
+        "  def current_user",
+        "    @current_user ||= User.first",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: current_user from a header the caller writes",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    head :unauthorized unless current_user",
+        "  end",
+        "",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: request.headers[\"X-User-Id\"])",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: token looked up in the database",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    key = ApiKey.find_by(token: request.headers[\"X-Api-Key\"])",
+        "    head :unauthorized if key.nil?",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/api_key.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApiKey < ApplicationRecord",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: token only has to be there",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    head :unauthorized if request.headers[\"Authorization\"].blank?",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: secret from ENV.fetch",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    head :unauthorized unless ActiveSupport::SecurityUtils.secure_compare(request.headers[\"X-Token\"].to_s, ENV.fetch(\"API_TOKEN\"))",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: secret from ENV that may be unset, compared as text",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    head :unauthorized unless ActiveSupport::SecurityUtils.secure_compare(request.headers[\"X-Token\"].to_s, ENV[\"API_TOKEN\"].to_s)",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "rails: the same, after a look whether it is set",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    expected = ENV[\"API_TOKEN\"]",
+        "    return head(:unauthorized) if expected.blank?",
+        "",
+        "    head :unauthorized unless ActiveSupport::SecurityUtils.secure_compare(request.headers[\"X-Token\"].to_s, expected.to_s)",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: JWT",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    payload, = JWT.decode(request.headers[\"Authorization\"].to_s.split.last, Rails.application.secret_key_base, true, algorithm: \"HS256\")",
+        "    @user = User.find(payload[\"sub\"])",
+        "  rescue JWT::DecodeError",
+        "    head :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: JWT without verification",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    payload, = JWT.decode(request.headers[\"Authorization\"].to_s.split.last, nil, false)",
+        "    @user = User.find(payload[\"sub\"])",
+        "  rescue JWT::DecodeError",
+        "    head :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: rescue that goes on",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    payload, = JWT.decode(request.headers[\"Authorization\"].to_s.split.last, Rails.application.secret_key_base, true, algorithm: \"HS256\")",
+        "    @user = User.find(payload[\"sub\"])",
+        "  rescue JWT::DecodeError => e",
+        "    Rails.logger.info(e.message)",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: token through authenticate_or_request_with_http_token",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  include ActionController::HttpAuthentication::Token::ControllerMethods",
+        "",
+        "  private",
+        "",
+        "  def require_login",
+        "    authenticate_or_request_with_http_token { |token, _options| ApiKey.exists?(token: token) }",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/api_key.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApiKey < ApplicationRecord",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: http_basic_authenticate_with",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  http_basic_authenticate_with name: \"ops\", password: ENV.fetch(\"OPS_PASSWORD\")",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: guard that can be switched off with a setting",
+    "want": "unknown",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    return if ENV[\"AUTH_DISABLED\"] == \"1\"",
+        "",
+        "    head :unauthorized unless User.find_by(id: session[:user_id])",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "rails: Doorkeeper",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"doorkeeper\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :doorkeeper_authorize!",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: 401 without return, and the action goes on",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    render json: {}, status: :unauthorized unless current_user",
+        "    Order.find(params[:id]).destroy!",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "rails: return with the 401",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    return head(:unauthorized) unless current_user",
+        "",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: record of the signed-in user",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    current_user.orders.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: current_user with a safe call decides nothing",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    Rails.logger.info(\"removed by #{current_user&.id}\")",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: check after the change",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    return head(:unauthorized) unless current_user",
+        "",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "rails: policy that refuses a guest",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        "gem \"pundit\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  include Pundit::Authorization",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    order = Order.find(params[:id])",
+        "    authorize order",
+        "    order.destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/policies/application_policy.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationPolicy",
+        "  attr_reader :user, :record",
+        "",
+        "  def initialize(user, record)",
+        "    @user = user",
+        "    @record = record",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/policies/order_policy.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrderPolicy < ApplicationPolicy",
+        "  def destroy?",
+        "    user.present? && record.user_id == user.id",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: policy that lets everybody in",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        "gem \"pundit\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  include Pundit::Authorization",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    order = Order.find(params[:id])",
+        "    authorize order",
+        "    order.destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/policies/application_policy.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationPolicy",
+        "  attr_reader :user, :record",
+        "",
+        "  def initialize(user, record)",
+        "    @user = user",
+        "    @record = record",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/policies/order_policy.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrderPolicy < ApplicationPolicy",
+        "  def destroy?",
+        "    true",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: policy base that refuses a guest",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        "gem \"pundit\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  include Pundit::Authorization",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    order = Order.find(params[:id])",
+        "    authorize order",
+        "    order.destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/policies/application_policy.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationPolicy",
+        "  attr_reader :user, :record",
+        "",
+        "  def initialize(user, record)",
+        "    raise Pundit::NotAuthorizedError, \"sign in\" unless user",
+        "",
+        "    @user = user",
+        "    @record = record",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/policies/order_policy.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrderPolicy < ApplicationPolicy",
+        "  def destroy?",
+        "    true",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: CanCan ability with nothing for a guest",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        "gem \"cancancan\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  load_and_authorize_resource",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/ability.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class Ability",
+        "  include CanCan::Ability",
+        "",
+        "  def initialize(user)",
+        "    return unless user",
+        "",
+        "    can :manage, Order, user_id: user.id",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: CanCan ability with everything for a guest",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        "gem \"cancancan\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  load_and_authorize_resource",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/ability.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class Ability",
+        "  include CanCan::Ability",
+        "",
+        "  def initialize(user)",
+        "    can :manage, Order",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "rails: authenticate around the routes",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  authenticate :user do",
+        "    resources :orders, only: [:destroy]",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: constraint that looks at the session",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  constraints(AdminConstraint.new) do",
+        "    resources :orders, only: [:destroy]",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/admin_constraint.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class AdminConstraint",
+        "  def matches?(request)",
+        "    user = User.find_by(id: request.session[:user_id])",
+        "    user.present? && user.admin?",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: constraint on the host is no check",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  constraints(host: \"api.example.com\") do",
+        "    resources :orders, only: [:destroy]",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: namespace finds the controller in its module",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  namespace :admin do",
+        "    resources :orders, only: [:destroy]",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/admin/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "module Admin",
+        "  class OrdersController < ApplicationController",
+        "    before_action :require_login",
+        "",
+        "    def destroy",
+        "      Order.find(params[:id]).destroy!",
+        "    end",
+        "",
+        "    private",
+        "",
+        "    def require_login",
+        "      head :unauthorized unless session[:user_id]",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /admin/orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: admin namespace without a check",
+    "want": "AUTH-001",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  namespace :admin do",
+        "    resources :orders, only: [:destroy]",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/admin/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "module Admin",
+        "  class OrdersController < ApplicationController",
+        "    def destroy",
+        "      Order.find(params[:id]).destroy!",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /admin/orders/:id unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: drawn routes file",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  draw :shop",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "config/routes/shop.rb": [
+        "resources :orders, only: [:destroy]",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: member route",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [] do",
+        "    post :cancel, on: :member",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def cancel",
+        "    Order.find(params[:id]).update!(state: \"cancelled\")",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/:id/cancel unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: Sidekiq dashboard without a check",
+    "want": "AUTH-002",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"sidekiq\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "require \"sidekiq/web\"",
+        "",
+        "Rails.application.routes.draw do",
+        "  mount Sidekiq::Web => \"/sidekiq\"",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /sidekiq unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: Sidekiq dashboard for admins",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"sidekiq\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "require \"sidekiq/web\"",
+        "",
+        "Rails.application.routes.draw do",
+        "  authenticate :user, ->(user) { user.admin? } do",
+        "    mount Sidekiq::Web => \"/sidekiq\"",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /sidekiq protected"
+    ]
+  },
+  {
+    "name": "rails: sign-in is open on purpose",
+    "want": "no AUTH-002",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resource :session, only: [:create]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/sessions_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class SessionsController < ApplicationController",
+        "  def create",
+        "    user = User.authenticate_by(params.permit(:email, :password))",
+        "    return head(:unauthorized) unless user",
+        "",
+        "    session[:user_id] = user.id",
+        "    head :created",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /session protected"
+    ]
+  },
+  {
+    "name": "rails: webhook with a signature",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  post \"/hooks/payments\", to: \"payments#receive\"",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/payments_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class PaymentsController < ApplicationController",
+        "  before_action :verify_signature",
+        "",
+        "  def receive",
+        "    Order.find(params[:order_id]).update!(paid: true)",
+        "    head :ok",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def verify_signature",
+        "    expected = OpenSSL::HMAC.hexdigest(\"SHA256\", ENV.fetch(\"PAYMENTS_SECRET\"), request.raw_post)",
+        "    head :unauthorized unless ActiveSupport::SecurityUtils.secure_compare(expected, request.headers[\"X-Signature\"].to_s)",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /hooks/payments protected"
+    ]
+  },
+  {
+    "name": "rails: session key with a name of its own, filled at the sign-in",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    if session[:u] && (user = User.find_by(session_token: session[:u].to_s))",
+        "      @user = user",
+        "    end",
+        "    redirect_to \"/login\" unless @user",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/sessions_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class SessionsController < ApplicationController",
+        "  def create",
+        "    user = User.authenticate_by(params.permit(:email, :password))",
+        "    session[:u] = user.session_token if user",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: session key that says nothing about the caller",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    redirect_to \"/welcome\" unless session[:theme]",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: an object for the anonymous user, and an admin check",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    User.current = User.find_by(id: session[:user_id])",
+        "    head :forbidden unless User.current.logged_in? && User.current.admin?",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/user.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class User < ApplicationRecord",
+        "  class CurrentUser < ActiveSupport::CurrentAttributes",
+        "    attribute :user",
+        "  end",
+        "",
+        "  def self.current=(user)",
+        "    CurrentUser.user = user",
+        "  end",
+        "",
+        "  def self.current",
+        "    CurrentUser.user ||= AnonymousUser.new",
+        "  end",
+        "",
+        "  def logged_in?",
+        "    true",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/anonymous_user.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class AnonymousUser < User",
+        "  def logged_in?",
+        "    false",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: what an anonymous user may do is in the database",
+    "want": "unknown",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    User.current = User.find_by(id: session[:user_id])",
+        "    head :forbidden unless User.current.allowed_to?(:remove_orders)",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/user.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class User < ApplicationRecord",
+        "  class CurrentUser < ActiveSupport::CurrentAttributes",
+        "    attribute :user",
+        "  end",
+        "",
+        "  def self.current=(user)",
+        "    CurrentUser.user = user",
+        "  end",
+        "",
+        "  def self.current",
+        "    CurrentUser.user ||= AnonymousUser.new",
+        "  end",
+        "",
+        "  def allowed_to?(action)",
+        "    roles.any? { |role| role.permissions.include?(action) }",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/anonymous_user.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class AnonymousUser < User",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "rails: the model says who may do it",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    order = Order.preload(:lines).find_by(id: params[:id])",
+        "    return head(:not_found) unless order&.removable_by?(current_user)",
+        "",
+        "    order.destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/order.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class Order < ApplicationRecord",
+        "  def self./(number)",
+        "    find_by!(number: number)",
+        "  end",
+        "",
+        "  def removable_by?(user)",
+        "    return false if !user || archived?",
+        "",
+        "    user.admin? || user.id == user_id",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: the model lets everybody do it",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    order = Order.find_by(id: params[:id])",
+        "    return head(:not_found) unless order&.removable_by?(current_user)",
+        "",
+        "    order.destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/order.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class Order < ApplicationRecord",
+        "  def removable_by?(_user)",
+        "    !archived?",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: owner looked up from a token, nil without one",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :set_token",
+        "  before_action :set_app",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def set_token",
+        "    @token = AccessToken.find_by(token: request.headers[\"X-Token\"]) if request.headers[\"X-Token\"].present?",
+        "  end",
+        "",
+        "  def set_app",
+        "    @app = @token.owner if @token",
+        "    render json: {}, status: :unauthorized if @app.blank?",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: key in the settings that may be empty",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    head :forbidden unless Setting.api_enabled? && ActiveSupport::SecurityUtils.secure_compare(params[:key].to_s, Setting.api_key.to_s)",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "rails: the token of a chat widget is public",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :set_widget",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def set_widget",
+        "    @widget = Widget.find_by!(website_token: params[:website_token])",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails: JWT, and nothing is known after the rescue",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    @user = User.find_by(id: claims[:user_id])",
+        "    head :unauthorized unless @user",
+        "  end",
+        "",
+        "  def claims",
+        "    JWT.decode(request.headers[\"Authorization\"], Rails.application.secret_key_base, true, algorithm: \"HS256\").first.symbolize_keys",
+        "  rescue JWT::DecodeError",
+        "    {}",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected"
+    ]
+  },
+  {
+    "name": "rails: one format refuses, the other one goes on",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:show]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def show",
+        "    respond_to do |format|",
+        "      format.html { current_user ? render(:show) : redirect_to(\"/login\") }",
+        "      format.json { render json: Order.find(params[:id]) }",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders/:id unprotected"
+    ]
+  },
+  {
+    "name": "rails: a redirect for everybody who is no admin is no refusal",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:show]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def show",
+        "    if current_user&.admin?",
+        "      return render(:admin)",
+        "    end",
+        "",
+        "    redirect_to Order.find(params[:id]).public_url",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "GET /orders/:id unprotected"
+    ]
+  },
+  {
+    "name": "rails: left before the check",
+    "want": "unknown",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    return if limiter.reached?(:remove)",
+        "",
+        "    return head(:unauthorized) unless current_user",
+        "",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "rails: dashboard behind the controller of the project",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"mission_control-jobs\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/application.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "module Shop",
+        "  class Application < Rails::Application",
+        "    config.mission_control.jobs.base_controller_class = \"AdminController\"",
+        "  end",
+        "end",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  mount MissionControl::Jobs::Engine, at: \"/jobs\"",
+        "end",
+        ""
+      ],
+      "app/controllers/admin_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class AdminController < ActionController::Base",
+        "  before_action :authenticate_admin!",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /jobs protected"
+    ]
+  },
+  {
+    "name": "rails: routes that are only there in tests",
+    "want": "no AUTH-002",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  constraints(EnvConstraint.new(only: %w[test])) do",
+        "    resources :orders, only: [:destroy]",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/lib/env_constraint.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class EnvConstraint",
+        "  def initialize(only:)",
+        "    @only = only",
+        "  end",
+        "",
+        "  def matches?(_request)",
+        "    @only.include?(Rails.env)",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": []
+  },
+  {
+    "name": "rails: sign-in page for admins",
+    "want": "no AUTH-001",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  get \"/users/admin-login\", to: \"logins#admin\"",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/logins_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class LoginsController < ApplicationController",
+        "  def admin",
+        "    render :form",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "GET /users/admin-login unprotected"
+    ]
+  },
+  {
+    "name": "looks checked, rails: result of the check thrown away",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    user_signed_in?",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, rails: header says who it is",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    @user = User.find_by(id: request.headers[\"X-User-Id\"])",
+        "    head :unauthorized unless @user",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, rails: debug parameter lets through",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    return if params[:debug]",
+        "",
+        "    head :unauthorized unless User.find_by(id: session[:user_id])",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, rails: after_action",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  after_action :authenticate_user!",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, rails: check of the record",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    order = Order.find(params[:id])",
+        "    return head(:forbidden) if order.locked?",
+        "",
+        "    order.destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, rails: before_action commented out",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  # before_action :authenticate_user!",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, rails: current_user only for the log",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  def destroy",
+        "    Rails.logger.info(\"removed by #{current_user&.id}\")",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, rails: unless with an or",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    head :unauthorized unless user_signed_in? || params[:guest] == \"1\"",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, rails: before_action for another format",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        "gem \"devise\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :authenticate_user!, if: -> { request.format.html? }",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, rails: token compared with itself",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "",
+        "gem \"rails\", \"~> 8.0\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: [:destroy]",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class ApplicationController < ActionController::API",
+        "  private",
+        "",
+        "  def require_login",
+        "    head :unauthorized unless request.headers[\"X-Token\"] == params[:token]",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "# frozen_string_literal: true",
+        "",
+        "class OrdersController < ApplicationController",
+        "  before_action :require_login",
+        "",
+        "  def destroy",
+        "    Order.find(params[:id]).destroy!",
+        "    head :no_content",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "key from a header with an empty default",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: :create",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  before_action :by_key",
+        "",
+        "  def create",
+        "    Order.create!(params.permit(:item))",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def by_key",
+        "    sent = request.headers[\"Authorization\"] || \"\"",
+        "    @key = ApiKey.active.find_by_digest(Digest::SHA256.hexdigest(sent))",
+        "    return refuse unless @key",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "header with an empty default that nobody looks up",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: :create",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  before_action :by_key",
+        "",
+        "  def create",
+        "    Order.create!(params.permit(:item))",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def by_key",
+        "    @sent = request.headers[\"Authorization\"] || \"\"",
+        "    return refuse unless @sent",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "HTTP Basic in the action, with the work inside the block",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: :create",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  def create",
+        "    authenticate_or_request_with_http_basic do |name, password|",
+        "      user = User.authenticate(name, password)",
+        "      check(user) { Order.create!(owner: user) }",
+        "    end",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def check(user)",
+        "    return false unless user",
+        "    yield",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/user.rb": [
+        "class User < ApplicationRecord",
+        "  def self.authenticate(name, password)",
+        "    user = find_by(\"lower(name) = ?\", name) || find_by(handle: name)",
+        "    user if user&.authenticated?(password)",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "HTTP Basic in the action that lets every name through",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: :create",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  def create",
+        "    authenticate_or_request_with_http_basic do |name, password|",
+        "      Rails.logger.info(name)",
+        "      Order.create!(item: params[:item])",
+        "      true",
+        "    end",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def check(user)",
+        "    return false unless user",
+        "    yield",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "engine behind a constraint class of the project",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  constraints(Limits::Staff) do",
+        "    namespace :admin do",
+        "      mount GoodJob::Engine, at: \"jobs\"",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  before_action :refuse",
+        "  def create; end",
+        "end",
+        ""
+      ],
+      "lib/limits/staff.rb": [
+        "class Limits::Staff",
+        "  def self.matches?(request)",
+        "    Matcher.new(request).staff_user&.valid?",
+        "  end",
+        "",
+        "  class Matcher",
+        "    def initialize(request)",
+        "      @request = request",
+        "    end",
+        "    attr_reader :request",
+        "",
+        "    def staff_user",
+        "      request.fetch_header(staff_user_header) { nil }",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /admin/jobs protected"
+    ]
+  },
+  {
+    "name": "engine behind a constraint class that asks for the host",
+    "want": "AUTH-001",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  constraints(Limits::Staff) do",
+        "    namespace :admin do",
+        "      mount GoodJob::Engine, at: \"jobs\"",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  before_action :refuse",
+        "  def create; end",
+        "end",
+        ""
+      ],
+      "lib/limits/staff.rb": [
+        "class Limits::Staff",
+        "  def self.matches?(request)",
+        "    request.host.start_with?(\"admin.\")",
+        "  end",
+        "",
+        "  class Matcher",
+        "    def initialize(request)",
+        "      @request = request",
+        "    end",
+        "    attr_reader :request",
+        "",
+        "    def staff_user",
+        "      request.fetch_header(staff_user_header) { nil }",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /admin/jobs unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "signing out of the admin pages is not an admin endpoint",
+    "want": "no AUTH-001",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  delete \"admin/logout\" => \"orders#create\"",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  def create",
+        "    reset_session",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /admin/logout unprotected"
+    ]
+  },
+  {
+    "name": "looks checked, key looked up, order made anyway",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: :create",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  before_action :by_key",
+        "",
+        "  def create",
+        "    Order.create!(params.permit(:item))",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def by_key",
+        "    sent = request.headers[\"Authorization\"] || \"\"",
+        "    @key = ApiKey.active.find_by_digest(Digest::SHA256.hexdigest(sent))",
+        "    Rails.logger.info(\"guest\") unless @key",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, refuses those with a key",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: :create",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  before_action :by_key",
+        "",
+        "  def create",
+        "    Order.create!(params.permit(:item))",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def by_key",
+        "    sent = request.headers[\"Authorization\"] || \"\"",
+        "    @key = ApiKey.active.find_by_digest(Digest::SHA256.hexdigest(sent))",
+        "    return refuse if @key",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, basic with the wrong model answer",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: :create",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  def create",
+        "    authenticate_or_request_with_http_basic do |name, password|",
+        "      user = User.authenticate(name, password)",
+        "      Order.create!(owner: user)",
+        "      true",
+        "    end",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def check(user)",
+        "    return false unless user",
+        "    yield",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/user.rb": [
+        "class User < ApplicationRecord",
+        "  def self.authenticate(name, password)",
+        "    user = find_by(\"lower(name) = ?\", name) || find_by(handle: name)",
+        "    user if user&.authenticated?(password)",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, http basic without the request part",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: :create",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  def create",
+        "    authenticate_with_http_basic do |name, password|",
+        "      user = User.authenticate(name, password)",
+        "      check(user) { Order.create!(owner: user) }",
+        "    end",
+        "    Order.create!(item: params[:item])",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def check(user)",
+        "    return false unless user",
+        "    yield",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/user.rb": [
+        "class User < ApplicationRecord",
+        "  def self.authenticate(name, password)",
+        "    user = find_by(\"lower(name) = ?\", name) || find_by(handle: name)",
+        "    user if user&.authenticated?(password)",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "looks checked, authenticate that always finds somebody",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  resources :orders, only: :create",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  def create",
+        "    authenticate_or_request_with_http_basic do |name, password|",
+        "      user = User.authenticate(name, password)",
+        "      Order.create!(owner: user)",
+        "      user",
+        "    end",
+        "  end",
+        "",
+        "  private",
+        "",
+        "  def check(user)",
+        "    return false unless user",
+        "    yield",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/models/user.rb": [
+        "class User < ApplicationRecord",
+        "  def self.authenticate(name, password)",
+        "    find_or_create_by(name: name)",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "looks checked, constraint the other way round",
+    "want": "AUTH-001",
+    "files": {
+      "Gemfile": [
+        "source \"https://rubygems.org\"",
+        "gem \"rails\"",
+        ""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  constraints(Limits::Staff) do",
+        "    namespace :admin do",
+        "      mount GoodJob::Engine, at: \"jobs\"",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def refuse",
+        "    render plain: \"sign in\", status: :unauthorized",
+        "  end",
+        "end",
+        ""
+      ],
+      "app/controllers/orders_controller.rb": [
+        "class OrdersController < ApplicationController",
+        "  before_action :refuse",
+        "  def create; end",
+        "end",
+        ""
+      ],
+      "lib/limits/staff.rb": [
+        "class Limits::Staff",
+        "  def self.matches?(request)",
+        "    Matcher.new(request).staff_user.nil? || true",
+        "  end",
+        "",
+        "  class Matcher",
+        "    def initialize(request)",
+        "      @request = request",
+        "    end",
+        "    attr_reader :request",
+        "",
+        "    def staff_user",
+        "      request.fetch_header(staff_user_header) { nil }",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /admin/jobs unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  }
+]
