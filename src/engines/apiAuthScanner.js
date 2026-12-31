@@ -7,7 +7,7 @@ import { expressTree } from './expressTree.js';
 import { propertiesOf } from './frameworks/jsSource.js';
 import { helperAuth, expressionEnd, firstWrite } from './helperAuth.js';
 import {
-  findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, guardCovers, pyHookGuard, pyFunctionBody, importedPyRouter, pyHookGuards,
+  findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, guardCovers, pyFunctionBody, importedPyRouter, pyHookGuards,
   AUTH_IDENT, askingNames, NON_ENFORCING, bodyEnforces, guardArgEnforces, unlessPaths
 } from './authContext.js';
 import { createBodyJudge } from './bodyJudge.js';
@@ -403,7 +403,7 @@ function collectExpressGuards(code, skeleton, isAuthName, routerVars, extraAuth,
  */
 function collectFastApiRouters(file, pyDependencies, extraAuth) {
   const code = getCode(file);
-  const hooks = pyHookGuards(code, extraAuth, (at) => pyDependencies.viewGuard(file, at, true));
+  const hooks = pyHookGuards(file, pyDependencies);
   return (name, at) => {
     const r = pyDependencies.routerAt(file, name, at);
     if (!r) return undefined;
@@ -1391,18 +1391,19 @@ export function scanApiAuth(file, ctx = {}) {
         ? stackCode.split(/\n(?=\s*@)/).filter(unit => !/\boptional\s*=\s*True\b/.test(unit))
           .map(unit => skeleton.slice(stackStart + stackCode.indexOf(unit), stackStart + stackCode.indexOf(unit) + unit.length)).join('\n')
         : '';
-      const inDecorators = PY_DECORATOR_AUTH.test(stackSkel) || Boolean(extraAuth && extraAuth.test(stackSkel));
+      const byName = stackSkel ? pyDependencies.namedGuard(file, stackSkel) : null;
+      const inDecorators = Boolean(byName?.checked);
       // a before_request hook that lets some paths through does not guard them
       const routerGuarded = Boolean(routerInfo?.guarded) && !(routerInfo.exempts || []).some(p => routePath.startsWith(p) || pathMatch[1].startsWith(p));
       const includeGuarded = Boolean(include?.guarded);
       // if not current_user.is_authenticated: return login_manager.unauthorized() — a check inside the view itself
       const ownCheck = !inSignature && !inDecorators && def && def.index - decClose < 3000 ? pyDependencies.viewGuard(file, def.index, flask) : null;
-      const inView = !inSignature && !inDecorators && def ? Boolean(ownCheck?.checked || pyHookGuard(pyFunctionBody(code, def.index), extraAuth)) : false;
+      const inView = !inSignature && !inDecorators && def ? Boolean(ownCheck?.checked) : false;
       // @admins_only, written by the project itself: its wrapper is read
       const ownDecorator = flask && !inSignature && !inDecorators && !inView ? pyDependencies.decoratorGuard(file, stackSkel) : null;
       const hasAuth = inSignature || inDecorators || inView || Boolean(ownDecorator?.checked) || routerGuarded || includeGuarded;
       // A dependency that may turn the caller away, but not provably: unknown, not open
-      const maybe = hasAuth ? null : firstOf(pyDependencies.mayNeedUser) || (ownDecorator?.doubt && `@${ownDecorator.doubt}`) || routerInfo?.doubt || include?.doubt || (ownCheck?.doubt ? 'in the view' : null);
+      const maybe = hasAuth ? null : firstOf(pyDependencies.mayNeedUser) || ((ownDecorator || byName)?.doubt && `@${(ownDecorator || byName).doubt}`) || routerInfo?.doubt || include?.doubt || (ownCheck?.doubt ? 'in the view' : null);
       const kind = maybe === 'in the view' ? 'check' : maybe?.startsWith('@') ? 'decorator' : 'dependency';
       const hint = maybe ? ` The ${kind} ${maybe} may check the caller, but that could not be shown for every request; if it does, list its name under "authIdentifiers" in .authwardenrc.json.` : '';
       const isAdmin = ADMIN_ROUTE_PATTERNS.some(p => p.test(routePath));

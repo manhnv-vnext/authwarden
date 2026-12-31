@@ -1,5 +1,5 @@
 import { balancedRange, getCode, getSkeleton, isTestSource, lineAt } from '../../utils/fileContext.js';
-import { pyFunctionBody, pyHookGuard } from '../authContext.js';
+import { pyFunctionBody } from '../authContext.js';
 import { createPyDependencies, pyDependencyList } from '../fastapiDependencies.js';
 import { split } from './goSource.js';
 import { relOf } from './jsSource.js';
@@ -14,7 +14,6 @@ import { createReporter } from './report.js';
  * decorators, the parameters of the view and its body. The judges are those of fastapiDependencies.js.
  */
 
-const AUTH_DECORATOR = /@[\w.]*(?:login_required|jwt_required|auth_required|roles?_required|roles_accepted|permissions?_required|permissions_accepted|admin_required|requires_auth|fresh_login_required)\b/;
 /** The name of a decorator that nobody in the project wrote. */
 const SOUNDS_LIKE_AUTH = /(?:^|[._])(?:requires?|protect(?:ed)?|auth\w*|permissions?|token|access|roles?|acl|login|secured?|admin)(?:$|[._])/i;
 const VERBS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'trace'];
@@ -83,20 +82,14 @@ export function scanPyRoutes(files, ctx) {
     const { file, node } = fn;
     const name = `${fn.name}() (${relOf(file)}:${line(file, node.at)})`;
     const body = bodyOf(fn);
-    const above = fn.decorators.map(d => getSkeleton(file).slice(d.at, d.end)).filter(d => !/\boptional\s*=\s*True\b/.test(d)).join('\n');
-    if (AUTH_DECORATOR.test(above) || extraAuth?.test(above)) return { ...yes(`before_request check in ${name}`), exempts: [] };
-    const byPath = LOOKS_AT_PATH.test(body);
-    const guard = pyHookGuard(body, extraAuth);
-    const refuses = REFUSES.test(body);
-    if (guard) {
-      // `if request.endpoint in OPEN: return`: which routes that lets through is not known
-      const rest = body.replace(/^[^\n]*request\.(?:path|full_path)\s*\.\s*startswith[^\n]*$/gm, '').replace(/\b(?:redirect|url_for)\s*\([^\n]*/g, '');
-      if (!LOOKS_AT_PATH.test(rest) || (guard.exempts.length && !/request\s*\.\s*(?:endpoint|blueprint|method)/.test(rest))) return { ...yes(`before_request check in ${name}`), exempts: guard.exempts };
-      return { ...maybe(name), exempts: [] };
-    }
-    const own = flask && !byPath ? deps.viewGuard(file, node.def, true) : null;
-    if (own?.checked) return { ...yes(`before_request check in ${name}`), exempts: [] };
-    return { ...(HOOK_ASKS.test(body) && refuses ? maybe(name) : NONE), exempts: [] };
+    // what stands above @app.before_request wraps a function that nobody calls
+    const texts = fn.decorators.map(d => getSkeleton(file).slice(d.at, d.end));
+    const above = texts.slice(texts.findIndex(d => /^@\s*[\w.]+\.before_(?:app_)?request\b/.test(d)) + 1);
+    const by = above.length ? decoratorsGuard(file, above, flask, `before_request check in ${name}`) : NONE;
+    if (by.checked) return { ...by, exempts: [] };
+    const own = flask ? deps.hookGuard(file, node.def) : null;
+    if (own?.checked) return { ...yes(`before_request check in ${name}`), exempts: own.exempts };
+    return { ...(own?.doubt || by.doubt || (HOOK_ASKS.test(body) && REFUSES.test(body)) ? maybe(name) : NONE), exempts: [] };
   });
   const middlewareGuard = (hook) => once(hook, () => {
     const cls = hook.cls;
@@ -161,10 +154,12 @@ export function scanPyRoutes(files, ctx) {
   const decoratorsGuard = (file, texts, flask, where) => {
     const units = texts.filter(t => !/\boptional\s*=\s*True\b/.test(t));
     const text = units.join('\n');
-    if (AUTH_DECORATOR.test(text) || extraAuth?.test(text)) return yes(where);
     if (!text) return NONE;
+    const known = deps.namedGuard(file, text);
+    if (known?.checked) return yes(where);
     const own = deps.decoratorGuard(file, text);
     if (own?.checked) return yes(`${where}: @${own.checked}`);
+    if (known) return maybe(`@${known.doubt}`);
     // @allows.requires(IsAdmin): a library that decides by what it is given
     const named = units.map(t => /^@\s*([\w.]+)/.exec(t)?.[1]).find(n => n && SOUNDS_LIKE_AUTH.test(n));
     if (own?.doubt) return maybe(`@${own.doubt}`);
@@ -189,7 +184,7 @@ export function scanPyRoutes(files, ctx) {
     }
     if (!guards[0].checked) {
       const own = deps.viewGuard(file, node.def, flask);
-      if (own?.checked || pyHookGuard(bodyOf(fn), extraAuth)) guards.push(yes('auth check in view'));
+      if (own?.checked) guards.push(yes('auth check in view'));
       else if (own?.doubt) guards.push(maybe('check in the view'));
     }
     return first(guards);

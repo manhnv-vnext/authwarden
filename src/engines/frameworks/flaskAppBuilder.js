@@ -1,5 +1,5 @@
 import { getCode, getSkeleton, isTestSource, lineAt } from '../../utils/fileContext.js';
-import { pyFunctionBody, pyHookGuard } from '../authContext.js';
+import { pyFunctionBody } from '../authContext.js';
 import { createPyDependencies } from '../fastapiDependencies.js';
 import { relOf } from './jsSource.js';
 import { createPyClasses, pyDefs } from './pyClasses.js';
@@ -76,14 +76,15 @@ export function scanFlaskAppBuilder(files, ctx) {
     const asked = fn.decorators.find(d => fromLibrary(file, d.name));
     if (asked) return { checked: `@${asked.name}` };
     const text = fn.decorators.filter(d => !/(?:^|\.)expose$/.test(d.name)).map(d => skel.slice(d.at, d.end)).join('\n');
-    if (/@[\w.]*(?:login_required|jwt_required|auth_required|permissions?_required)\b/.test(text) || ctx.project?.extraAuth?.test(text)) return { checked: 'auth decorator on the view' };
+    const known = text && deps.namedGuard(file, text);
+    if (known?.checked) return { checked: 'auth decorator on the view' };
     const by = text && deps.decoratorGuard(file, text);
     if (by?.checked) return { checked: `@${by.checked}` };
     const body = pyFunctionBody(getCode(file), fn.at) || '';
     const judged = deps.viewGuard(file, fn.at, true);
-    if (judged?.checked || pyHookGuard(body, ctx.project?.extraAuth || null)) return { checked: 'auth check in view' };
+    if (judged?.checked) return { checked: 'auth check in view' };
     const named = fn.decorators.find(d => /(?:^|[._])(?:protect\w*|_?has_access\w*|_?requires?_(?:auth|access|login|admin|permission)\w*|\w*auth\w*|admin_only)$/i.test(d.name));
-    if (by?.doubt || named) return { doubt: `@${by?.doubt || named.name}` };
+    if (by?.doubt || known?.doubt || named) return { doubt: `@${by?.doubt || known?.doubt || named.name}` };
     return judged?.doubt || ASKS_IN_BODY.test(body) ? { doubt: 'check in the view' } : {};
   };
 

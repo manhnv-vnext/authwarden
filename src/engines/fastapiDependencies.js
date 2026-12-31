@@ -4,6 +4,7 @@ import { createPyClasses, pyClasses } from './fastapiClasses.js';
 import { createPyScopes, laterBindings, splitTopLevel } from './fastapiScopes.js';
 import { createPyBodies, OTHER_TOKENS } from './fastapiBodies.js';
 import { createPyOptions } from './fastapiOptions.js';
+import { pyFunctionBody, pyHookGuard } from './authContext.js';
 
 /**
  * FastAPI dependencies: which names are an auth check, and what a name leads to in other files.
@@ -101,6 +102,23 @@ export function resolvePyModule(pyRels, dotted, fromRel) {
   return [base + '.py', base.replace(/\/$/, '') + '/__init__.py', (base ? base + '/' : '') + '__init__.py']
     .find(c => pyRels.includes(c.replace(/^\//, ''))) || null;
 }
+
+/** Decorators that only let a signed-in caller through, by their names, and those that say the opposite. */
+const GUARD_NAME = /(?:login_required|jwt_required|auth_required|roles?_required|roles_accepted|permissions?_required|permissions_accepted|admin_required|requires_auth)$/;
+const GUARD_OFF = /(?:^|[._])(?:no|not|non|un|without|skip|exempt|optional|disable)_\w+$/;
+/** What the arguments of a guard say about callers without a user: 'yes' they pass, 'maybe', or null. */
+const letsThrough = (name, args) => {
+  const jwt = /jwt_required$/.test(name); // jwt_required(optional=False, ...)
+  let maybe = null;
+  for (const a of args) {
+    const value = (/^optional\s*=\s*([\s\S]+)$/.exec(a) || [])[1] ?? (jwt && !/^\*|^\w+\s*=/.test(a) ? a : null);
+    if (value === 'True' || /^required\s*=\s*False$/.test(a)) return 'yes';
+    if ((value !== null && value !== 'False') || /^\*\*/.test(a) || (!jwt && a === 'False')) maybe = 'maybe';
+  }
+  return maybe;
+};
+/** Code without the texts that only explain it. */
+const textOnly = (code) => code.replace(/("{3}|'{3})[\s\S]*?\1/g, '""');
 
 const DOTTED_NAME = /^[A-Za-z_][\w.]*$/;
 // Depends(get_user), not Depends(require_role("admin")): the arguments of a factory are not dependencies themselves
@@ -370,7 +388,7 @@ export function createPyDependencies(files, extraAuth = null) {
   };
 
   const scopes = createPyScopes(files, { definitionsOf, importsOf, modulesOf, isAuthName: (name) => pyDependencyIsAuth(name) || Boolean(extraAuth?.test(name)) });
-  const bodies = createPyBodies({ resolve: scopes.lookup, member: scopes.member, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide });
+  const bodies = createPyBodies({ resolve: scopes.lookup, member: scopes.member, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide, extraAuth });
 
   /**
    * What a text asks for: { direct } when it names an auth dependency itself, and what to follow:
@@ -481,7 +499,27 @@ export function createPyDependencies(files, extraAuth = null) {
   const viewGuard = (file, index, flask) => {
     const word = getSkeleton(file).slice(Math.max(0, index - 40), index).match(/\basync[ \t]+$/);
     const fn = scopes.functionAt(file, index - (word ? word[0].length : 0));
-    return fn ? bodies.judgeView(file, fn, flask) : null;
+    if (!fn) return null;
+    const verdict = bodies.judgeView(file, fn, flask);
+    // It asks for the caller somewhere, but not everybody without a user is stopped there
+    return verdict.checked || verdict.doubt || !pyHookGuard(textOnly(pyFunctionBody(getCode(file), index)), extraAuth) ? verdict : { checked: false, doubt: true };
+  };
+
+  /**
+   * A before_request hook for routes whose path is not looked at: { checked, doubt, exempts }. exempts: the starts of
+   * the paths that `if request.path.startswith(...): return` lets through. Any other look at the route is a doubt.
+   */
+  const hookGuard = (file, index) => {
+    const body = pyFunctionBody(getCode(file), index);
+    const exempts = [];
+    const verdict = stepGuard(file, index, { view: null, requests: ['request'], prepare: (list) => list.filter(s => {
+      const open = s.kw === 'if' && /^request\.(?:full_)?path\.startswith\s*\(/.test(s.head) && s.block.length === 1 && /^return(?:\s+None)?$/.test(s.block[0].text);
+      const said = open && /startswith\s*\(\s*\(?((?:\s*,?\s*(['"])[^'"]*\2)+)\s*,?\s*\)?\s*\)\s*:/.exec(getCode(file).slice(s.at, s.at + 2000));
+      if (!said) return true;
+      exempts.push(...[...said[1].matchAll(/(['"])([^'"]*)\1/g)].map(m => m[2]));
+      return false;
+    }) });
+    return { checked: Boolean(verdict?.checked), doubt: Boolean((verdict?.doubt && verdict.asked) || pyHookGuard(textOnly(body), extraAuth)), exempts };
   };
 
   /** The same for a hook or a middleware, see judgeStep(). */
@@ -489,6 +527,34 @@ export function createPyDependencies(files, extraAuth = null) {
     const word = getSkeleton(file).slice(Math.max(0, index - 40), index).match(/\basync[ \t]+$/);
     const fn = scopes.functionAt(file, index - (word ? word[0].length : 0));
     return fn ? bodies.judgeStep(file, fn, options) : null;
+  };
+
+  /**
+   * What decorators promise by their name, @login_required or @jwt_required(): { checked: name }, { doubt: name } or null.
+   * The word counts for a library only. What the project wrote itself is read by decoratorGuard().
+   */
+  const namedGuard = (file, text, depth = 0) => {
+    let doubt = null;
+    for (const m of text.matchAll(/^[ \t]*@([\w.]+)[ \t]*(\()?/gm)) {
+      const [, name] = m;
+      if (!extraAuth?.test(m[0]) && !(GUARD_NAME.test(name) && !GUARD_OFF.test(name))) continue;
+      const args = m[2] ? splitTopLevel(text.slice(m.index + m[0].length, balancedRange(text, m.index + m[0].length - 1)[1])).map(a => a.trim()) : [];
+      const open = letsThrough(name, args);
+      if (open === 'yes') continue; // @jwt_required(optional=True)
+      const own = extraAuth?.test(name) ? [] : definitionsOf(file, name).filter(d => d?.index !== undefined || d?.made);
+      const other = own.length === 1 && depth < 4 && /^Depends\(([\w.]+)\)$/.exec(own[0].made || ''); // guard = auth.login_required
+      if (other && other[1] !== name) { const by = namedGuard(own[0].file, `@${other[1]}`, depth + 1); if (by?.checked) return { checked: name }; }
+      if (own.length || open || letsAllIn(file, name)) doubt = doubt || name; else return { checked: name };
+    }
+    return doubt && { doubt };
+  };
+  /** auth = HTTPBasicAuth() with @auth.verify_password def check(user, password): return True */
+  const letsAllIn = (file, name) => {
+    const object = (/^(\w+)\.login_required$/.exec(name) || [])[1];
+    if (!object) return false;
+    const skeleton = getSkeleton(file);
+    const m = new RegExp(`^@${object}\\.verify_(?:password|token)\\b[^\\n]*\\n(?:async[ \\t]+)?def\\b`, 'm').exec(skeleton);
+    return Boolean(m) && bodies.saysYes(pyFunctionBody(skeleton, m.index + m[0].length - 3));
   };
 
   /**
@@ -531,11 +597,14 @@ export function createPyDependencies(files, extraAuth = null) {
     needsUser,
     mayNeedUser,
     decoratorGuard,
+    namedGuard,
+    saysYes: bodies.saysYes,
     /** True when a name leads to a function or class of the project. */
     /** The functions a name leads to: [{ file, index }]. */
     functionsNamed: (file, name) => definitionsOf(file, name).filter(d => d?.index !== undefined),
     isFunction: (file, name) => definitionsOf(file, name).some(d => d?.index !== undefined || d?.cls),
     viewGuard,
+    hookGuard,
     stepGuard,
     madeRouter,
     viewNeedsUser,

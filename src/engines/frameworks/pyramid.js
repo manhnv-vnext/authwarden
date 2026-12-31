@@ -1,5 +1,5 @@
 import { balancedRange, getCode, getSkeleton, isTestSource, lineAt } from '../../utils/fileContext.js';
-import { pyFunctionBody, pyHookGuard } from '../authContext.js';
+import { pyFunctionBody } from '../authContext.js';
 import { createPyDependencies } from '../fastapiDependencies.js';
 import { relOf } from './jsSource.js';
 import { createPyClasses, pyDefs } from './pyClasses.js';
@@ -190,7 +190,7 @@ export function scanPyramid(files, ctx) {
     for (const d of [view, view.cls && methodsOf(view.cls).find(m => m.name === '__init__')].filter(Boolean)) {
       if (asksFirst(d)) return { checked: 'auth check in view' };
       const judged = deps.viewGuard(d.file, d.at, true);
-      if (judged?.checked || pyHookGuard(pyFunctionBody(getCode(d.file), d.at) || '', ctx.project?.extraAuth || null)) return { checked: 'auth check in view' };
+      if (judged?.checked) return { checked: 'auth check in view' };
       if (judged?.doubt) found.push('check in the view');
       const body = pyFunctionBody(getCode(d.file), d.at) || '';
       if (/\bauthenticated_userid\b|\bhas_permission\s*\(/.test(body) && /\braise\b|\bHTTP(?:Unauthorized|Forbidden|Found|SeeOther)\b/.test(body)) found.push('check in the view');

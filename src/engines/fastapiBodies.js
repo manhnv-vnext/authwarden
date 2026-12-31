@@ -37,13 +37,15 @@ const EXTRACT = setOf('bearer header headers scheme param params cookie cookies 
 const RESOLVE = setOf('resolve lookup introspect'); // resolve_token() asks for the token's owner, get_token() cuts it out of a header
 const UNRELATED = setOf('unverified insecure rate limit csrf xsrf origin host ip captcha tenant quota feature maintenance version content size throttle locale region path method agent bot');
 const RAISING = /^(?:[\w.]+\.)?(?:jwt\.decode|verify_oauth2_token|verify_id_token|verify_firebase_token|verify_session_cookie)$/;
+const SENT_DATA = /\brequest\s*\.\s*(?:json|args|form|values|data|files|get_json|get_data|view_args|query_params|path_params|query|body|match_info|rel_url|params|matchdict|json_body|POST|GET)\b/;
+const LIBRARY_CHECK = /^(?:[\w.]+\.)?verify_jwt_in_request$/;
 const REJECTS = /\b40[13]\b|\bHTTP_40[13]_|^raise\s+[\w.]*(?:auth|unauthor|forbidden|permission|credential|denied|login)|^raise\b[\s\S]*\.(?:UNAUTHORI[SZ]ED|UNAUTHENTICATED|FORBIDDEN|PERMISSION_DENIED|ACCESS_DENIED)\b/i;
 const SAYS_401 = /^raise\b(?:[\s\S]*\b(?:HTTP_)?401(?:_|\b)|[\s\S]*\.(?:UNAUTHORI[SZ]ED|UNAUTHENTICATED)\b|\s+[\w.]*(?:unauthori[sz]ed|unauthenticated|notauthenticated|credential|login))/i;
 const GUEST = /\bdefault\s*=(?!=)(?!\s*None\b)|\b\w*(?:guest|anonymous)\w*\b/i;
 const EMPTY_DEFAULT = /\bor\b|\bget(?:env)?\s*\([^(),]*,(?!\s*None\b)/;
 const REQUEST_TYPE = /(?:^|[\s.[])(?:Request|HTTPConnection|WebSocket)\b/;
 // Flask: authed(), is_admin(), current_user.is_authenticated, get_current_user()
-const SIGNED_IN = /^(?:[\w.]+\.)?(?:(?:is_|user_is_|is_user_)?(?:user_)?(?:authed|authenticated|logged_?in|signed_?in|admin|superuser|staff|moderator)(?:_user)?|(?:get_|load_|fetch_)?(?:current|logged_?in|session|authenticated)_(?:user|admin|account|member)|get_jwt_identity)\s*\(\s*(?:request|session|g\.user|current_user)?\s*\)$|^self\.current_user$|^(?:flask_login\.)?current_user\.(?:is_)?(?:authenticated|admin|superuser|staff|moderator)$|^(?:flask\.)?g\.(?:current_)?(?:user|account|member|admin|identity|user_id|uid)$/;
+const SIGNED_IN = /^(?:[\w.]+\.)?(?:(?:is_|user_is_|is_user_)?(?:user_)?(?:authed|authenticated|logged_?in|signed_?in|admin|superuser|staff|moderator)(?:_user)?|_*(?:get_|load_|fetch_|resolve_)?(?:current|logged_?in|session|authenticated)_(?:user|admin|account|member)|get_jwt_identity)\s*\(\s*(?:request|session|g\.user|current_user)?\s*\)$|^self\.current_user$|^(?:flask_login\.)?current_user\.(?:is_)?(?:authenticated|admin|superuser|staff|moderator)$|^(?:flask\.)?g\.(?:current_)?(?:user|account|member|admin|identity|user_id|uid)$/;
 const FLASK_REFUSAL = /\b40[13]\b|\bHTTP_40[13]_|^raise\s+[\w.]*(?:PermissionDenied|NotAuthenticated|AuthenticationFailed)\b|\bredirect\s*\(|\bHTTP(?:Found|SeeOther|TemporaryRedirect)\b|\b(?:HTTP)?unauthori[sz]ed\b|\b(?:HTTP)?forbidden\b|^raise\s+[\w.]*NotAuthori[sz]ed\w*/i;
 const RETURNS_REFUSAL = /^return\b(?=[\s\S]*(?:\b40[13]\b|\bHTTP_40[13]_))/; // return JSONResponse(..., status_code=401)
 // Work done before the caller is checked: it happens for everybody
@@ -53,6 +55,8 @@ const READS = /^_*(?:get|find|load|fetch|read|select|query|parse|json|loads|dump
 const META_CREDENTIAL = /^(?:HTTP_(?:\w+_)?(?:AUTHORIZATION|TOKEN|API_?KEY|SIGNATURE|COOKIE|SECRET)|HTTP_X_\w*AUTH\w*)$/;
 const ASKS_REMOTE = /^(?:requests|httpx)\.(?:get|post|put|request)$/;
 const OK_STATUS = String.raw`(?:200|(?:\w+\.)*(?:HTTP_200_OK|OK)|requests\.codes\.(?:ok|OK))`;
+/** What Flask-Login lets through itself: OPTIONS requests, and everything when a test turns the check off */
+const SWITCHED_OFF = /^request\.method\s+in\s+(?:\w+\.)*EXEMPT_METHODS$|^(?:\w+\.)+LOGIN_DISABLED$/;
 /** self.send_error(403), resp.status = 401: the answer is given, and a bare return follows */
 const ANSWERED = /^(?:\w+\.)+(?:send_error|set_status|redirect)\s*\(|^\w+\.status(?:_code)?\s*=.*\b(?:HTTP_)?40[13]\b/;
 const FLASK_LEAVES = /^(?:return\b|raise\b|(?:flask\.)?abort\s*\()/;
@@ -132,7 +136,7 @@ const mentions = (text, names) => names.size > 0 && [...text.matchAll(/(?<![\w.]
  * to, inheritedBy(file, at, name) the method that super().name() calls there, decide(file, cond, at, from)
  * whether a condition on the options of a guard holds.
  */
-export function createPyBodies({ resolve, member, functionAt, functionsOf, inheritedBy, decide }) {
+export function createPyBodies({ resolve, member, functionAt, functionsOf, inheritedBy, decide, extraAuth = null }) {
   const memo = new Map();
   const decorators = new WeakMap(); // function -> Map(way it is used -> verdict)
 
@@ -542,6 +546,15 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
   };
 
   const runIf = (written, st) => {
+    const filled = new Set(st.filled);
+    const through = runBranches(written, st);
+    st.filled = filled;
+    // if not token: raise ...: what comes after this has one
+    const last = written[0].block[written[0].block.length - 1]?.text || '';
+    if (written[0].kw === 'if' && FLASK_LEAVES.test(last)) for (const alt of splitWord(bare(written[0].head), 'or')) { const m = /^not\s+(\w+)$/.exec(bare(alt)); if (m) filled.add(m[1]); }
+    return through;
+  };
+  const runBranches = (written, st) => {
     let allClosed = true;
     // if Anonymous in self.allowed: ... for an object that was made without it
     const branches = [];
@@ -559,6 +572,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     }
     for (const b of branches) {
       const cond = b.kw === 'else' ? '' : bindInline(b.head, st);
+      if (st.view && cond && splitWord(bare(cond), 'or').every(alt => SWITCHED_OFF.test(bare(alt)))) continue;
       if (st.view?.test(cond)) { st.open = true; return false; }
       if (cond && known(cond, st)) continue; // only for a caller who was found
       if (st.view) {
@@ -655,6 +669,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     const name = last.callee;
     if (/(?:^|\.)decode$/.test(name) && !mentions(last.args, st.cred) && !headerOf(last.args, st)) return null; // bytes to text
     if (!/^await\b/.test(bare(text)) && isAsync(name, st)) return null; // a coroutine is always truthy
+    if (extraAuth?.test(name)) return 'verify';
     if (hasWord(name, UNRELATED) || calls.some(c => hasWord(c.callee, UNVERIFIED))) return null;
     const args = calls.map(c => c.args).join(' , ');
     if (GUEST.test(args)) return null; // get_user(request, default=GUEST) finds somebody for every caller
@@ -669,6 +684,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
       return null;
     }
     if (onlyRequest && !hasWord(name, IDENTITY)) return null;
+    if (onlyRequest && SENT_DATA.test(args)) { st.doubt = true; return null; } // find_user(request.json["id"]): anybody can write that
     if (hasWord(name, VERIFY)) return 'verify';
     if (hasWord(name, RESOLVE) && words(name).filter(w => EXTRACT.has(w)).every(w => w === 'token')) return 'lookup';
     if (hasWord(name, EXTRACT)) return null;
@@ -737,7 +753,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
         if (/^(?:['"]\s+['"]|['"]{2,}\s*['"]*)$/.test(bare(differs[2])) && bare(differs[2]).length > 2) return 'checked';
         // not key or key != SECRET: an empty key is out already
         const sent = st.cred.has(bare(differs[1])) ? bare(differs[1]) : bare(differs[2]);
-        if (splitWord(bare(cond), 'or').some(o => bare(o).replace(/^not\s+/, '') === sent && /^not\b/.test(bare(o)))) return 'checked';
+        if (st.filled?.has(sent) || splitWord(bare(cond), 'or').some(o => bare(o).replace(/^not\s+/, '') === sent && /^not\b/.test(bare(o)))) return 'checked';
         st.doubt = true; // equal to a secret that may not be set
       }
     }
@@ -752,6 +768,12 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     const doubted = st.doubt;
     for (const c of callsIn(s.text)) {
       if (c.callee === ')') continue;
+      const optional = (/\boptional\s*=\s*(\w+)/.exec(c.args) || [])[1];
+      if (extraAuth?.test(c.callee) || (LIBRARY_CHECK.test(c.callee) && !resolve(st.file, c.callee, s.at).some(d => d?.index !== undefined))) {
+        // it raises for a caller without a token; verify_jwt_in_request(optional=True) does not
+        if (!optional || optional === 'False') sure = true; else if (optional !== 'True') st.doubt = true;
+        continue;
+      }
       const reads = st.view || st.flask ? globalCheck(c, s, st) : null;
       if (reads?.checked) {
         // the first call of a statement always runs, whatever its arguments choose between
@@ -853,7 +875,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     if (!fn) return false;
     const body = getSkeleton(defs[0].file).slice(...fn.body);
     return /\brequest\s*\.\s*(?:headers|cookies|authorization)\b/.test(body) || (depth < 3 &&
-      [...body.matchAll(/(?<![\w.])([A-Za-z_]\w*)\s*\(\s*\)/g)].some(m => isCredential(m[1], CREDENTIAL) && readsHeaders(defs[0].file, m[1], fn.body[0], depth + 1)));
+      [...body.matchAll(/(?<![\w.])([A-Za-z_]\w*)\s*\(\s*(?:request\s*)?\)/g)].some(m => isCredential(m[1], CREDENTIAL) && readsHeaders(defs[0].file, m[1], fn.body[0], depth + 1)));
   };
 
   /** Follows an assignment: what was looked up is `id`, what was cut out of the request is `cred`. */
@@ -863,6 +885,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     const names = m[1].split(',').map(n => n.replace(/\*/g, '').trim()).filter(Boolean);
     const value = bare(m[2]).replace(/^await\s+/, '');
     const mixed = splitWord(value, 'or').length > 1 || splitWord(value, 'if').length > 1;
+    names.forEach(n => st.filled?.delete(n));
     if (/^None$/.test(value)) return;
     if (st.answers) names.forEach(n => { st.answers.delete(n); st.users.delete(n); });
     if (st.django && names.length === 1 && !mixed) {
@@ -904,8 +927,14 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     };
     const closed = run(list, st);
     const checked = closed && !st.open && st.refuses;
-    return { checked, doubt: !checked && (st.refuses || st.doubt) };
+    return { checked, doubt: !checked && (st.refuses || st.doubt), asked: Boolean(st.asked) };
   };
 
-  return { judge, judgeDefinition, withBody, judgeView, judgeStep };
+  /** return True, return "anon": a body that gives the same yes to everybody */
+  const saysYes = (skeleton) => {
+    const given = [...skeleton.matchAll(/\breturn\b[ \t]*([^\n]*)/g)].map(m => m[1].trim());
+    return given.length > 0 && !/\b(?:raise|abort)\b/.test(skeleton) && given.every(v => /^(?:True|[1-9]\d*|[rbfu]*(['"]).*\1|\{\s*['"].*\})(?:\s*,\s*(?:None|True|['"]\s*['"]))*$/.test(v));
+  };
+
+  return { judge, judgeDefinition, withBody, judgeView, judgeStep, saysYes };
 }
