@@ -11,6 +11,7 @@ import { relOf } from './jsSource.js';
  *
  * node: { file, prefix, events, ordered, loose }
  *   ordered  middleware covers only what is registered after it (false: everything on the router)
+ *   late     its routes get the middleware that is added after them as well, routers mounted on it do not
  *   loose    the router is a view of its parent: middleware added to the parent later counts as well
  * event.conditional: it sits in an `if`, so it may not happen.
  *
@@ -35,7 +36,7 @@ export function walkRouters(nodes, visit, limit = 20000) {
       if (--budget <= 0) return;
       const before = trail.length && node.loose ? inherited.filter(g => !(g.owner === node.parent && g.at > e.at)) : inherited;
       if (e.type === 'route') {
-        visit(e, { path: joinUrl(base, e.path), base, node, guards: [...before, ...active(e.at), ...(e.guards || [])] });
+        visit(e, { path: joinUrl(base, e.path), base, node, guards: [...before, ...(node.late ? own : active(e.at)), ...(e.guards || [])] });
       } else if (e.type === 'mount') {
         const passed = (e.child.loose ? own : active(e.at)).map(g => ({ ...g, owner: node }));
         walk(e.child, e.whole ? '' : joinUrl(base, e.prefix), [...before, ...passed, ...(e.guards || []).map(g => ({ ...g, owner: node, scope: joinUrl(base, e.prefix) }))], [...trail, node]);

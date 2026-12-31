@@ -283,7 +283,7 @@
   },
   {
     "name": "Express: imported RequestHandler that lets everyone through",
-    "want": "unknown",
+    "want": "unprotected",
     "files": {
       "src/app.ts": [
         "import { Router } from 'express';",
@@ -300,8 +300,8 @@
       ]
     },
     "result": [
-      "POST /orders unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {

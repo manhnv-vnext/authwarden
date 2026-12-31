@@ -11,6 +11,7 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - `authwarden mcp`, an MCP server for coding agents.
 - Route inventory and missing-auth findings for **Symfony**, **Phoenix**, **Axum**, **Actix Web**, **Rocket** and **Ktor**.
 - Express and Fastify: routes made in loops, in classes (`new App([new UsersRoute()])`), by helper functions (`resource(app, '/books', ctl)`), from route tables (`routes.forEach(r => fastify.route(r))`), in plugins (`register(plugin, { prefix })`) and by `@fastify/autoload`.
+- Express: functions and class methods that register routes for their callers, routers of a base class, functions that add a check to the app, `withAuth(router)`, modules loaded by `__dirname`, and middleware handed to a module as a parameter. Fastify: hooks shared through `fastify-plugin`.
 - `.mts` and `.cts` files.
 - **JAX-RS** (Jersey, RESTEasy, Dropwizard), **Quarkus**, **Micronaut** and **servlets** in Java and Kotlin: sub-resources, inherited annotations, application and servlet paths, filters, dynamic features, interceptors, `web.xml` constraints and the HTTP permissions of Quarkus.
 - **Javalin**, **Spark** and **Vert.x Web** in Java and Kotlin: groups and sub-routers followed through the project, `before` handlers, access managers and handler chains.

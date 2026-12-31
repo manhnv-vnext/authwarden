@@ -446,6 +446,11 @@ export function guardCovers(guard, routePath) {
   return !guard.prefixes || guard.prefixes.some(p => (guard.all ? allCovers(p, routePath) : prefixCovers(p, routePath, { caseInsensitive: true })));
 }
 
+// Auth.middleware.applyCSRF: what the object is called says nothing about the function
+const ASKS = /requir|protect|verif|check|guard|middleware|ensure|^(?:is|has|can|with|by)|allow|restrict|only|must|need|bearer|jwt|token|session|user|log(?:ged)?_?in|sign|admin|role|perm|scope|basic|key|valid|auth|enforce|secure|private|gate|handle|^(?:any|all|some|every|or|and|use|default|get|initialize)$|member|owner|access|policy|strict|mandatory|force|deny|block|reject|unless|hook|^pre/i;
+/** The text without the names whose last part has a job of its own: only their object is called auth. */
+export const askingNames = (text) => /[aA]uth/.test(text) ? text.replace(/(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)+/g, (name) => (ASKS.test(name.match(/[\w$]+$/)[0]) ? name : ' ')) : text;
+
 /**
  * True when one middleware argument (skeleton text + code text) rejects unauthenticated requests.
  *  - inline functions are judged by what they do, not by the words they contain

@@ -1,4 +1,4 @@
-import { getCode, getSkeleton, balancedRange, bodyBraceAfter } from '../../utils/fileContext.js';
+import { getCode, getSkeleton, balancedRange, bodyBraceAfter, isTestSource } from '../../utils/fileContext.js';
 import { helperAuth, expressionEnd, functionFrom, listRanges } from '../helperAuth.js';
 
 /**
@@ -294,6 +294,22 @@ function startsOf(skel, name) {
   return { heads, comma };
 }
 
+const aliasMemo = new WeakMap();
+/** What a CommonJS file calls its exports: const helpers = module.exports;   const middleware = {}; ... module.exports = middleware; */
+function exportNames(file, skel) {
+  if (aliasMemo.has(file)) return aliasMemo.get(file);
+  const out = new Set();
+  if (skel.includes('exports')) {
+    for (const m of skel.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:(?:module\s*\.\s*)?exports\s*=\s*)*(?:module\s*\.\s*)?exports\s*(?=[;\n=])/g)) out.add(m[1]);
+    for (const m of skel.matchAll(/\bmodule\s*\.\s*exports\s*=\s*([A-Za-z_$][\w$]*)\s*(?=[;\n]|$)/g)) if (new RegExp(`\\b(?:const|let|var)\\s+${escapeRe(m[1])}\\s*=\\s*(?:\\{|(?:async\\s+)?function|(?:module\\s*\\.\\s*)?exports)`).test(skel)) out.add(m[1]);
+  }
+  aliasMemo.set(file, out);
+  return out;
+}
+
+/** The value of `owner.name = value` in a file, as a match like those of bindingsNamed. */
+const setOn = (skel, owner, name) => skel.includes(name) ? [...skel.matchAll(new RegExp(`(?<![\\w$.])${escapeRe(owner)}\\s*\\.\\s*${escapeRe(name)}\\s*=(?![=>])\\s*`, 'g'))] : [];
+
 /** Where a file declares a name: matches of `const x =`, `function x(`, `exports.x =`, `class x`. */
 function bindingsNamed(file, skel, name) {
   if (!namedMemo.has(file)) namedMemo.set(file, new Map());
@@ -318,6 +334,7 @@ function bindingsNamed(file, skel, name) {
       }
     }
   }
+  if (!found.length) for (const owner of exportNames(file, skel)) found.push(...setOn(skel, owner, name));
   known.set(name, found);
   return found;
 }
@@ -379,6 +396,11 @@ export function jsNames(project) {
       };
       if (m[1]) add(m[1], m[4] || null);
       else list((m[2] || '').replace(/[\w$]+\s*:\s*\{(?:[^{}]|\{[^{}]*\})*\}|\s*=[^,]*/g, ''), /\s*:\s*/, add);
+    }
+    // const helpers = require('./helpers');   const { setupRoute } = helpers;
+    for (const m of code.matchAll(/\b(?:const|let|var)\s*\{([^{}=]*)\}\s*=\s*([A-Za-z_$][\w$]*)\s*(?=[;\n])/g)) {
+      const from = bindings.get(m[2]);
+      if (from && (from.exported === null || from.exported === '*')) list(m[1].replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, ''), /\s*:\s*/, (local, name) => { if (!bindings.has(local) && /^[\w$]+$/.test(name)) bindings.set(local, { file: from.file, exported: name }); });
     }
     const entry = { project, packages, bindings };
     importMemo.set(file, entry);
@@ -448,6 +470,29 @@ export function jsNames(project) {
       const hit = declaration(resolver.resolveSpec(file, m[1]), name, Infinity, depth + 1);
       if (hit) return hit;
     }
+    // module.exports = { admin, users: require('./users') };   module.exports = require('./routes');
+    const whole = /\bmodule\s*\.\s*exports\s*=(?!=)\s*/.exec(skel);
+    if (whole) {
+      const from = whole.index + whole[0].length;
+      const spec = code.slice(from).match(/^require\s*\(\s*['"]([^'"]+)['"]\s*\)\s*(?:;|\n|$)/);
+      if (spec) return declaration(resolver.resolveSpec(file, spec[1]), name, Infinity, depth + 1);
+      const p = skel[from] === '{' ? property(skel, code, from, name) : null;
+      if (p && !p.method) {
+        const loaded = code.slice(p.from, p.to).match(/^require\s*\(\s*['"]([^'"]+)['"]\s*\)\s*$/);
+        const target = loaded && resolver.resolveSpec(file, loaded[1]);
+        return (target && declaration(target, null, Infinity, depth + 1)) || { file, from: p.from, to: p.to, name };
+      }
+    }
+    // require('./user')(middleware): that file adds to what this one exports
+    for (const owner of exportNames(file, skel)) {
+      for (const m of code.matchAll(new RegExp(`\\brequire\\s*\\(\\s*['"]([^'"]+)['"]\\s*\\)\\s*\\(\\s*${escapeRe(owner)}\\s*[,)]`, 'g'))) {
+        const other = resolver.resolveSpec(file, m[1]);
+        const text = other ? getSkeleton(other) || '' : '';
+        const param = text.match(/\bmodule\s*\.\s*exports\s*=\s*(?:async\s+)?(?:function\s*[\w$]*\s*)?\(?\s*([A-Za-z_$][\w$]*)/);
+        const set = param && setOn(text, param[1], name).pop();
+        if (set) { const from = set.index + set[0].length; return { file: other, from, to: expressionEnd(text, from), name }; }
+      }
+    }
     return null;
   };
 
@@ -477,13 +522,123 @@ export function jsNames(project) {
     return m ? { file: at.file, from: m.index + m[0].length - 1, isEnum: true } : null;
   };
 
+  let usersIndex = null;
+  /** The places that load a file as a whole: [{ file, local }] for `const routes = require('./routes')`, [{ file, at }] for the `require(...)` itself. */
+  const usersOf = (file) => {
+    if (!usersIndex) {
+      usersIndex = new Map();
+      const add = (target, use) => { if (!usersIndex.has(target)) usersIndex.set(target, []); usersIndex.get(target).push(use); };
+      for (const other of project?.filesByRel?.values() || []) {
+        if (!JS_EXTS.has(other.ext) || isTestSource(relOf(other))) continue;
+        const code = getCode(other) || '';
+        if (!/\brequire\b|\bimport\b/.test(code)) continue;
+        for (const [local, b] of read(other).bindings) if (b.exported === null) add(b.file, { file: other, local });
+        for (const m of code.matchAll(/(?<![\w$.])require\s*\(\s*['"](\.[^'"]*)['"]\s*\)/g)) {
+          const target = resolver.resolveSpec(other, m[1]);
+          if (target) add(target, { file: other, at: m.index, end: m.index + m[0].length });
+        }
+      }
+    }
+    return usersIndex.get(file) || [];
+  };
+
+  /** The functions of a file that can be called with something: [{ owner, params: [text], body: [from, to] }]; owner null is what the file exports. */
+  const functionsOf = (file) => {
+    if (takers.has(file)) return takers.get(file);
+    const skel = getSkeleton(file) || '';
+    const out = [];
+    for (const m of skel.matchAll(/(?<![\w$.])(?:(module\s*\.\s*exports|export\s+default)\s*=?\s*|(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)?)\s*=\s*)(?=(?:async\s*)?(?:function\b|\([^()]*\)\s*=>))|(?<![\w$.])(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g)) {
+      const fn = functionAt(skel, m[3] ? m.index : m.index + m[0].length);
+      if (fn) out.push({ owner: m[1] ? null : (m[2] || m[3]).replace(/\s+/g, ''), params: paramsOf(skel, fn), body: [fn.from, fn.to] });
+    }
+    takers.set(file, out);
+    return out;
+  };
+  const takers = new Map();
+
+  /**
+   * What a parameter is: module.exports = function (app, middleware) { ... } and routes(app, middleware) in the file that
+   * loads it. { file, name, at } when every caller gives the same thing by its name, or null.
+   */
+  const givenAs = (file, name, before, seen) => {
+    const inside = functionsOf(file).filter(f => f.body[0] <= before && before < f.body[1]).pop();
+    const fn = inside || (before === Infinity ? functionsOf(file).find(f => f.owner === null) : null);
+    const index = fn ? fn.params.indexOf(name) : -1;
+    if (index === -1) return null;
+    const key = `${relOf(file)}:${fn.body[0]}:${index}`;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    const calls = []; // [file, offset of the bracket]
+    const calledAs = (other, callee) => {
+      for (const m of (getSkeleton(other) || '').matchAll(new RegExp(`(?<![\\w$.]|\\bfunction\\s+)${callee.split('.').map(escapeRe).join('\\s*\\.\\s*')}\\s*\\(`, 'g'))) calls.push([other, m.index + m[0].length - 1]);
+    };
+    if (fn.owner && !/^(?:module\.)?exports\b/.test(fn.owner)) calledAs(file, fn.owner);
+    const whole = fn.owner === null || declaration(file, null)?.from === fn.body[0];
+    if (whole) {
+      for (const use of usersOf(file)) {
+        const skel = getSkeleton(use.file) || '';
+        if (use.local) { calledAs(use.file, use.local); continue; }
+        const next = skipSpace(skel, use.end);
+        if (skel[next] === '(') { calls.push([use.file, next]); continue; }
+        // const mounts = { feed: require('./feeds') };   mounts.feed(app, middleware)
+        const key = skel.slice(Math.max(0, use.at - 60), use.at).match(/([A-Za-z_$][\w$]*)\s*:\s*$/);
+        const owner = key && skel.slice(0, use.at).match(/[\s\S]*\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\{[^{}]*$/);
+        if (owner) calledAs(use.file, `${owner[1]}.${key[1]}`);
+      }
+    }
+    let same = null;
+    for (const [other, open] of calls) {
+      const arg = argsOf(getSkeleton(other), open)[index];
+      const text = arg && getSkeleton(other).slice(...arg).replace(/\s+/g, '');
+      if (!text || !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(text)) return null;
+      const root = text.split('.')[0];
+      const known = read(other).bindings.get(root) || (bindingsNamed(other, getSkeleton(other), root).length ? { file: other, exported: root } : null);
+      const place = known ? { file: other, name: text, at: arg[0], id: `${relOf(known.file)}|${known.exported}|${text.slice(root.length)}` } : givenAs(other, root, arg[0], seen);
+      if (!place) return null;
+      const full = known ? place : { ...place, name: place.name + text.slice(root.length), id: place.id + text.slice(root.length) };
+      if (same && same.id !== full.id) return null;
+      same = full;
+    }
+    return same;
+  };
+
+  /** The file behind a member of what a file exports: Object.assign(module.exports, { admin: require('./admin') }); */
+  const loadedMember = (file, member) => {
+    const skel = getSkeleton(file) || '';
+    const code = getCode(file) || '';
+    const objects = [...skel.matchAll(/\bmodule\s*\.\s*exports\s*=(?!=)\s*(?=\{)/g)].map(m => m.index + m[0].length);
+    for (const owner of ['module.exports', 'exports', ...exportNames(file, skel)]) {
+      for (const m of skel.matchAll(new RegExp(`\\bObject\\s*\\.\\s*assign\\s*\\(\\s*${escapeRe(owner)}\\s*,\\s*(?=\\{)`, 'g'))) objects.push(m.index + m[0].length);
+    }
+    for (const at of objects) {
+      const p = property(skel, code, at, member);
+      const spec = p && !p.method && code.slice(p.from, p.to).match(/^require\s*\(\s*['"]([^'"]+)['"]\s*\)\s*$/);
+      if (spec) return resolver.resolveSpec(file, spec[1]);
+    }
+    return null;
+  };
+
   /** The value of `name` or `object.member` seen from a file: a namespace import, an imported object, or an object of the file. */
   const valueOf = (file, dotted, before = Infinity) => {
+    const direct = findValue(file, dotted, before);
+    if (direct || !dotted.includes('.')) return direct;
+    const root = dotted.trim().split(/[\s.]/)[0];
+    if (read(file).bindings.has(root) || !functionsOf(file).some(f => f.params.includes(root))) return null;
+    const given = givenAs(file, root, before, new Set());
+    return given && findValue(given.file, given.name + dotted.trim().slice(root.length), given.at);
+  };
+  const findValue = (file, dotted, before) => {
     const [name, member, ...deeper] = dotted.replace(/\s+/g, '').split('.');
     if (!member) return declaration(file, name, before);
     if (deeper.length) {
       // PATHS.users.list: an object inside an object
-      let value = valueOf(file, `${name}.${member}`, before);
+      const from = read(file).bindings.get(name);
+      const loaded = from?.exported === null || from?.exported === '*' ? loadedMember(from.file, member) : null;
+      if (loaded) {
+        const known = declaration(loaded, deeper[0]);
+        if (deeper.length === 1) return known;
+      }
+      let value = findValue(file, `${name}.${member}`, before);
       for (const key of deeper) {
         if (!value || value.method) return null;
         const skel = getSkeleton(value.file);
@@ -544,6 +699,9 @@ export function jsNames(project) {
     }
     const id = skel.slice(from, to).match(/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/);
     if (id) return named(id[0]);
+    // process.env.BASE_PATH || '/api': the text that stands there when nothing is set
+    const preset = skel.slice(from, to).match(/^[\w$.?\s[\]'"]+(?:\|\||\?\?)\s*(?=(['"`])\s*\1\s*$)/);
+    if (preset) return literalAt(skel, code, from + preset[0].length, to);
     const parts = sumOf(skel, from, to);
     if (parts.length < 2) return null;
     // At least one part is a text, or this adds up numbers

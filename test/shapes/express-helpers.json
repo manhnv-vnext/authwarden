@@ -1,0 +1,1013 @@
+[
+  {
+    "name": "express helper: the middleware given in the call",
+    "want": "protected",
+    "files": {
+      "tools.js": [
+        "const tools = module.exports;",
+        "tools.try = (fn) => async (req, res, next) => { try { await fn(req, res, next); } catch (err) { next(err); } };",
+        "tools.notAllowed = (req, res) => res.render('login');"
+      ],
+      "middleware.js": [
+        "const middleware = module.exports;",
+        "const helpers = require('./tools');",
+        "middleware.ensureLoggedIn = helpers.try(async (req, res, next) => {",
+        "  if (!req.loggedIn) {",
+        "    return await helpers.notAllowed(req, res);",
+        "  }",
+        "  setImmediate(next);",
+        "});",
+        "middleware.locale = (req, res, next) => { req.lang = 'en'; next(); };"
+      ],
+      "helpers.js": [
+        "const helpers = module.exports;",
+        "const middleware = require('./middleware');",
+        "helpers.setupRoute = function (...args) {",
+        "  const [router, verb, name] = args;",
+        "  let middlewares = args.length > 4 ? args[args.length - 2] : [];",
+        "  const controller = args[args.length - 1];",
+        "  middlewares = [middleware.locale, ...middlewares];",
+        "  router[verb](name, middlewares, controller);",
+        "};"
+      ],
+      "users.js": [
+        "const router = require('express').Router();",
+        "const middleware = require('./middleware');",
+        "const helpers = require('./helpers');",
+        "const { setupRoute } = helpers;",
+        "module.exports = function () {",
+        "  const middlewares = [middleware.ensureLoggedIn];",
+        "  setupRoute(router, 'put', '/:id', [...middlewares, middleware.locale], (req, res) => res.json(db.save(req.body)));",
+        "  return router;",
+        "};"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use('/api/users', require('./users')());"
+      ]
+    },
+    "result": [
+      "PUT /api/users/:id protected"
+    ]
+  },
+  {
+    "name": "express helper: no middleware given in the call",
+    "want": "unprotected",
+    "files": {
+      "tools.js": [
+        "const tools = module.exports;",
+        "tools.try = (fn) => async (req, res, next) => { try { await fn(req, res, next); } catch (err) { next(err); } };",
+        "tools.notAllowed = (req, res) => res.render('login');"
+      ],
+      "middleware.js": [
+        "const middleware = module.exports;",
+        "const helpers = require('./tools');",
+        "middleware.ensureLoggedIn = helpers.try(async (req, res, next) => {",
+        "  if (!req.loggedIn) {",
+        "    return await helpers.notAllowed(req, res);",
+        "  }",
+        "  setImmediate(next);",
+        "});",
+        "middleware.locale = (req, res, next) => { req.lang = 'en'; next(); };"
+      ],
+      "helpers.js": [
+        "const helpers = module.exports;",
+        "const middleware = require('./middleware');",
+        "helpers.setupRoute = function (...args) {",
+        "  const [router, verb, name] = args;",
+        "  let middlewares = args.length > 4 ? args[args.length - 2] : [];",
+        "  const controller = args[args.length - 1];",
+        "  middlewares = [middleware.locale, ...middlewares];",
+        "  router[verb](name, middlewares, controller);",
+        "};"
+      ],
+      "users.js": [
+        "const router = require('express').Router();",
+        "const middleware = require('./middleware');",
+        "const helpers = require('./helpers');",
+        "const { setupRoute } = helpers;",
+        "module.exports = function () {",
+        "  const middlewares = [middleware.ensureLoggedIn];",
+        "  setupRoute(router, 'put', '/:id', (req, res) => res.json(db.save(req.body)));",
+        "  return router;",
+        "};"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use('/api/users', require('./users')());"
+      ]
+    },
+    "result": [
+      "PUT /api/users/:id unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "express helper: only a harmless middleware given",
+    "want": "unprotected",
+    "files": {
+      "tools.js": [
+        "const tools = module.exports;",
+        "tools.try = (fn) => async (req, res, next) => { try { await fn(req, res, next); } catch (err) { next(err); } };",
+        "tools.notAllowed = (req, res) => res.render('login');"
+      ],
+      "middleware.js": [
+        "const middleware = module.exports;",
+        "const helpers = require('./tools');",
+        "middleware.ensureLoggedIn = helpers.try(async (req, res, next) => {",
+        "  if (!req.loggedIn) {",
+        "    return await helpers.notAllowed(req, res);",
+        "  }",
+        "  setImmediate(next);",
+        "});",
+        "middleware.locale = (req, res, next) => { req.lang = 'en'; next(); };"
+      ],
+      "helpers.js": [
+        "const helpers = module.exports;",
+        "const middleware = require('./middleware');",
+        "helpers.setupRoute = function (...args) {",
+        "  const [router, verb, name] = args;",
+        "  let middlewares = args.length > 4 ? args[args.length - 2] : [];",
+        "  const controller = args[args.length - 1];",
+        "  middlewares = [middleware.locale, ...middlewares];",
+        "  router[verb](name, middlewares, controller);",
+        "};"
+      ],
+      "users.js": [
+        "const router = require('express').Router();",
+        "const middleware = require('./middleware');",
+        "const helpers = require('./helpers');",
+        "const { setupRoute } = helpers;",
+        "module.exports = function () {",
+        "  const middlewares = [middleware.ensureLoggedIn];",
+        "  setupRoute(router, 'post', '/', [middleware.locale], (req, res) => res.json(db.save(req.body)));",
+        "  return router;",
+        "};"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use('/api/users', require('./users')());"
+      ]
+    },
+    "result": [
+      "POST /api/users unprotected",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "express controller class: a permission in the route's options",
+    "want": "protected",
+    "files": {
+      "permissions.js": [
+        "export const NONE = 'NONE';",
+        "export const ADMIN = 'ADMIN';"
+      ],
+      "controller.js": [
+        "import { Router } from 'express';",
+        "import { NONE } from './permissions';",
+        "const checkPermission = (permission = []) => async (req, res, next) => {",
+        "  const permissions = (Array.isArray(permission) ? permission : [permission]).filter((p) => p !== NONE);",
+        "  if (!permissions.length) {",
+        "    return next();",
+        "  }",
+        "  if (req.user && (await req.checkRbac(permissions))) {",
+        "    return next();",
+        "  }",
+        "  return res.status(403).end();",
+        "};",
+        "export default class Controller {",
+        "  constructor(config) { this.app = Router(); this.config = config; }",
+        "  route(options) {",
+        "    this.app[options.method](options.path, checkPermission(options.permission), options.handler.bind(this));",
+        "  }",
+        "  get(path, handler, permission = NONE) { this.route({ method: 'get', path, handler, permission }); }",
+        "  use(path, router) { this.app.use(path, router); }",
+        "  get router() { return this.app; }",
+        "}"
+      ],
+      "tags.js": [
+        "import Controller from './controller';",
+        "import { NONE, ADMIN } from './permissions';",
+        "export default class TagController extends Controller {",
+        "  constructor(config) {",
+        "    super(config);",
+        "    this.route({ method: 'post', path: '/:type', permission: ADMIN, handler: this.list });",
+        "  }",
+        "  async list(req, res) { res.json(await db.all()); }",
+        "}"
+      ],
+      "index.js": [
+        "import Controller from './controller';",
+        "import TagController from './tags';",
+        "export default class IndexRouter extends Controller {",
+        "  constructor(config) {",
+        "    super(config);",
+        "    this.use('/tags', new TagController(config).router);",
+        "  }",
+        "}"
+      ],
+      "app.js": [
+        "import express from 'express';",
+        "import IndexRouter from './index';",
+        "const app = express();",
+        "app.use('/api', new IndexRouter({}).router);"
+      ]
+    },
+    "result": [
+      "POST /api/tags/:type protected"
+    ]
+  },
+  {
+    "name": "express controller class: the permission that asks for nothing",
+    "want": "unprotected",
+    "files": {
+      "permissions.js": [
+        "export const NONE = 'NONE';",
+        "export const ADMIN = 'ADMIN';"
+      ],
+      "controller.js": [
+        "import { Router } from 'express';",
+        "import { NONE } from './permissions';",
+        "const checkPermission = (permission = []) => async (req, res, next) => {",
+        "  const permissions = (Array.isArray(permission) ? permission : [permission]).filter((p) => p !== NONE);",
+        "  if (!permissions.length) {",
+        "    return next();",
+        "  }",
+        "  if (req.user && (await req.checkRbac(permissions))) {",
+        "    return next();",
+        "  }",
+        "  return res.status(403).end();",
+        "};",
+        "export default class Controller {",
+        "  constructor(config) { this.app = Router(); this.config = config; }",
+        "  route(options) {",
+        "    this.app[options.method](options.path, checkPermission(options.permission), options.handler.bind(this));",
+        "  }",
+        "  get(path, handler, permission = NONE) { this.route({ method: 'get', path, handler, permission }); }",
+        "  use(path, router) { this.app.use(path, router); }",
+        "  get router() { return this.app; }",
+        "}"
+      ],
+      "tags.js": [
+        "import Controller from './controller';",
+        "import { NONE, ADMIN } from './permissions';",
+        "export default class TagController extends Controller {",
+        "  constructor(config) {",
+        "    super(config);",
+        "    this.route({ method: 'post', path: '/:type', permission: NONE, handler: this.list });",
+        "  }",
+        "  async list(req, res) { res.json(await db.all()); }",
+        "}"
+      ],
+      "index.js": [
+        "import Controller from './controller';",
+        "import TagController from './tags';",
+        "export default class IndexRouter extends Controller {",
+        "  constructor(config) {",
+        "    super(config);",
+        "    this.use('/tags', new TagController(config).router);",
+        "  }",
+        "}"
+      ],
+      "app.js": [
+        "import express from 'express';",
+        "import IndexRouter from './index';",
+        "const app = express();",
+        "app.use('/api', new IndexRouter({}).router);"
+      ]
+    },
+    "result": [
+      "POST /api/tags/:type unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "express controller class: a permission nobody can read",
+    "want": "unknown",
+    "files": {
+      "permissions.js": [
+        "export const NONE = 'NONE';",
+        "export const ADMIN = 'ADMIN';"
+      ],
+      "controller.js": [
+        "import { Router } from 'express';",
+        "import { NONE } from './permissions';",
+        "const checkPermission = (permission = []) => async (req, res, next) => {",
+        "  const permissions = (Array.isArray(permission) ? permission : [permission]).filter((p) => p !== NONE);",
+        "  if (!permissions.length) {",
+        "    return next();",
+        "  }",
+        "  if (req.user && (await req.checkRbac(permissions))) {",
+        "    return next();",
+        "  }",
+        "  return res.status(403).end();",
+        "};",
+        "export default class Controller {",
+        "  constructor(config) { this.app = Router(); this.config = config; }",
+        "  route(options) {",
+        "    this.app[options.method](options.path, checkPermission(options.permission), options.handler.bind(this));",
+        "  }",
+        "  get(path, handler, permission = NONE) { this.route({ method: 'get', path, handler, permission }); }",
+        "  use(path, router) { this.app.use(path, router); }",
+        "  get router() { return this.app; }",
+        "}"
+      ],
+      "tags.js": [
+        "import Controller from './controller';",
+        "import { NONE, ADMIN } from './permissions';",
+        "export default class TagController extends Controller {",
+        "  constructor(config) {",
+        "    super(config);",
+        "    this.route({ method: 'post', path: '/:type', permission: config.permission, handler: this.list });",
+        "  }",
+        "  async list(req, res) { res.json(await db.all()); }",
+        "}"
+      ],
+      "index.js": [
+        "import Controller from './controller';",
+        "import TagController from './tags';",
+        "export default class IndexRouter extends Controller {",
+        "  constructor(config) {",
+        "    super(config);",
+        "    this.use('/tags', new TagController(config).router);",
+        "  }",
+        "}"
+      ],
+      "app.js": [
+        "import express from 'express';",
+        "import IndexRouter from './index';",
+        "const app = express();",
+        "app.use('/api', new IndexRouter({}).router);"
+      ]
+    },
+    "result": [
+      "POST /api/tags/:type unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "express controller class: a method that calls the other one, no permission",
+    "want": "unprotected",
+    "files": {
+      "permissions.js": [
+        "export const NONE = 'NONE';",
+        "export const ADMIN = 'ADMIN';"
+      ],
+      "controller.js": [
+        "import { Router } from 'express';",
+        "import { NONE } from './permissions';",
+        "const checkPermission = (permission = []) => async (req, res, next) => {",
+        "  const permissions = (Array.isArray(permission) ? permission : [permission]).filter((p) => p !== NONE);",
+        "  if (!permissions.length) {",
+        "    return next();",
+        "  }",
+        "  if (req.user && (await req.checkRbac(permissions))) {",
+        "    return next();",
+        "  }",
+        "  return res.status(403).end();",
+        "};",
+        "export default class Controller {",
+        "  constructor(config) { this.app = Router(); this.config = config; }",
+        "  route(options) {",
+        "    this.app[options.method](options.path, checkPermission(options.permission), options.handler.bind(this));",
+        "  }",
+        "  get(path, handler, permission = NONE) { this.route({ method: 'get', path, handler, permission }); }",
+        "  use(path, router) { this.app.use(path, router); }",
+        "  get router() { return this.app; }",
+        "}"
+      ],
+      "tags.js": [
+        "import Controller from './controller';",
+        "import { NONE, ADMIN } from './permissions';",
+        "export default class TagController extends Controller {",
+        "  constructor(config) {",
+        "    super(config);",
+        "    this.get('/', this.list);",
+        "  }",
+        "  async list(req, res) { res.json(await db.all()); }",
+        "}"
+      ],
+      "index.js": [
+        "import Controller from './controller';",
+        "import TagController from './tags';",
+        "export default class IndexRouter extends Controller {",
+        "  constructor(config) {",
+        "    super(config);",
+        "    this.use('/tags', new TagController(config).router);",
+        "  }",
+        "}"
+      ],
+      "app.js": [
+        "import express from 'express';",
+        "import IndexRouter from './index';",
+        "const app = express();",
+        "app.use('/api', new IndexRouter({}).router);"
+      ]
+    },
+    "result": [
+      "GET /api/tags unprotected"
+    ]
+  },
+  {
+    "name": "express controller class: a method that calls the other one, with a permission",
+    "want": "protected",
+    "files": {
+      "permissions.js": [
+        "export const NONE = 'NONE';",
+        "export const ADMIN = 'ADMIN';"
+      ],
+      "controller.js": [
+        "import { Router } from 'express';",
+        "import { NONE } from './permissions';",
+        "const checkPermission = (permission = []) => async (req, res, next) => {",
+        "  const permissions = (Array.isArray(permission) ? permission : [permission]).filter((p) => p !== NONE);",
+        "  if (!permissions.length) {",
+        "    return next();",
+        "  }",
+        "  if (req.user && (await req.checkRbac(permissions))) {",
+        "    return next();",
+        "  }",
+        "  return res.status(403).end();",
+        "};",
+        "export default class Controller {",
+        "  constructor(config) { this.app = Router(); this.config = config; }",
+        "  route(options) {",
+        "    this.app[options.method](options.path, checkPermission(options.permission), options.handler.bind(this));",
+        "  }",
+        "  get(path, handler, permission = NONE) { this.route({ method: 'get', path, handler, permission }); }",
+        "  use(path, router) { this.app.use(path, router); }",
+        "  get router() { return this.app; }",
+        "}"
+      ],
+      "tags.js": [
+        "import Controller from './controller';",
+        "import { NONE, ADMIN } from './permissions';",
+        "export default class TagController extends Controller {",
+        "  constructor(config) {",
+        "    super(config);",
+        "    this.get('/', this.list, ADMIN);",
+        "  }",
+        "  async list(req, res) { res.json(await db.all()); }",
+        "}"
+      ],
+      "index.js": [
+        "import Controller from './controller';",
+        "import TagController from './tags';",
+        "export default class IndexRouter extends Controller {",
+        "  constructor(config) {",
+        "    super(config);",
+        "    this.use('/tags', new TagController(config).router);",
+        "  }",
+        "}"
+      ],
+      "app.js": [
+        "import express from 'express';",
+        "import IndexRouter from './index';",
+        "const app = express();",
+        "app.use('/api', new IndexRouter({}).router);"
+      ]
+    },
+    "result": [
+      "GET /api/tags protected"
+    ]
+  },
+  {
+    "name": "express: a function adds the login check to the app",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const requireUser = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };",
+        "function setupAuth(target) { target.use(requireUser); }",
+        "setupAuth(app);",
+        "app.get('/me', (req, res) => res.json(req.user));"
+      ]
+    },
+    "result": [
+      "GET /me protected"
+    ]
+  },
+  {
+    "name": "express: a function adds the login check after the route",
+    "want": "unprotected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const requireUser = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };",
+        "function setupAuth(target) { target.use(requireUser); }",
+        "app.get('/me', (req, res) => res.json(db.all()));",
+        "setupAuth(app);"
+      ]
+    },
+    "result": [
+      "GET /me unprotected"
+    ]
+  },
+  {
+    "name": "express: a function adds the login check in one case of a switch",
+    "want": "unknown",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const requireUser = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };",
+        "function setupAuth(target) { target.use(requireUser); }",
+        "switch (config.auth) {",
+        "  case 'none': break;",
+        "  default: {",
+        "    setupAuth(app);",
+        "  }",
+        "}",
+        "app.get('/me', (req, res) => res.json(db.all()));"
+      ]
+    },
+    "result": [
+      "GET /me unknown"
+    ]
+  },
+  {
+    "name": "express: a check around the mounted router",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const requireAuth = (router) => (req, res, next) => (req.user ? router(req, res, next) : res.status(401).end());",
+        "const api = express.Router();",
+        "api.get('/vault', (req, res) => res.json(db.all()));",
+        "app.use('/secure', requireAuth(api));"
+      ]
+    },
+    "result": [
+      "GET /secure/vault protected"
+    ]
+  },
+  {
+    "name": "express: modules loaded beside the file",
+    "want": "mixed",
+    "files": {
+      "app.js": [
+        "const path = require('path');",
+        "const express = require('express');",
+        "const app = express();",
+        "const requireUser = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };",
+        "app.use('/pets', requireUser, require(path.join(__dirname, 'routes', 'pets')));",
+        "app.use('/toys', require(`${__dirname}/routes/toys`));"
+      ],
+      "routes/pets.js": [
+        "const router = require('express').Router();",
+        "router.get('/all', (req, res) => res.json(db.all()));",
+        "module.exports = router;"
+      ],
+      "routes/toys.js": [
+        "const router = require('express').Router();",
+        "router.get('/all', (req, res) => res.json(db.all()));",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "GET /pets/all protected",
+      "GET /toys/all unprotected"
+    ]
+  },
+  {
+    "name": "express: app.use answers by itself",
+    "want": "unprotected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use('/health', (req, res) => res.send('ok'));",
+        "app.use('/api', (req, res) => res.status(404).end());"
+      ]
+    },
+    "result": [
+      "ANY /health unprotected"
+    ]
+  },
+  {
+    "name": "express: a base path with a default",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const requireUser = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };",
+        "const base = process.env.BASE_PATH || '/v1';",
+        "app.get(`${base}/items`, requireUser, (req, res) => res.json(db.all()));"
+      ]
+    },
+    "result": [
+      "GET /v1/items protected"
+    ]
+  },
+  {
+    "name": "express: router.all on paths made by a function",
+    "want": "unknown",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const requireUser = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };",
+        "const router = express.Router();",
+        "router.all(adminPaths('api'), requireUser);",
+        "router.get('/api/admin/users', (req, res) => res.json(db.all()));",
+        "app.use(router);"
+      ]
+    },
+    "result": [
+      "GET /api/admin/users unknown",
+      "AUTH-001 CRITICAL LOW"
+    ]
+  },
+  {
+    "name": "fastify: hooks of a plugin in fastify-plugin",
+    "want": "protected",
+    "files": {
+      "auth.js": [
+        "const fp = require('fastify-plugin');",
+        "module.exports = fp(async (f) => {",
+        "  f.addHook('onRequest', async (req, reply) => { if (!req.headers.authorization) return reply.code(401).send(); await req.jwtVerify(); });",
+        "});"
+      ],
+      "app.js": [
+        "const fastify = require('fastify')();",
+        "fastify.register(require('./auth'), { prefix: '/x' });",
+        "fastify.register(require('./items'), { prefix: '/items' });"
+      ],
+      "items.js": [
+        "module.exports = async (f) => { f.get('/all', async () => db.all()); };"
+      ]
+    },
+    "result": [
+      "GET /items/all protected"
+    ]
+  },
+  {
+    "name": "fastify: hooks of a plugin that keeps to itself",
+    "want": "unprotected",
+    "files": {
+      "auth.js": [
+        "module.exports = (async (f) => {",
+        "  f.addHook('onRequest', async (req, reply) => { if (!req.headers.authorization) return reply.code(401).send(); await req.jwtVerify(); });",
+        "});"
+      ],
+      "app.js": [
+        "const fastify = require('fastify')();",
+        "fastify.register(require('./auth'));",
+        "fastify.register(require('./items'), { prefix: '/items' });"
+      ],
+      "items.js": [
+        "module.exports = async (f) => { f.get('/all', async () => db.all()); };"
+      ]
+    },
+    "result": [
+      "GET /items/all unprotected"
+    ]
+  },
+  {
+    "name": "fastify: a hook that is added after the route",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const fastify = require('fastify')();",
+        "fastify.get('/all', async () => db.all());",
+        "fastify.addHook('onRequest', async (req, reply) => { await req.jwtVerify(); });"
+      ]
+    },
+    "result": [
+      "GET /all protected"
+    ]
+  },
+  {
+    "name": "express: a cache in a helper is no router",
+    "want": "unprotected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "async function field(cache, key, load) { return cache.get(`cid:${key}`, load); }",
+        "field(store, 'a', load);",
+        "app.get('/x', (req, res) => res.json(1));"
+      ]
+    },
+    "result": [
+      "GET /x unprotected"
+    ]
+  },
+  {
+    "name": "express: the middleware is a parameter, and its check is optional",
+    "want": "unknown",
+    "files": {
+      "middleware.js": [
+        "const middleware = module.exports;",
+        "middleware.authenticateRequest = async (req, res, next) => {",
+        "  if (req.headers.authorization) { req.user = await verifyToken(req.headers.authorization); }",
+        "  next();",
+        "};",
+        "middleware.requireLogin = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };",
+        "Object.assign(middleware, { admin: require('./admin') });"
+      ],
+      "admin.js": [
+        "const middleware = module.exports;",
+        "middleware.isAdminPage = (req, res, next) => { res.locals.isAdminPage = true; next(); };",
+        "middleware.checkRole = (req, res, next) => { if (!req.user || !req.user.admin) return res.status(403).end(); next(); };"
+      ],
+      "feeds.js": [
+        "module.exports = function (app, middleware) {",
+        "  app.get('/topics.rss', middleware.authenticateRequest, (req, res) => res.send(feed()));",
+        "};"
+      ],
+      "index.js": [
+        "const mounts = { feed: require('./feeds') };",
+        "module.exports = function (app, middleware) { addRoutes(app, middleware); };",
+        "function addRoutes(router, middleware) { mounts.feed(router, middleware); }"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const middleware = require('./middleware');",
+        "const routes = require('./index');",
+        "routes(app, middleware);"
+      ]
+    },
+    "result": [
+      "GET /topics.rss unknown"
+    ]
+  },
+  {
+    "name": "express: the middleware is a parameter, and it refuses",
+    "want": "protected",
+    "files": {
+      "middleware.js": [
+        "const middleware = module.exports;",
+        "middleware.authenticateRequest = async (req, res, next) => {",
+        "  if (req.headers.authorization) { req.user = await verifyToken(req.headers.authorization); }",
+        "  next();",
+        "};",
+        "middleware.requireLogin = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };",
+        "Object.assign(middleware, { admin: require('./admin') });"
+      ],
+      "admin.js": [
+        "const middleware = module.exports;",
+        "middleware.isAdminPage = (req, res, next) => { res.locals.isAdminPage = true; next(); };",
+        "middleware.checkRole = (req, res, next) => { if (!req.user || !req.user.admin) return res.status(403).end(); next(); };"
+      ],
+      "feeds.js": [
+        "module.exports = function (app, middleware) {",
+        "  app.get('/topics.rss', middleware.requireLogin, (req, res) => res.send(feed()));",
+        "};"
+      ],
+      "index.js": [
+        "const mounts = { feed: require('./feeds') };",
+        "module.exports = function (app, middleware) { addRoutes(app, middleware); };",
+        "function addRoutes(router, middleware) { mounts.feed(router, middleware); }"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const middleware = require('./middleware');",
+        "const routes = require('./index');",
+        "routes(app, middleware);"
+      ]
+    },
+    "result": [
+      "GET /topics.rss protected"
+    ]
+  },
+  {
+    "name": "express: a member of a member that only sets a flag",
+    "want": "unknown",
+    "files": {
+      "middleware.js": [
+        "const middleware = module.exports;",
+        "middleware.authenticateRequest = async (req, res, next) => {",
+        "  if (req.headers.authorization) { req.user = await verifyToken(req.headers.authorization); }",
+        "  next();",
+        "};",
+        "middleware.requireLogin = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };",
+        "Object.assign(middleware, { admin: require('./admin') });"
+      ],
+      "admin.js": [
+        "const middleware = module.exports;",
+        "middleware.isAdminPage = (req, res, next) => { res.locals.isAdminPage = true; next(); };",
+        "middleware.checkRole = (req, res, next) => { if (!req.user || !req.user.admin) return res.status(403).end(); next(); };"
+      ],
+      "feeds.js": [
+        "module.exports = function (app, middleware) {",
+        "  app.get('/panel', middleware.admin.isAdminPage, (req, res) => res.send(feed()));",
+        "};"
+      ],
+      "index.js": [
+        "const mounts = { feed: require('./feeds') };",
+        "module.exports = function (app, middleware) { addRoutes(app, middleware); };",
+        "function addRoutes(router, middleware) { mounts.feed(router, middleware); }"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const middleware = require('./middleware');",
+        "const routes = require('./index');",
+        "routes(app, middleware);"
+      ]
+    },
+    "result": [
+      "GET /panel unknown"
+    ]
+  },
+  {
+    "name": "express: a member of a member that refuses",
+    "want": "protected",
+    "files": {
+      "middleware.js": [
+        "const middleware = module.exports;",
+        "middleware.authenticateRequest = async (req, res, next) => {",
+        "  if (req.headers.authorization) { req.user = await verifyToken(req.headers.authorization); }",
+        "  next();",
+        "};",
+        "middleware.requireLogin = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };",
+        "Object.assign(middleware, { admin: require('./admin') });"
+      ],
+      "admin.js": [
+        "const middleware = module.exports;",
+        "middleware.isAdminPage = (req, res, next) => { res.locals.isAdminPage = true; next(); };",
+        "middleware.checkRole = (req, res, next) => { if (!req.user || !req.user.admin) return res.status(403).end(); next(); };"
+      ],
+      "feeds.js": [
+        "module.exports = function (app, middleware) {",
+        "  app.get('/panel', middleware.admin.checkRole, (req, res) => res.send(feed()));",
+        "};"
+      ],
+      "index.js": [
+        "const mounts = { feed: require('./feeds') };",
+        "module.exports = function (app, middleware) { addRoutes(app, middleware); };",
+        "function addRoutes(router, middleware) { mounts.feed(router, middleware); }"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const middleware = require('./middleware');",
+        "const routes = require('./index');",
+        "routes(app, middleware);"
+      ]
+    },
+    "result": [
+      "GET /panel protected"
+    ]
+  },
+  {
+    "name": "express: middleware of an object called Auth that has another job",
+    "want": "unknown",
+    "files": {
+      "auth.js": [
+        "const Auth = module.exports;",
+        "Auth.setup = (m) => { Auth.middleware = m; };"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const Auth = require('./auth');",
+        "app.post('/login', Auth.middleware.applyCSRF, Auth.middleware.applyBlacklist, (req, res) => res.json(signIn(req.body)));"
+      ]
+    },
+    "result": [
+      "POST /login unknown",
+      "AUTH-006 HIGH LOW"
+    ]
+  },
+  {
+    "name": "fastify: an async hook that returns when nobody signed in",
+    "want": "unprotected",
+    "files": {
+      "app.js": [
+        "const fastify = require('fastify')();",
+        "fastify.addHook('onRequest', async (req) => {",
+        "  if (!req.auth) return;",
+        "  const { actor } = principalFrom(req.auth);",
+        "  if (!actor) throw new UnauthorizedError();",
+        "  req.actor = actor;",
+        "});",
+        "fastify.get('/all', async () => db.all());"
+      ]
+    },
+    "result": [
+      "GET /all unprotected"
+    ]
+  },
+  {
+    "name": "express: routes registered again by a script",
+    "want": "protected",
+    "files": {
+      "api.js": [
+        "module.exports = (app) => { app.get('/all', (req, res) => res.json(db.all())); };"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const requireUser = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };",
+        "app.use(requireUser);",
+        "require('./api')(app);"
+      ],
+      "scripts/openapi.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "require('../api')(app);"
+      ]
+    },
+    "result": [
+      "GET /all protected"
+    ]
+  },
+  {
+    "name": "express: a middleware of another file that asks a question and answers with a page",
+    "want": "unknown",
+    "files": {
+      "members.js": [
+        "exports.members = async (req, res, next) => {",
+        "  if (!isMember(req)) return res.render('join');",
+        "  next();",
+        "};"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const { members } = require('./members');",
+        "app.post('/orders', members, (req, res) => res.json(db.save(req.body)));"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "express: a middleware of another file that hands the request to an object that is not read",
+    "want": "unknown",
+    "files": {
+      "members.js": [
+        "exports.members = async (req, res, next) => {",
+        "  club.gate(req, res, next);",
+        "};"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const { members } = require('./members');",
+        "app.post('/orders', members, (req, res) => res.json(db.save(req.body)));"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "express: a middleware of another file that waits for something that may throw",
+    "want": "unknown",
+    "files": {
+      "members.js": [
+        "exports.members = async (req, res, next) => {",
+        "  await club.check(req);",
+        "  next();",
+        "};"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const { members } = require('./members');",
+        "app.post('/orders', members, (req, res) => res.json(db.save(req.body)));"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "express: a middleware of another file that only sets a header",
+    "want": "unprotected",
+    "files": {
+      "members.js": [
+        "exports.members = async (req, res, next) => {",
+        "  res.setHeader('X-Seen', '1');",
+        "  next();",
+        "};"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const { members } = require('./members');",
+        "app.post('/orders', members, (req, res) => res.json(db.save(req.body)));"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

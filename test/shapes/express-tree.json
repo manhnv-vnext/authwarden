@@ -58,8 +58,8 @@
       ]
     },
     "result": [
-      "POST /api/orders unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {

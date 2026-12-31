@@ -5,6 +5,7 @@ import { createJsGuards } from './frameworks/jsGuards.js';
 import { walkRouters, stateOf } from './frameworks/routerTree.js';
 import { allCovers, prefixCovers } from './authContext.js';
 import { hollowGuards } from './hollowGuards.js';
+import { createRouteHelpers } from './expressHelpers.js';
 
 /**
  * Where the routers of Express and Fastify are mounted, across the files of a project:
@@ -18,7 +19,7 @@ import { hollowGuards } from './hollowGuards.js';
  */
 
 const VERBS = new Set(['get', 'post', 'put', 'delete', 'patch', 'all']);
-const ROUTER_CALLS = /^(?:get|post|put|delete|patch|head|options|all|use|route|register|addHook|param|set|listen|enable|disable|engine|after|ready|decorate|decorateRequest|setErrorHandler|withTypeProvider)$/;
+const ROUTER_CALLS = /^(?:get|post|put|delete|patch|head|options|all|use|lazyUse|route|register|addHook|param|set|listen|enable|disable|engine|after|ready|decorate|decorateRequest|setErrorHandler|withTypeProvider)$/;
 const HOOKS = /^(?:onRequest|preHandler|preValidation|preParsing)$/;
 /** Names worth following when they are handed to a function. */
 const HANDED = /app|router?|server|fastify|express|api|instance/i;
@@ -169,7 +170,7 @@ function buildTree(project, routedElsewhere) {
     if (member) {
       if (own) return own.node;
       const cls = classAt(info, at);
-      return cls ? memberNode(info, cls, name) : null;
+      return cls ? memberNode(info, cls, name) || inheritedNode(info, cls, name) : null;
     }
     const fn = functionsAround(info, at).find(f => f.names.some(p => p.name === name));
     if (fn && !(own && own.scope[0] >= fn.scope[0])) {
@@ -179,6 +180,11 @@ function buildTree(project, routedElsewhere) {
       return node;
     }
     if (own) return own.node;
+    // const { router } = params;
+    for (const f of functionsAround(info, at)) {
+      const taken = [...info.skel.slice(f.scope[0], at).matchAll(/\b(?:const|let|var)\s*(\{[^{}=;]*\})\s*=\s*([A-Za-z_$][\w$]*)\s*[;\n]/g)].map(m => ({ key: (m[1].match(new RegExp(`[{,]\\s*(?:([\\w$]+)\\s*:\\s*)?${escapeRe(name)}\\s*(?=[,}])`)) || [])[0]?.match(/[\w$]+/)[0], p: f.names.find(x => x.name === m[2] && !x.key) })).find(t => t.key && t.p);
+      if (taken) return paramNode(info, f.from, taken.p.index, taken.key, 'express');
+    }
     if (names.bindingsOf(info.file).has(name)) {
       if (!info.imported.has(name)) {
         info.imported.set(name, null); // two files that import each other
@@ -187,6 +193,26 @@ function buildTree(project, routedElsewhere) {
       return info.imported.get(name);
     }
     return null;
+  };
+
+  /** The class another one extends: { info, cls }, or null. */
+  const baseOf = (info, cls) => {
+    const name = info.skel.slice(cls.at, cls.open).match(/\bextends\s+([A-Za-z_$][\w$]*)/)?.[1];
+    const d = name && names.declaration(info.file, name, cls.at);
+    const home = d && infoOf(d.file);
+    const base = home && classesIn(home).find(c => c.at === d.from || (c.at > d.from && c.at < d.from + 40));
+    return base && (base.at !== cls.at || home !== info) ? { info: home, cls: base } : null;
+  };
+
+  /** this.app = Router() in the class it extends: every class has a router of its own, with what the base class adds to it. */
+  const inheritedNode = (info, cls, name) => {
+    const own = (cls.inherited ||= new Map());
+    if (own.has(name)) return own.get(name);
+    own.set(name, null);
+    const up = baseOf(info, cls);
+    const base = up && nodeOfName(up.info, name, up.cls.open + 1, true);
+    if (base && !base.param) own.set(name, newNode(info.file, base.kind, { base }));
+    return own.get(name);
   };
 
   /** this.app of a class: set from a constructor parameter, or `constructor(private app: Express)`. */
@@ -237,7 +263,7 @@ function buildTree(project, routedElsewhere) {
       if (skel[pos] === '(') pos = balancedRange(skel, pos)[1] + 1;
     } else if ((m = text.match(/^(?:require|import)\s*\(/))) {
       const close = balancedRange(skel, from + m[0].length - 1)[1];
-      const spec = (code.slice(from, close).match(/\(\s*(['"`])([^'"`$]+)\1\s*$/) || [])[2];
+      const spec = (code.slice(from, close).match(/\(\s*(['"`])([^'"`$]+)\1\s*$/) || [])[2] || besideFile(code.slice(from + m[0].length, close));
       const target = spec ? names.resolveSpec(file, spec) : null;
       if (!target) return null;
       value = { module: target };
@@ -273,7 +299,12 @@ function buildTree(project, routedElsewhere) {
         const open = skipTypeArgs(skel, i);
         const close = balancedRange(skel, open)[1];
         // wrap(router): a function that is not the project's, given a router or a plugin
-        if (value && !value.node) value = result(value, depth);
+        if (value && !value.node) {
+          const made = result(value, depth);
+          // withAuth(router): a function of the project that hands on the router it is given
+          const inside = made?.node ? null : argsOf(skel, open).map(a => valueAt(file, a[0], a[1], depth + 1, env)).find(v => v?.node && !v.node.param);
+          value = inside ? { node: inside.node, wrapped: true } : made;
+        }
         else if (!value) { const a = argsOf(skel, open)[0]; value = a ? valueAt(file, a[0], a[1], depth + 1, env) : null; }
         pos = close + 1;
       } else break;
@@ -318,10 +349,16 @@ function buildTree(project, routedElsewhere) {
     if (!cls) return null;
     const node = nodeOfName(info, name, cls.open + 1, true);
     if (node) return { node };
-    const fn = cls.members.find(x => x.name === name);
+    let home = { info, cls };
+    let fn = null;
+    for (let i = 0; home && i < 5 && !(fn = home.cls.members.find(x => x.name === name)); i++) home = baseOf(home.info, home.cls);
     if (fn) {
-      const getter = /^(?:(?:public|private|protected|static)\s+)*get\s/.test(skel.slice(fn.at, fn.at + 60));
-      return getter ? returned(at.file, fn.body[0], fn.body[1], depth) : { file: at.file, from: fn.at, to: fn.body[1], method: true, body: fn.body, params: fn.params };
+      const text = home.info.skel;
+      const getter = /^(?:(?:public|private|protected|static)\s+)*get\s/.test(text.slice(fn.at, fn.at + 60));
+      // get router() { return this.app; } of the base class: the router of this class
+      const field = getter && home.info !== info && text.slice(fn.body[0], fn.body[1]).match(/^\{\s*return\s+this\s*\.\s*([\w$]+)\s*;?\s*$/);
+      if (field) { const own = nodeOfName(info, field[1], cls.open + 1, true); if (own) return { node: own }; }
+      return getter ? returned(home.info.file, fn.body[0], fn.body[1], depth) : home.info !== info ? null : { file: at.file, from: fn.at, to: fn.body[1], method: true, body: fn.body, params: fn.params };
     }
     return null;
   };
@@ -565,9 +602,9 @@ function buildTree(project, routedElsewhere) {
     sites.set(file, list);
     const mine = new Set();
     mountedNames.set(file, mine);
-    if (!/\.\s*(?:get|post|put|delete|patch|all|route|use|register|addHook)\b|[(,{]\s*(?:this\s*\.\s*)?\w*(?:app|router|server|fastify|express|api)\s*[,)}]|\w\s*\[\s*(['"])\s*\1\s*\]\s*\(/i.test(skel)) return;
+    if (!/\.\s*(?:get|post|put|delete|patch|all|route|use|lazyUse|register|addHook)\b|[(,{]\s*(?:this\s*\.\s*)?\w*(?:app|router|server|fastify|express|api)\s*[,)}]|\w\s*\[\s*(?:(['"])\s*\1|[\w$.]+(?:\s*\(\s*\))?)\s*\]\s*\(/i.test(skel)) return;
     const wanted = new Set();
-    for (const m of skel.matchAll(/(?<![\w$.])(this\s*\.\s*)?([#A-Za-z_$][\w$]*)\s*!?\s*\.\s*(?:get|post|put|delete|patch|all|route|use|register|addHook)\s*(?=[(<])/g)) wanted.add(m[2]);
+    for (const m of skel.matchAll(/(?<![\w$.])(this\s*\.\s*)?([#A-Za-z_$][\w$]*)\s*!?\s*\.\s*(?:get|post|put|delete|patch|all|route|use|lazyUse|register|addHook)\s*(?=[(<])/g)) wanted.add(m[2]);
     for (const m of info.code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\[\s*['"](?:get|post|put|delete|patch|all|route|use)['"]\s*\]\s*\(/g)) wanted.add(m[1]);
     const chained = new Set();
     const read = (node, name, end) => {
@@ -591,6 +628,18 @@ function buildTree(project, routedElsewhere) {
       const node = nodeOfName(info, m[2], m.index, Boolean(m[1]));
       if (node) read(node, m[2], m.index + m[0].length);
       else if (USUAL.has(m[2]) && !fromLibrary(file, m[2])) read(usualNode(info, m[2]), m[2], m.index + m[0].length);
+    }
+    // server.app.use('/ops', router), where server is an instance of a class of the project
+    for (const m of skel.matchAll(/(?<![\w$.])((?:this\s*\.\s*)?[A-Za-z_$][\w$]*)\s*\.\s*(app|router|server|express|fastify)(?=\s*\.\s*(?:get|post|put|delete|patch|all|route|use|register)\s*[(<])/g)) {
+      if (m[1] === 'this') continue;
+      const node = valueAt(file, m.index, m.index + m[0].length)?.node;
+      if (node) read(node, m[2], m.index + m[0].length);
+    }
+    // router[verb](name, ...handlers), this.app[options.method](options.path, ...)
+    for (const m of skel.matchAll(/(?<![\w$.])(this\s*\.\s*)?([A-Za-z_$][\w$]*)\s*\[\s*([A-Za-z_$][\w$.]*(?:\s*\.\s*toLowerCase\s*\(\s*\))?)\s*(?:as\s[^\]]*)?\]\s*\(/g)) {
+      const args = argsOf(skel, m.index + m[0].length - 1);
+      const verbAt = m.index + m[0].indexOf(m[3], m[0].indexOf('['));
+      if (args.length > 1 && (m[1] || /app|route|server|express|fastify/i.test(m[2]) || info.declared.has(m[2]))) later(file, m.index, { info, at: m.index, args, verbAt: [verbAt, verbAt + m[3].length], owner: m[2], member: Boolean(m[1]), node: nodeOfName(info, m[2], m.index, Boolean(m[1])) });
     }
     // Router().get(...).post(...) without a name, or the calls right after it is made
     for (const [at, node] of info.starts) {
@@ -673,7 +722,7 @@ function buildTree(project, routedElsewhere) {
       const child = paramNode(infoOf(f.target.file), f.fn.params[0], index, key, node.kind);
       child.kind = node.kind;
       child.handed = true;
-      if (child !== node) node.events.push({ type: 'mount', at: node.file === file ? at : 1e9 + at, prefix: '', child, guards: [], from: file });
+      if (child !== node) node.events.push({ type: 'mount', at: node.file === file ? at : 1e9 + at, prefix: '', child, guards: [], from: file, view: !turn, conditional: isConditional(info, at) });
     }
   };
 
@@ -693,12 +742,25 @@ function buildTree(project, routedElsewhere) {
     if (VERBS.has(call.name)) {
       if (route) { // router.route('/x').get(handler)
         if (call.name === 'all') route.all.push(...args);
-        else if (args.length) add([call.name], route.paths, { pathInArgs: false, before: [...route.all] });
+        else if (args.length) {
+          const before = [...route.all];
+          const old = () => route.paths && add([call.name], route.paths, { pathInArgs: false, before });
+          if (route.arg) later(file, call.at, { info, at: call.at, args: [route.arg, ...before, ...args], verb: call.name, owner: name, member: route.member, node }, old); else old();
+        }
         return route;
       }
       if (args.length < 2) return null;
+      if (call.name !== 'all' && !call.again) {
+        later(file, call.at, { info, at: call.at, args, verb: call.name, owner: name, member: ownerIs(skel, call.at, name), node }, () => readCall(info, node, name, { ...call, again: true }, env, null));
+        return null;
+      }
       const paths = pathsAt(info, args[0], env, { named: true });
-      if (!paths) return null;
+      if (!paths) {
+        // router.all(adminRoutes(prefix), requireLogin): some paths are guarded, and which ones is not known
+        const g = call.name === 'all' && args.length > 1 ? args.slice(1).map(guard).find(x => x.state === 'checked') : null;
+        if (g && !isTestSource(relOf(file))) node.events.push({ type: 'use', at, guard: g, covers: () => null });
+        return null;
+      }
       if (call.name === 'all') {
         const own = args.slice(1).map(guard);
         const last = args[args.length - 1];
@@ -729,27 +791,36 @@ function buildTree(project, routedElsewhere) {
         if (!paths) return null;
         if (options !== given) add(verbs, paths, { pathInArgs: false, options: true });
         else {
-          const hooks = [...props.values()].filter(p => HOOKS.test(p.key)).map(p => judge(home, [p.from, p.to]));
+          const hooks = [...props.values()].filter(p => HOOKS.test(p.key)).map(p => judge(home, [p.from, p.to], null, true));
           add(verbs, paths, { pathInArgs: false, options: true, elsewhere: true }, { guards: hooks, handler: props.get('handler') && guards.handler ? () => guards.handler(home.file, props.get('handler').from, props.get('handler').to) : null });
         }
         return null;
       }
       const paths = args.length === 1 ? pathsAt(info, args[0], env, { named: true }) : null;
-      return paths ? { paths, all: [], literal } : null;
+      return paths || args.length === 1 ? { paths, all: [], literal, arg: literal && !code.slice(...args[0]).includes('${') ? null : args[0], member: ownerIs(skel, call.at, name) } : null;
     }
     if (call.name === 'addHook') {
       const hook = args[0] && literalAt(skel, code, ...args[0]);
-      if (args[1] && HOOKS.test(hook || '')) node.events.push({ type: 'use', at, guard: guard(args[1]), covers: null });
+      if (args[1] && HOOKS.test(hook || '')) node.events.push({ type: 'use', at, guard: judge(info, args[1], null, true), covers: null });
       return null;
     }
     if (call.name === 'register') {
       if (args[0]) register(info, node, call, args, env, at);
       return null;
     }
-    if (call.name === 'use') use(info, node, call, args, env, at, guard);
+    // Ghost: app.lazyUse('/admin/', require('./admin/app')) loads the app with the first request
+    if (call.name === 'use' || call.name === 'lazyUse') use(info, node, { ...call, owner: name, answers: (paths) => add(['any'], paths, { pathInArgs: true }) }, args, env, at, guard);
     return null;
   };
   const list = (file) => sites.get(file);
+  const pending = new Map(); // calls on a router, read when all files are
+  /** `old` reads the call as it stands, once for every turn of a loop around it. */
+  const later = (file, at, entry, old) => {
+    const key = `${relOf(file)}:${at}`;
+    if (!pending.has(key)) pending.set(key, { ...entry, olds: [] });
+    if (old) pending.get(key).olds.push(old);
+  };
+  const ownerIs = (skel, at, name) => new RegExp(`\\bthis\\s*\\.\\s*${escapeRe(name || '')}\\s*[!?]?\\s*\\??\\.?\\s*$`).test(skel.slice(Math.max(0, at - 80), at));
 
   /** method: 'GET', method: ['GET', PATCH] or the name of either: the methods in lower case. */
   const verbsAt = (info, { from, to }, depth = 0) => {
@@ -762,15 +833,20 @@ function buildTree(project, routedElsewhere) {
   };
 
   /** What a middleware says about the caller; one that only looks like a check is in doubt. */
-  const judge = ({ file, skel }, [a, b]) => {
-    const g = guards.argument(file, a, b);
+  const judge = ({ file, skel }, [a, b], values = null, hook = false) => {
+    const g = guards.argument(file, a, b, values, { hook });
     const why = g.state === 'open' || g.state === 'other' ? null : hollowGuards(project).guard(file, skel.slice(a, b).trim(), a);
     return why ? { ...g, state: 'partly', why } : g;
   };
 
   const use = (info, node, call, args, env, at, guard) => {
-    const { file, skel } = info;
+    const { file, skel, code } = info;
     if (!args.length) return;
+    // use(path, router) { this.app.use(path, router); }: every call of it mounts a router
+    if (args.length > 1 && !call.again && !isTestSource(relOf(file))) {
+      later(file, call.at, { mount: true, info, at: call.at, args, owner: call.owner, member: ownerIs(skel, call.at, call.owner), node }, () => use(info, node, { ...call, again: true }, args, env, at, guard));
+      return;
+    }
     const read = valueOfArg(info, args[0], env);
     // app.use(prefix, router), where a caller gives the prefix
     const first = read?.node?.param && args.length > 1 && !read.node.handed && textAt(info, ...args[0], env) !== null ? null : read;
@@ -780,20 +856,25 @@ function buildTree(project, routedElsewhere) {
     for (const arg of paths ? args.slice(1) : args) {
       const items = skel[arg[0]] === '[' ? argsOf(skel, arg[0]) : [arg];
       for (const item of items) {
-        const v = arg === args[0] && !paths ? first : valueOfArg(info, item, env);
+        const found = arg === args[0] && !paths ? first : valueOfArg(info, item, env);
+        const v = call.name === 'lazyUse' && found && !found.node ? result(found, 0) : found;
         if (v?.node && v.node !== node) {
           const id = skel.slice(...item).match(/^[A-Za-z_$][\w$]*$/);
           if (id) mountedNames.get(file).add(id[0]);
-          for (const p of paths || ['']) node.events.push({ type: 'mount', at, prefix: p.replace(/\/?\*$/, ''), child: v.node, guards: isTestSource(relOf(file)) ? [] : [...before], conditional, from: file });
+          const around = v.wrapped ? [guard(item)].filter(g => g.state !== 'open' && g.state !== 'other') : [];
+          for (const p of paths || ['']) node.events.push({ type: 'mount', at, prefix: p.replace(/\/?\*$/, ''), child: v.node, guards: isTestSource(relOf(file)) ? [] : [...before, ...around], conditional, from: file });
           continue;
         }
         const g = guard(item);
+        // app.use('/health', (req, res) => res.send('ok')): it answers whatever comes there
+        const fn = paths && item === items[items.length - 1] && arg === args[args.length - 1] && paths.every(p => /[\w]/.test(p)) ? functionAt(skel, item[0]) : null;
+        if (fn && /^(?:open|other)$/.test(g.state) && argsOf(skel, fn.params[0]).length <= 2 && skel[fn.params[0]] === '(' && /(?<![\w$.])(?:res|response|reply)\b/.test(skel.slice(fn.from, fn.to)) && !/\b(?:40[134]|5\d\d|NOT_FOUND|UNAUTHORIZED|FORBIDDEN)\b|not[\s_]?found/i.test(code.slice(fn.from, fn.to)) && !isTestSource(relOf(file))) call.answers?.(paths);
         if (g.state === 'open' || g.state === 'other') continue;
         before.push(g);
         const key = `${skel.slice(...item)}|${paths}|${conditional}`;
         if ((node.uses ||= new Set()).has(key) || isTestSource(relOf(file))) continue;
         node.uses.add(key);
-        node.events.push({ type: 'use', at, guard: g, conditional, covers: paths ? (p) => paths.some(x => prefixCovers(x, p, { caseInsensitive: true })) : null });
+        node.events.push({ type: 'use', at, guard: g, conditional, covers: paths ? (p) => paths.some(x => prefixCovers(x, p, { caseInsensitive: true })) || (paths.some(x => /^\/?:\w+\//.test(x) && prefixCovers(x.replace(/^\/?:\w+/, ''), p, { caseInsensitive: true })) ? null : false) : null });
       }
     }
   };
@@ -806,13 +887,35 @@ function buildTree(project, routedElsewhere) {
 
   const isConditional = (info, at) => {
     const [open] = scopeAt(info, at);
-    return open > 0 && /\b(?:if\s*\([^{}]*\)|else)\s*$/.test(info.skel.slice(Math.max(0, open - 200), open));
+    return open > 0 && /\b(?:if\s*\([^{}]*\)|else|switch\s*\([^{}]*\)|case\s[^{};]*:|default\s*:)\s*$/.test(info.skel.slice(Math.max(0, open - 200), open));
+  };
+
+  /** fp(plugin) of fastify-plugin: its hooks belong to the instance that registers it, and it takes no prefix. */
+  const sharesScope = (file, from, depth = 0) => {
+    const { skel, code } = infoOf(file);
+    const text = skel.slice(from, from + 200);
+    const wrap = text.match(/^([A-Za-z_$][\w$]*)\s*(\()?/);
+    if (depth > 4 || !text) return false;
+    if (wrap?.[1] === 'require' && wrap[2]) {
+      const spec = code.slice(from, from + 300).match(/^require\s*\(\s*['"]([^'"]+)['"]/)?.[1];
+      const target = spec && spec !== 'fastify-plugin' ? names.resolveSpec(file, spec) : null;
+      const d = target && names.declaration(target, null);
+      return spec === 'fastify-plugin' || Boolean(d && (sharesScope(d.file, d.from, depth + 1) || /\[\s*Symbol\.for\(\s*['"]skip-override['"]\s*\)\s*\]\s*=\s*true/.test(infoOf(d.file).code)));
+    }
+    if (wrap?.[2]) {
+      // fp(plugin, { encapsulate: true }) is a plugin like any other
+      const options = argsOf(skel, from + wrap[0].length - 1)[1];
+      return names.packagesOf(file).get(wrap[1])?.spec === 'fastify-plugin' && (!options || (/^[{'"]/.test(skel[options[0]]) && !/\bencapsulate\b/.test(skel.slice(...options))));
+    }
+    const d = wrap && names.declaration(file, wrap[1], from);
+    return Boolean(d) && (d.file !== file || d.from !== from) && (sharesScope(d.file, d.from, depth + 1) || new RegExp(`(?:${escapeRe(wrap[1])}|exports)\\s*\\[\\s*Symbol\\.for\\(\\s*['"]skip-override['"]\\s*\\)\\s*\\]\\s*=\\s*true`).test(infoOf(d.file).code));
   };
 
   const register = (info, node, call, args, env, at) => {
     const { file, skel, code } = info;
     let prefix = '';
     let options = null;
+    let shared = false;
     if (args[1] && skel[args[1][0]] === '{') {
       options = new Map(propertiesOf(skel, code, args[1][0]).map(p => [p.key, p]));
       const p = options.get('prefix');
@@ -824,7 +927,7 @@ function buildTree(project, routedElsewhere) {
       if (!child || child === node) return;
       child.handed = true;
       child.kind = 'fastify';
-      node.events.push({ type: 'mount', at, prefix: joinPaths(prefix, more), child, guards: [], from: file });
+      node.events.push({ type: 'mount', at, prefix: joinPaths(prefix, more), child, guards: [], from: file, view: shared });
     };
     const spec = names.packagesOf(file).get(skel.slice(...args[0]).trim())?.spec;
     if (spec === '@fastify/autoload' || spec === 'fastify-autoload') {
@@ -834,16 +937,19 @@ function buildTree(project, routedElsewhere) {
       if (p) prefix = (pathsAt(info, [p.from, p.to], env, { named: true }) || [''])[0];
       const parts = dir ? [...code.slice(dir.from, dir.to).matchAll(/['"`]([^'"`]+)['"`]/g)].map(x => x[1]) : [];
       if (!parts.length) return;
+      const params = options?.get('routeParams');
+      const plain = !params || /^\s*false/.test(skel.slice(params.from, params.to));
       const root = path.posix.join(path.posix.dirname(relOf(info.file)), ...parts) + '/';
       for (const f of files) {
         const r = relOf(f);
         if (!r.startsWith(root) || isTestSource(r)) continue;
         const own = (getCode(f).match(/\bautoPrefix\s*=\s*['"`]([^'"`]*)['"`]/) || [])[1];
-        const sub = path.posix.dirname(r.slice(root.length)).split('/').filter(x => x !== '.').map(x => x.replace(/^_/, ':')).join('/');
+        const sub = path.posix.dirname(r.slice(root.length)).split('/').filter(x => x !== '.').map(x => plain ? x : x.replace(/^_(?!_)/, ':').replace(/^__(\w+)-__(\w+)$/, ':$1-:$2')).join('/');
         mount(defaultOf(f, 0), own ?? sub);
       }
       return;
     }
+    if (sharesScope(file, args[0][0])) { shared = true; prefix = ''; }
     mount(functionAt(skel, args[0][0]) ? { file, from: args[0][0], to: args[0][1] } : valueAt(file, ...args[0], 0, env));
   };
 
@@ -852,12 +958,38 @@ function buildTree(project, routedElsewhere) {
   const hasSignal = files.some(f => /['"](?:express|fastify|express-promise-router)['"]/.test(getCode(f) || ''));
   const read = files.filter(f => !routedElsewhere.has(f) && !isBundle(f.relative, getCode(f) || '') && (hasSignal || SIGNAL.test(getCode(f) || '')));
   for (const file of read) readCalls(file);
+  // A function that registers a route for its caller: every call of it is a route
+  const helpers = createRouteHelpers({ infoOf, names, files: read, functionsAround, classAt, classesIn, baseOf, valueAt, textAt, loopAt, judge, fieldNode: (info, cls, name) => nodeOfName(info, name, cls.open + 1, true) });
+  for (const p of [...pending.values()].sort((a, b) => Boolean(b.mount) - Boolean(a.mount))) {
+    if (p.mount) {
+      const mounted = helpers.mounts(p.info, p);
+      if (!mounted) p.olds.forEach(f => f());
+      else for (const m of mounted) if (m.child !== m.node) m.node.events.push({ type: 'mount', at: m.node.file === m.info.file ? m.at : 1e9 + m.at, prefix: m.path.replace(/\/?\*$/, ''), child: m.child, guards: m.guards, from: m.info.file });
+      continue;
+    }
+    const routes = helpers.expand(p.info, p);
+    if (!routes) { p.olds.forEach(f => f()); continue; }
+    for (const r of routes) {
+      const site = { receiver: null, kind: r.node.kind, method: r.method, localPath: r.path, index: r.at, open: r.open, places: [], node: r.node, literal: true, pathInArgs: false, options: true, elsewhere: true };
+      if (r.node.param) r.node.typed = true; // a function that makes routes was given it
+      if (!sites.has(r.info.file)) sites.set(r.info.file, []);
+      sites.get(r.info.file).push(site);
+      r.node.events.push({ type: 'route', at: r.node.file === r.info.file ? r.at : 1e9 + r.at, method: r.method.toUpperCase(), path: r.path, site, guards: r.guards, handler: r.handler && guards.handler ? () => guards.handler(r.handler.file, r.handler.from, r.handler.to) : null });
+    }
+  }
+  // setupAuth(app) { app.use(auth); }: it counts for what is registered after the call as well
+  const usedIn = (node, trail) => trail.includes(node) ? [] : node.events.flatMap(e => e.type === 'use' ? [e] : e.type === 'mount' && e.view && !isTestSource(relOf(e.from)) ? usedIn(e.child, [...trail, node]).map(u => ({ ...u, conditional: u.conditional || e.conditional })) : []);
+  const lifted = nodes.map(n => n.events.filter(e => e.type === 'mount' && e.view && !isTestSource(relOf(e.from))).flatMap(e => usedIn(e.child, [n]).map(u => ({ ...u, at: e.at, conditional: u.conditional || e.conditional }))));
+  nodes.forEach((n, i) => n.events.push(...lifted[i]));
+  for (const n of nodes) if (n.base) n.events = [...n.base.events.map(e => ({ ...e, at: e.at - 1e10 })), ...n.events];
 
   // A test may mount a router with a guard of its own, or without the real one: the application's mounts decide
   const mounts = nodes.flatMap(n => n.events.filter(e => e.type === 'mount').map(e => ({ n, e })));
-  const byApp = new Set(mounts.filter(({ e }) => !isTestSource(relOf(e.from))).map(({ e }) => e.child));
+  // scripts/generate-openapi.ts registers the routes to describe them
+  const aside = (file) => isTestSource(relOf(file)) || /(?:^|\/)scripts?\//.test(relOf(file));
+  const byApp = new Set(mounts.filter(({ e }) => !aside(e.from)).map(({ e }) => e.child));
   for (const n of nodes) {
-    n.events = n.events.filter(e => e.type !== 'mount' || !isTestSource(relOf(e.from)) || !byApp.has(e.child));
+    n.events = n.events.filter(e => e.type !== 'mount' || !aside(e.from) || !byApp.has(e.child));
     n.events.sort((a, b) => a.at - b.at);
   }
 
@@ -871,6 +1003,8 @@ function buildTree(project, routedElsewhere) {
     if (name && new RegExp(`\\bexports\\s*\\.\\s*[\\w$]+\\s*=\\s*${escapeRe(name)}\\s*[;\\n]|\\b(?:module\\s*\\.\\s*)?exports\\s*=\\s*(?:${escapeRe(name)}\\s*[;\\n]|\\{[^{}]*(?<![\\w$.])${escapeRe(name)}(?![\\w$]))|\\bexport\\s+(?:default\\s+|(?:const|let)\\s+)${escapeRe(name)}(?![\\w$])|\\bexport\\s*\\{[^{}]*(?<![\\w$])${escapeRe(name)}(?![\\w$])`).test(infoOf(n.file).skel)) n.leaked = true;
   }
 
+  // Fastify puts the hooks on its routes when all plugins are loaded, whatever comes first in the file
+  for (const n of nodes) if (n.kind === 'fastify') n.late = true;
   walkRouters(nodes, (event, { path: full, base, node, guards: around }) => {
     const { site } = event;
     const own = around.filter(g => !g.owner);
@@ -889,7 +1023,7 @@ function buildTree(project, routedElsewhere) {
 
   return {
     /** What a middleware argument says about the caller: { state, why } as in jsGuards.js. */
-    judge: (file, range) => judge(infoOf(file), range),
+    judge: (file, range) => judge(infoOf(file), range, null, true),
     /** The routes a file registers, with the places they are served at: [{ method, localPath, places: [{ path, auth, evidence }] }]. */
     sitesOf: (file) => (sites.get(file) || []).filter(isRoute),
     routerNames: (file) => mountedNames.get(file) || new Set()
@@ -900,6 +1034,14 @@ function buildTree(project, routedElsewhere) {
 const calleeAt = (skel, open) => {
   const plain = skel.slice(Math.max(0, open - 200), open).match(/(?<![\w$.)\]])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*\s*$/);
   return plain ? open - plain[0].length : startOfChain(skel, open);
+};
+
+/** __dirname + '/routes/pets', `${__dirname}/routes/pets`, path.join(__dirname, 'routes', 'pets'): the module beside the file. */
+const besideFile = (text) => {
+  const parts = text.match(/^\s*(?:__dirname\s*\+|`\$\{\s*__dirname\s*\}|(?:path\s*\.\s*)?(?:join|resolve)\s*\(\s*__dirname\s*,)([\s\S]*)$/);
+  if (!parts) return null;
+  const words = /^\s*`/.test(text) ? [parts[1].replace(/`\s*$/, '')] : [...parts[1].matchAll(/['"]([^'"]*)['"]/g)].map(m => m[1]);
+  return words.length && !words.some(w => w.includes('${')) ? `./${words.join('/').replace(/^\/+/, '')}` : null;
 };
 
 const listOf = (skel, open) => argsOf(skel, open).map(([a, b]) => skel.slice(a, b));

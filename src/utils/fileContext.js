@@ -47,6 +47,15 @@ function getMasked(file) {
   return masked;
 }
 
+/** The same file with its code and skeleton changed by `edit(text)`, which must keep the length: to read a piece of it as something else. */
+export function withText(file, edit) {
+  const made = { ...file };
+  textCache.set(made, readText(file));
+  const { code, skeleton } = getMasked(file);
+  maskCache.set(made, { code: edit(code), skeleton: edit(skeleton) });
+  return made;
+}
+
 /** Source with comments blanked. Same length as the raw content. */
 export function getCode(file) {
   return getMasked(file).code;
