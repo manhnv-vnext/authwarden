@@ -66,13 +66,15 @@ export function createServletLayer(files, own, jvm, guards) {
     if (cls) addFilter(cls, c.patterns, c.file);
   }
 
+  /** How closely a pattern fits a path: exact, the longest /x/*, *.do, then /; -1 when it does not. */
+  const fitOf = (pattern, path) => (!servletMatches(pattern, path) ? -1 : pattern === '/' ? 0 : pattern.endsWith('/*') ? 2 + pattern.length : pattern.startsWith('*.') ? 1 : 1e6);
   const answer = (file, path, method) => {
     const module = moduleOf(relOf(file));
-    for (const x of webXmls(file)) for (const c of x.constraints) {
-      if (!c.roles || !c.patterns.some(p => servletMatches(p, path))) continue;
-      if (c.methods.length && !c.methods.includes(method)) continue;
-      if (c.omitted.includes(method)) continue;
-      return { auth: 'protected', evidence: `security-constraint in ${relOf(x.file)}` };
+    for (const x of webXmls(file)) {
+      // Only the constraints on the pattern that fits best count; one of them without roles opens the path
+      const near = Math.max(...x.constraints.flatMap(c => c.patterns.map(p => fitOf(p, path))));
+      const all = near < 0 ? [] : x.constraints.filter(c => c.patterns.some(p => fitOf(p, path) === near) && !(c.methods.length && !c.methods.includes(method)) && !c.omitted.includes(method));
+      if (all.length && all.every(c => c.roles)) return { auth: 'protected', evidence: `security-constraint in ${relOf(x.file)}` };
     }
     let doubt = null;
     for (const f of filters) {

@@ -167,6 +167,9 @@ export function createJvmGuards(names) {
   const hollow = (x) => {
     const body = getSkeleton(x.file).slice(...bodyRange(x));
     if (/\bthrow\b/.test(body)) return false;
+    // return token.length() > 10: how it looks, and nothing that it is compared with
+    const rest = body.replace(/\.\s*(?:length|size|isEmpty|isBlank|trim)\s*\(\s*\)|\.\s*(?:startsWith|endsWith|matches|contains|equals)\s*\(\s*"[^"]*"\s*\)|\b(?:StringUtils\s*\.\s*)?(?:hasText|hasLength|isEmpty|isBlank|isNotEmpty|isNotBlank)\s*\(\s*\w+\s*\)|\blog\w*\s*\.\s*\w+\s*\([^;]*\)\s*;|\b(?:if|return)\b\s*\(?/gi, ' ');
+    if (/\breturn\b/.test(body) && !/\w\s*\(|[=!]=\s*(?!\s|null\b|\d|"|true\b|false\b)|(?<!\b(?:null|true|false)\s*)[=!]=\s*null\s*[\w.]/.test(rest) && /\btrue\b|[<>]|[=!]=|\)/.test(rest)) return true;
     const ways = [...body.matchAll(/\breturn\b\s*([^;}\n]*)/g)].map(m => m[1].trim());
     if (ways.length) return ways.every(w => w === 'true');
     return !/\S/.test(body) || (/^\s*true\s*$/.test(body) && isKotlin(x.file));
@@ -420,6 +423,26 @@ export function createJvmGuards(names) {
     let guarded = options.guarded ? 1 : 0; // inside of a try whose catch refuses
     let said = false; // a refusing answer has been written, though nothing has ended yet
     const closed = (asked = true) => { st.refused = true; st.asked ||= asked; return true; };
+    /** proceed(request, response, chain), a method of the project that hands the request on: 'closed', 'open', or null for anything else */
+    const handsOver = (r) => {
+      if (!passes || depth > 3) return null;
+      let found = null;
+      for (const c of calls(r)) {
+        const own = callees(c.whole, type, file).filter(x => passes.test(getSkeleton(x.file).slice(...bodyRange(x))));
+        if (own.length) { found = found !== 'open' && own.every(x => judge(x.file, bodyRange(x), { ...options, carried: null, type: x.t }, depth + 1).checked) ? 'closed' : 'open'; continue; }
+        if (/doFilter/.test(passes.source) && splitArgs(skel, ...c.args).some(a => /^\w*[cC]hain$/.test(text(a)))) found = 'open';
+      }
+      return found;
+    };
+    /** repo.purge(id): a call whose answer nobody wants is there for what it does; save() and delete() are, in any case. */
+    const works = (r) => {
+      const t = text(r).trim();
+      if (/\b\w*(?:[rR]epo(?:sitory)?|[dD]ao|[sS]ervice|[mM]apper|[sS]tore|[mM]anager|[cC]lient|[dD]b|DB)\w*\s*\.\s*(?:save|insert|update|delete|remove|create|persist|execute(?:Update)?|publish|send|charge|cancel|wipe|purge)\w*\s*\(/.test(t)) return true;
+      const bare = /^(?:this\s*\.\s*)?(?:([A-Za-z_]\w*)\s*\.\s*)?([a-z]\w*)\s*\(/.exec(t);
+      if (!bare || balancedRange(t, bare[0].length - 1, t.length)[1] < t.length - 1) return false;
+      if (/^(?:super|log|check|valid|verify|auth|require|assert|ensure|set|init|load|print|trace|debug|info|warn|before|start|stop|notNull|not[A-Z])/.test(bare[2])) return false;
+      return !bare[1] || (!/^(?:log\w*|LOG\w*|MDC|System|Objects|super|response|resp|res|request|req|ctx|context|rc|exchange|routingContext|call|out|writer|session|\w*(?:Metric|Counter|Timer|Meter|Stat)s?)$/i.test(bare[1]) && !new RegExp(`\\b${bare[1]}\\s*(?::[^=;\\n]+)?=(?!=)`).test(skel.slice(range[0], r[0])));
+    };
     /** True when nobody who is not signed in gets past these statements. */
     const run = (list) => {
       for (const s of list) {
@@ -435,7 +458,9 @@ export function createJvmGuards(names) {
           return false;
         }
         if (s.kw === 'return') {
-          const hands = passes?.test(t);
+          const over = handsOver(r);
+          if (over === 'closed') return closed();
+          const hands = over === 'open' || passes?.test(t);
           const lambda = hands && /->\s*\{/.exec(t);
           if (lambda) { const o = r[0] + lambda.index + lambda[0].length - 1; return run(statementsOf([o + 1, balancedRange(skel, o, r[1])[1]])); }
           if (!hands && ((said && (handler || passes)) || (refusesText(r) && !/^return\s+(?:switch|when|if)\b/.test(t)))) return closed(false);
@@ -484,13 +509,12 @@ export function createJvmGuards(names) {
           if (refusing) guarded++;
           const body = sub(s.body, true);
           if (refusing) guarded--;
+          // finally { chain.doFilter(...) } runs whatever has happened before
+          if (s.last && sub(s.last, true).open) { st.open = true; return false; }
           const handled = caught.every(c => (c.stops || passes) && !c.open);
           if (caught.some(c => c.refused)) st.touched = true;
           if (body.stops && body.refused && !body.open) { if (handled) return closed(false); st.doubt = true; }
           else if (body.refused) st.touched = true;
-          // finally { chain.doFilter(...) } runs whatever has happened before
-          const last = s.last && sub(s.last, true);
-          if (last?.open) { st.open = true; return false; }
           if (body.open || caught.some(c => c.open)) st.open = true;
           if (body.stops && handled) return true;
           continue;
@@ -499,11 +523,14 @@ export function createJvmGuards(names) {
         // find(token)?.let { next(it) } ?: Response(UNAUTHORIZED)
         const either = passes?.test(t) && /^([\s\S]+?)\s*\?\.\s*let\s*\{[\s\S]*\}\s*\?:/.exec(t);
         if (either && refusesText([r[0] + either[0].length, r[1]])) { const left = [r[0], r[0] + either[1].length]; if (isIdentity(left) || asks(left)) return closed(); }
-        if (passes?.test(t)) { st.open = true; return false; }
+        const over = handsOver(r);
+        if (over === 'closed') return closed();
+        if (over || passes?.test(t)) { st.open = true; return false; }
         if (kotlin && passes && /^Response\s*\(/.test(t) && refusesText(r)) { st.refused = true; continue; }
         if (/\b(?:abortWith|skipRemainingHandlers|halt)\s*\(/.test(t) && (said || refusesText(r))) return closed(false);
         if (/\b(?:sendError|setStatus|setStatusCode|status|fail|setRawStatus|sendRedirect|redirect)\s*\(|\bstatus\s*=|\bsend\w*\s*\(/.test(t) && refusesText(r) && !passes?.test(t)) { said = true; if (passes) st.refused = true; continue; }
         if (raises(r)) { bind(s); return closed(); }
+        if (handler && works(r)) st.worked = true;
         bind(s);
       }
       return false;
@@ -521,7 +548,7 @@ export function createJvmGuards(names) {
       return out;
     };
     const stops = run(statementsOf(range));
-    const checked = (stops || (passes && !st.open)) && st.refused && st.asked && !st.open;
+    const checked = (stops || (passes && !st.open)) && st.refused && st.asked && !st.open && !st.worked;
     const result = { checked, doubt: !checked && (st.doubt || st.presence || ((st.refused || st.touched) && (st.asked || st.cred.size > 0 || st.id.size > 0))), idle: !checked && !st.refused && !st.touched && !st.doubt && !st.presence && !st.undecided };
     memo.set(key, result);
     return result;
