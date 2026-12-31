@@ -2942,12 +2942,135 @@
         "async fn main() {",
         "    let app = Router::new().route(\"/orders\", post(create)).layer(middleware::from_fn(guard)).with_state(db());",
         "    axum::serve(listener().await, app).await.unwrap();",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: poem checker that matches the key",
+    "want": "protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "poem = \"3\"",
+        "poem-openapi = \"5\""
+      ],
+      "src/main.rs": [
+        "use poem::{listener::TcpListener, Request, Route, Server};",
+        "use poem_openapi::{auth::{ApiKey, Bearer}, payload::PlainText, OpenApi, OpenApiService, SecurityScheme};",
+        "",
+        "#[derive(SecurityScheme)]",
+        "#[oai(ty = \"api_key\", key_name = \"X-API-Key\", key_in = \"header\", checker = \"check_key\")]",
+        "struct KeyAuth(User);",
+        "",
+        "async fn check_key(req: &Request, key: ApiKey) -> Option<User> {",
+        "    find_user_by_key(&key.key).await",
+        "}",
+        "",
+        "#[derive(SecurityScheme)]",
+        "#[oai(ty = \"bearer\")]",
+        "struct AnyBearer(Bearer);",
+        "",
+        "#[derive(SecurityScheme)]",
+        "#[oai(ty = \"bearer\", checker = \"check_bearer\")]",
+        "struct TokenAuth(User);",
+        "",
+        "async fn check_bearer(req: &Request, bearer: Bearer) -> Option<User> {",
+        "    verify(&bearer.token).ok()",
+        "}",
+        "#[derive(SecurityScheme)]",
+        "#[oai(ty = \"api_key\", key_name = \"session\", key_in = \"cookie\", checker = \"session_checker\")]",
+        "struct Auth(User);",
+        "",
+        "async fn session_checker(_req: &Request, api_key: ApiKey) -> Option<User> {",
+        "    match api_key.key.as_str() {",
+        "        \"k1\" => Some(User { name: \"one\".to_string() }),",
+        "        _ => None,",
+        "    }",
+        "}",
+        "struct Api;",
+        "",
+        "#[OpenApi]",
+        "impl Api {",
+        "    #[oai(path = \"/orders\", method = \"post\")]",
+        "    async fn create(&self, auth: Auth) -> PlainText<String> { store().insert(1).await; PlainText(\"ok\".into()) }",
+        "}",
+        "",
+        "#[tokio::main]",
+        "async fn main() -> Result<(), std::io::Error> {",
+        "    let api = OpenApiService::new(Api, \"Orders\", \"1.0\").server(\"http://localhost\");",
+        "    Server::new(TcpListener::bind(\"0.0.0.0:80\")).run(Route::new().nest(\"/api\", api)).await",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: poem checker that has somebody for every key",
+    "want": "not protected",
+    "files": {
+      "Cargo.toml": [
+        "[dependencies]",
+        "poem = \"3\"",
+        "poem-openapi = \"5\""
+      ],
+      "src/main.rs": [
+        "use poem::{listener::TcpListener, Request, Route, Server};",
+        "use poem_openapi::{auth::{ApiKey, Bearer}, payload::PlainText, OpenApi, OpenApiService, SecurityScheme};",
+        "",
+        "#[derive(SecurityScheme)]",
+        "#[oai(ty = \"api_key\", key_name = \"X-API-Key\", key_in = \"header\", checker = \"check_key\")]",
+        "struct KeyAuth(User);",
+        "",
+        "async fn check_key(req: &Request, key: ApiKey) -> Option<User> {",
+        "    find_user_by_key(&key.key).await",
+        "}",
+        "",
+        "#[derive(SecurityScheme)]",
+        "#[oai(ty = \"bearer\")]",
+        "struct AnyBearer(Bearer);",
+        "",
+        "#[derive(SecurityScheme)]",
+        "#[oai(ty = \"bearer\", checker = \"check_bearer\")]",
+        "struct TokenAuth(User);",
+        "",
+        "async fn check_bearer(req: &Request, bearer: Bearer) -> Option<User> {",
+        "    verify(&bearer.token).ok()",
+        "}",
+        "#[derive(SecurityScheme)]",
+        "#[oai(ty = \"api_key\", key_name = \"session\", key_in = \"cookie\", checker = \"session_checker\")]",
+        "struct Auth(User);",
+        "",
+        "async fn session_checker(_req: &Request, api_key: ApiKey) -> Option<User> {",
+        "    match api_key.key.as_str() {",
+        "        \"k1\" => Some(User { name: \"one\".to_string() }),",
+        "        _ => Some(User { name: \"guest\".to_string() }),",
+        "    }",
+        "}",
+        "struct Api;",
+        "",
+        "#[OpenApi]",
+        "impl Api {",
+        "    #[oai(path = \"/orders\", method = \"post\")]",
+        "    async fn create(&self, auth: Auth) -> PlainText<String> { store().insert(1).await; PlainText(\"ok\".into()) }",
+        "}",
+        "",
+        "#[tokio::main]",
+        "async fn main() -> Result<(), std::io::Error> {",
+        "    let api = OpenApiService::new(Api, \"Orders\", \"1.0\").server(\"http://localhost\");",
+        "    Server::new(TcpListener::bind(\"0.0.0.0:80\")).run(Route::new().nest(\"/api\", api)).await",
         "}",
         ""
       ]
     },
     "result": [
-      "POST /orders protected"
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -5851,7 +5974,7 @@
     "want": "protected",
     "files": {
       "app.py": [
-        "from flask import Flask, redirect, url_for",
+        "from flask import Flask, flash, redirect, url_for",
         "from flask_allows2 import Permission",
         "from flask_login import current_user",
         "from db import orders",
@@ -5861,7 +5984,8 @@
         "@app.post(\"/orders\")",
         "def create():",
         "    if not Permission(IsAdmin, identity=current_user):",
-        "        return redirect(url_for(\"login\"))",
+        "        flash(\"no\")",
+        "        return redirect(url_for(\"overview\"))",
         "    orders.append(1)",
         "    return {}"
       ],

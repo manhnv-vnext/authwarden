@@ -380,6 +380,14 @@ export function createDecides(project) {
       const optional = fn ? /\bResult\s*<\s*Option\b/.test(fn.result) : OPTIONAL.test(last) && !dot ? true : /^(?:fetch_optional|optional|one)$/.test(last);
       if (flow({ ...c, optional }, s, e, 'res') || (/bool\b/.test(fn?.result || 'bool') && flow({ ...c, optional: false }, s, e, 'ok'))) return true;
     }
+    // match api_key.key.as_str() { "k1" => Some(user), _ => None }
+    for (const m of skel.slice(from, to).matchAll(/\bmatch\s+[\w.&*]*(?:key|token|secret|password)(?:\s*\.\s*(?:as_str|as_ref|as_deref|trim)\s*\(\s*\))*\s*\{/gi)) {
+      if (from + m.index >= c.until) break;
+      const arms = level(c.file, from + m.index + m[0].length - 1);
+      const other = /(?:^|[,}\n])\s*_\s*=>/.exec(arms.text);
+      const before = other && arms.text.slice(0, other.index);
+      if (other && /^\s*(?:Some\s*_|&?"|[A-Z_]{3,}\b)/.test(before) && !/(?:^|[,}\n])\s*[a-z]\w*\s*=>/.test(before) && refuses(code.slice(arms.at + other.index + other[0].length, arms.end)) && flow({ ...c, optional: false }, from + m.index, arms.end + 1, 'res')) return true;
+    }
     // token != secret
     for (const m of skel.slice(from, to).matchAll(/(?<![=!<>])(==|!=)(?!=)/g)) {
       const at = from + m.index;

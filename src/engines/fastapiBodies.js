@@ -66,6 +66,7 @@ const ANSWERED = /^(?:\w+\.)+(?:send_error|set_status|redirect)\s*\(|^\w+\.statu
 /** self.set_status(401), resp.status = 401: only a status, the request goes on until something ends it */
 const STATUS_ONLY = /^(?:\w+\.)+set_status\s*\(|^\w+\.status(?:_code)?\s*=/;
 const ENDS_IT = /^(?:\w+\.)+(?:finish|send_error|redirect|abort)\s*\(|^\w+\.complete\s*=\s*True$/;
+const PERMITS = /^(?:\w+\.)*Permission\s*\([\s\S]*\bidentity\s*=\s*current_user\b/;
 const FLASK_LEAVES = /^(?:return\b|raise\b|(?:flask\.)?abort\s*\()/;
 /** get_auth_manager().is_authorized_dag(...), security_manager.has_access("can_read", "Dag"): asked of what decides on access */
 const DECIDES = /^(?:not\s+)?(?:\w+(?:\s*\([^()]*\))?\s*\.\s*)*\w*(?:auth|security|access|permission)\w*(?:\s*\([^()]*\))?\s*\.\s*(?:is_(?:authorized|logged_in|authenticated)|has_(?:access|permission))\w*\s*\(/;
@@ -598,7 +599,10 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
         st.at = b.at;
         const why = cond ? missing(cond, st) : null;
         // for a caller who is not known any answer but the view turns him away, also abort(404)
-        const away = stops && why && !refused && st.hands && !st.openBefore && ENDS.test(b.block[b.block.length - 1]?.text || '');
+        // if not Permission(IsAdmin, identity=current_user): flash("no"), return redirect("/overview")
+        const turned = why === 'checked' && st.handler && !st.openBefore && PERMITS.test(bare(cond).replace(/^not\s+/, '')) && b.block.every((s, i) => (i === b.block.length - 1 ? /^return\s+(?:\w+\.)?redirect\s*\(/ : /^(?:\w+\.)?flash\s*\(/).test(s.text));
+        if (turned) st.open = false;
+        const away = turned || (stops && why && !refused && st.hands && !st.openBefore && ENDS.test(b.block[b.block.length - 1]?.text || ''));
         if ((stops && refused && (why || !cond)) || away) st.refuses = true;
         if (stops && refused && cond && !why && /\b401\b/.test(textOf(b.block)) && !onlyPresence(cond, st)) st.doubt = true;
         if (stops && refused && cond && !why && splitWord(bare(cond), 'and').some(part => missing(part, st))) st.doubt = true; // if is_setup() and not is_admin()
@@ -687,7 +691,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     if (!/^await\b/.test(bare(text)) && isAsync(name, st)) return null; // a coroutine is always truthy
     if (extraAuth?.test(name)) return 'verify';
     // flask_allows: Permission(CanBanUser, identity=current_user) is true when the signed-in user may
-    if ((st.view || st.flask) && /(?:^|\.)Permission$/.test(name) && /\bidentity\s*=\s*current_user\b/.test(last.args) && !resolve(st.file, name, st.at).some(d => d?.index !== undefined)) return 'verify';
+    if ((st.view || st.flask) && PERMITS.test(`${name}(${last.args}`) && !resolve(st.file, name, st.at).some(d => d?.index !== undefined)) return 'verify';
     if (hasWord(name, UNRELATED) || calls.some(c => hasWord(c.callee, UNVERIFIED))) return null;
     const args = calls.map(c => c.args).join(' , ');
     if (GUEST.test(args)) return null; // get_user(request, default=GUEST) finds somebody for every caller
