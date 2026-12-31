@@ -1,5 +1,7 @@
 import { getCode, getSkeleton, getLines, lineAt, isTestPath, balancedRange, readText } from '../../utils/fileContext.js';
+import { branchesAround } from '../../utils/branches.js';
 import { aspnetGuardsFor } from '../authContext.js';
+import { openByPolicy, policiesOf } from '../aspnetPolicies.js';
 import { ADMIN_ROUTE_PATTERNS } from '../apiAuthScanner.js';
 import { relOf } from './jsSource.js';
 import { joinUrl } from './report.js';
@@ -65,11 +67,44 @@ export function scanAspnet(files, ctx) {
   const globalGuard = (file, controllers) => {
     const all = hostsOf(moduleOf(relOf(file))).map(d => {
       const g = aspnetGuardsFor(project, d ? `${d}/x.cs` : relOf(file));
-      return g.fallback || (controllers && g.controllers) || (controllers && g.partly ? { partly: g.partly } : null);
+      const maybe = g.maybe || (controllers && g.maybeControllers);
+      return g.fallback || (controllers && g.controllers) || (maybe ? { maybe } : controllers && g.partly ? { partly: g.partly } : null);
     });
     if (all.length && all.every(g => typeof g === 'string')) return { state: 'protected', by: all[0] };
     const some = all.find(Boolean);
-    return some ? { state: 'unknown', evidence: some.partly ? `authorization is added to some controllers by code (${some.partly})` : `a global authorization policy applies in one of the applications that serve this (${some})` } : null;
+    return some ? { state: 'unknown', evidence: some.partly ? `authorization is added to some controllers by code (${some.partly})` : some.maybe ? `a global authorization policy is only there under a condition, or lets some callers in without a login (${some.maybe})` : `a global authorization policy applies in one of the applications that serve this (${some})` } : null;
+  };
+
+  const policyMemo = new Map();
+  /** Whether [Authorize(...)] or RequireAuthorization(...) stands for a policy that lets everybody in. */
+  const opened = (file, args) => {
+    const m = moduleOf(relOf(file));
+    if (!policyMemo.has(m)) policyMemo.set(m, policiesOf(hostsOf(m).length === 1 && hostsOf(m)[0] === m && !references.get(m)?.length ? inModule.get(m) || [] : own));
+    return openByPolicy(policyMemo.get(m), file, args);
+  };
+  const required = (file, args, evidence) => (opened(file, args) ? verdict('unknown', `${evidence} asks for a policy that lets callers in without a login`) : verdict('protected', evidence));
+
+  /** Middleware written in the project that refuses callers: for which paths is not read. */
+  const middlewareMemo = new Map();
+  const middlewareOf = (file) => {
+    const m = moduleOf(relOf(file));
+    if (!middlewareMemo.has(m)) {
+      let found = null;
+      for (const f of hostsOf(m).flatMap(h => inModule.get(h) || [])) {
+        const skel = getSkeleton(f);
+        if (found || !/\.\s*Use(?:Middleware)?\s*[(<]/.test(skel)) continue;
+        for (const c of skel.matchAll(/\.\s*Use(?:Middleware\s*<\s*(?:\w+\.)*(\w+)\s*>)?\s*\(/g)) {
+          const open = c.index + c[0].length - 1;
+          const type = c[1] && typeNamed(c[1], f);
+          const method = type && partsOf(type).flatMap(t => t.methods).find(x => /^Invoke(?:Async)?$/.test(x.name) && x.body);
+          const range = method ? method.body : c[1] ? null : bodyOfLambda(f, [open + 1, balancedRange(skel, open, skel.length)[1]]);
+          const text = range && getCode(method ? method.type.file : f).slice(...range);
+          if (range && text.search(REFUSAL) !== -1 && (IDENTITY.test(text) || /api[-_]?key|authori[sz]ation|secret|cookie/i.test(text))) { found = verdict('unknown', `${c[1] ? `middleware ${c[1]}` : 'a middleware'} refuses callers, but for which paths was not read (${relOf(f)})`); break; }
+        }
+      }
+      middlewareMemo.set(m, found);
+    }
+    return middlewareMemo.get(m);
   };
 
   /* ── filters and authorization attributes ── */
@@ -91,6 +126,42 @@ export function scanAspnet(files, ctx) {
       }
       return null;
     };
+    /** 'proof' when a condition holds for whoever is not signed in, 'presence' when only for whoever sends nothing. */
+    const missing = (text) => {
+      const kinds = splitOr(text).map(part => {
+        const name = /^\s*(?:string\s*\.\s*|String\s*\.\s*)?IsNullOr(?:Empty|WhiteSpace)\s*\(\s*([\s\S]+)\)\s*$/.exec(part)?.[1] || /^\s*([\s\S]+?)\s*(?:==\s*null|is\s+null)\s*$/.exec(part)?.[1] || /^\s*!\s*([\s\S]*\bTryGetValue\s*\([\s\S]*)$/.exec(part)?.[1];
+        if (name) return NOT_SIGNED_IN.test(part) ? 'proof' : sent(name) ? 'presence' : null;
+        if (NOT_SIGNED_IN.test(part)) return 'proof';
+        // key != expected, !keys.Contains(key), !key.Equals(expected)
+        const other = /^\s*([\w.?!\[\]"\s]+?)\s*!=\s*(?!null\b|-?\d)([\w.?!\[\]"\s]+?)\s*$/.exec(part);
+        if (other) return (sent(other[1]) || sent(other[2])) && !/\.\s*(?:Length|Count)\s*$|^\s*"[^"]*"\s*$/.test(other[1]) && !/^\s*"[^"]*"\s*$/.test(other[2]) ? 'proof' : null;
+        const asked = /^\s*!\s*(?:\(?\s*await\s+)?([\w.?]+)\s*\(([\s\S]*)\)\s*$/.exec(part);
+        return asked && !/(?:StartsWith|EndsWith|Any|TryParse|IsMatch)$/.test(asked[1]) && !/^\s*"[^"]*"\s*$/.test(asked[2]) && (sent(asked[2]) || sent(asked[1].replace(/\??\.\w+$/, ''))) ? 'proof' : null;
+      });
+      return kinds.includes('proof') ? 'proof' : kinds.includes('presence') ? 'presence' : null;
+    };
+    const SENT = /\b(?:Headers|Cookies|Query|QueryString|Form)\b/;
+    const FOUND = /\b(?!TryGet|GetValue|Get(?:First|Header|Cookie|Values))\w*(?:Find|Fetch|Lookup|Validate|Verify|Authenticate|Load|Resolve|Decode|Read|Get)\w*\s*\(|\bawait\b/;
+    /** Whether a text is what the request brings, and not what was found for it. */
+    const sent = (text) => {
+      if (SENT.test(text)) return !FOUND.test(text);
+      const name = /^\s*!?\s*([A-Za-z_]\w*)(?:\s*[!?]?\.\s*(?!Id\b)\w+(?:\(\s*\))?)*\s*$/.exec(text)?.[1];
+      if (!name) return splitArgs(text, 0, text.length).length > 1 && splitArgs(text, 0, text.length).some(([a, b]) => sent(text.slice(a, b)));
+      const at = [...body.matchAll(new RegExp(`\\b${name}\\s*=(?!=)|\\bout\\s+(?:[\\w?]+\\s+)?${name}\\b`, 'g'))][0];
+      if (!at) return false;
+      const from = at[0].startsWith('out') ? Math.max(body.lastIndexOf(';', at.index), body.lastIndexOf('{', at.index)) + 1 : at.index + at[0].length;
+      const made = body.slice(from, at[0].startsWith('out') ? at.index : endOfExpression(body, from));
+      return (SENT.test(made) && !FOUND.test(made)) || (made !== text && !new RegExp(`\\b${name}\\b`).test(made) && !/\(/.test(made) && sent(made));
+    };
+    const splitOr = (text) => {
+      const out = [];
+      let from = 0;
+      for (let i = 0; i < text.length; i++) {
+        if ('([{'.includes(text[i])) i = balancedRange(text, i, text.length)[1];
+        else if (text.startsWith('||', i)) { out.push(text.slice(from, i)); from = i + 2; i++; }
+      }
+      return [...out, text.slice(from)];
+    };
     const base = body.trimStart()[0] === '{' ? 1 : 0;
     // Installing the application, and whether the filter is in use at all
     const APART = /^\s*!?\s*(?:[\w.]*Is\w*Installed\s*\(\s*\)|\w+\.Filters\.Any\s*\((?:[^()]|\([^()]*\))*\))\s*$/;
@@ -101,15 +172,16 @@ export function scanAspnet(files, ctx) {
     const early = (at) => [...body.slice(0, at).matchAll(/\breturn\b\s*(?!new|(?:\w+\.)*(?:Unauthorized|Forbid|Challenge))[^;]*;|\bawait\s+next\s*\(|\bbase\.On\w+\s*\(/g)].some(m => {
       const c = conditionOf(m.index);
       if (!c) return true;
+      if (refusals.some(r => r.index > c.at && r.index < m.index && conditionOf(r.index)?.at === c.at)) return false;
       if (/(?:ignore|skip|disabled|optional)\w*\s*$/i.test(c.text) && !/\|\||&&/.test(c.text)) { optional = true; return false; }
       // Signed in, or allowed: the way in
       if (/^\s*(?:await\s+)?[\w.]*(?:Authori[sz]e\w*\s*\((?:[^()]|\([^()]*\))*\)|IsAuthenticated(?:\s*==\s*true)?)\s*$/.test(c.text)) return false;
-      return !APART.test(c.text) && !/^\s*(?:!?\s*)?(?:\w+\s*(?:==|is)\s*null|[\w.]*IsChildAction|[\w.]*AllowAnonymous[^&|]*|.*\bAllowAnonymous\w*[^&]*)\s*$/i.test(c.text);
+      return !APART.test(c.text) && !/^\s*(?:!?\s*)?(?:(?!\w*(?:user|token|key|principal|account|session|claim|identity))\w+\s*(?:==|is)\s*null|[\w.]*IsChildAction|[\w.]*AllowAnonymous[^&|]*|.*\bAllowAnonymous\w*[^&]*)\s*$/i.test(c.text);
     });
     for (const r of refusals) {
       const c = conditionOf(r.index);
       const first = c ? c.at : r.index;
-      if (c && (c.chained || depthOf(c.at) !== base || !NOT_SIGNED_IN.test(c.text) || /&&/.test(c.text.replace(/\([^()]*(?:\([^()]*\)[^()]*)*\)/g, '')))) continue;
+      if (c && (c.chained || depthOf(c.at) !== base || missing(c.text) !== 'proof' || /&&/.test(c.text.replace(/\([^()]*(?:\([^()]*\)[^()]*)*\)/g, '')))) continue;
       if (!c && depthTo(r.index) !== base) continue;
       // A permission that guests have as well says nothing about who is calling
       if (/public|guest|anonym/i.test((c ? c.text : body.slice(0, r.index)).replace(/\bAllowAnonymous\w*/g, ''))) return 'partly';
@@ -146,10 +218,18 @@ export function scanAspnet(files, ctx) {
   const ofFilter = (type, how, label) => (how === 'checked' ? verdict('protected', `${label} (${relOf(type.file)})`)
     : how ? verdict('unknown', `${label} checks the caller, but not provably on every path (${relOf(type.file)})`) : null);
 
+  /** HandleUnauthorizedRequest of System.Web: without a result, or a call of the base class, the action runs. */
+  const stillRefuses = (m) => {
+    const skel = getSkeleton(m.type.file);
+    const [from, to] = m.body;
+    const answers = [...skel.slice(from, to).matchAll(/\b(?:Result|Response|StatusCode)\s*=(?!=)|\bbase\s*\.\s*HandleUnauthorizedRequest\s*\(|\bthrow\b|\bRedirect\w*\s*\(/g)].map(x => from + x.index);
+    if ([...skel.slice(from, to).matchAll(/\breturn\s*;/g)].some(r => { const [a] = branchesAround(skel, from, from + r.index).pop() || [from]; return !answers.some(x => x > a && x < from + r.index); })) return false;
+    return answers.some(x => !branchesAround(skel, from, x).length || /\belse\s*\{?[^{}]*$/.test(skel.slice(from, x)));
+  };
   /** What an attribute says about access: { anonymous } | { state, evidence } | null. */
   const accessOf = (a, file) => {
     if (a.name === 'AllowAnonymous') return { anonymous: true };
-    if (/^(?:Authorize|Abp(?:Mvc|Api)?Authorize)$/.test(a.name) && !attributeType(a.name, file)) return verdict('protected', `[${a.name}]`);
+    if (/^(?:Authorize|Abp(?:Mvc|Api)?Authorize)$/.test(a.name) && !attributeType(a.name, file)) return opened(file, a.args) ? verdict('unknown', `[${a.name}] asks for a policy that lets callers in without a login`) : verdict('protected', `[${a.name}]`);
     if (/^(?:TypeFilter|ServiceFilter)$/.test(a.name)) {
       const code = a.args ? getCode(file).slice(...a.args) : getSkeleton(file).slice(a.at, a.at + 200);
       const name = (code.match(/typeof\s*\(\s*(?:\w+\.)*(\w+)/) || code.match(/^\w+\s*<\s*(?:\w+\.)*(\w+)/) || [])[1];
@@ -164,6 +244,8 @@ export function scanAspnet(files, ctx) {
     const isAuthorize = bases.some(b => /^(?:Abp\w*)?Authorize(?:Attribute)?$|^IAuthorizeData$/.test(b));
     // System.Web: a class that overrides the check decides on its own
     const overrides = lineage(type).flatMap(t => t.methods).filter(m => /^(?:AuthorizeCore|IsAuthorized|OnAuthorization)$/.test(m.name) && /\boverride\b/.test(m.modifiers) && m.body);
+    const answer = lineage(type).flatMap(t => t.methods).find(m => m.name === 'HandleUnauthorizedRequest' && /\boverride\b/.test(m.modifiers) && m.body);
+    if (isAuthorize && answer && !stillRefuses(answer)) return verdict('unknown', `[${a.name}] does not provably refuse in HandleUnauthorizedRequest (${relOf(type.file)})`);
     if (isAuthorize && overrides.length === 0) return verdict('protected', `[${a.name}]`);
     if (isAuthorize && judgeFilter(type) !== 'checked') return verdict('unknown', `[${a.name}] replaces the check of [Authorize] with its own (${relOf(type.file)})`);
     let how = judgeFilter(type);
@@ -285,7 +367,7 @@ export function scanAspnet(files, ctx) {
         const open = c.index + c[0].length - 1;
         const close = balancedRange(skel, open, skel.length)[1];
         const chain = chainFrom(f, close + 1);
-        const guard = chain.some(x => x.name === 'RequireAuthorization') ? 'protected' : null;
+        const guard = chain.some(x => x.name === 'RequireAuthorization' && !opened(f, x.args)) ? 'protected' : null;
         const anonymous = chain.some(x => x.name === 'AllowAnonymous');
         const base = { file: f, at: c.index, guard, anonymous, http: c[1] === 'MapHttpRoute', defaults: new Map(), area: null };
         if (/Default/.test(c[1])) { out.push({ ...base, pattern: '{controller=Home}/{action=Index}/{id?}' }); continue; }
@@ -436,7 +518,7 @@ export function scanAspnet(files, ctx) {
           auth = 'protected';
           const from = accessList.find(x => x.state === 'protected')?.attribute;
           evidence = best === viaRoute ? viaRoute.evidence : best.evidence !== '[Authorize]' ? best.evidence : best === onMethod.guard ? '[Authorize] on action' : from && from.type.name !== type.name ? `[Authorize] inherited from ${from.type.name}` : '[Authorize] on controller';
-        } else if (global?.state === 'protected') { auth = 'protected'; evidence = `global authorization policy (${global.by})`; } else if (inside) { auth = 'protected'; evidence = 'the action refuses callers who are not signed in'; } else if (guard || global) { auth = 'unknown'; evidence = (guard || global).evidence; }
+        } else if (global?.state === 'protected') { auth = 'protected'; evidence = `global authorization policy (${global.by})`; } else if (inside) { auth = 'protected'; evidence = 'the action refuses callers who are not signed in'; } else if (guard || global) { auth = 'unknown'; evidence = (guard || global).evidence; } else if (middlewareOf(file)) { auth = 'unknown'; evidence = middlewareOf(file).evidence; }
         for (const verb of p.verbs.length ? [...new Set(p.verbs)] : ['ANY']) {
           const route = list(where, at, verb, p.path || '/', web ? 'ASP.NET MVC' : 'ASP.NET Core', auth, evidence);
           if (!route || auth === 'protected') continue;
@@ -465,8 +547,8 @@ export function scanAspnet(files, ctx) {
     const open = from + m[0].length - 1;
     const close = balancedRange(skel, open, skel.length)[1];
     const test = skel.slice(open + 1, close);
-    return /^\s*(?:!\s*(?:this\.)?(?:HttpContext\.)?User\??\.Identity[?!]?\.IsAuthenticated|(?:this\.)?(?:HttpContext\.)?User\??\.Identity\??\.IsAuthenticated\s*(?:!=\s*true|==\s*false|is\s+not\s+true))(?:\s*\?\?\s*(?:true|false))?\s*$/.test(test) &&
-      /^\s*\{?\s*return\s+(?:Unauthorized|Forbid|Challenge|RedirectToAction|RedirectToPage|Redirect|StatusCode\s*\(\s*40[13])/.test(skel.slice(close + 1));
+    return /^\s*(?:!\s*\(?(?:\w+\.)*[uU]ser\??\.Identity[?!]?\.IsAuthenticated|(?:\w+\.)*[uU]ser\??\.Identity\??\.IsAuthenticated\s*(?:!=\s*true|==\s*false|is\s+not\s+true))(?:\s*\?\?\s*false\s*\))?\s*$/.test(test) &&
+      /^\s*\{?\s*return\s+(?:(?:Typed)?Results\s*\.\s*)?(?:Unauthorized|Forbid|Challenge|RedirectToAction|RedirectToPage|Redirect|StatusCode\s*\(\s*40[13])/.test(skel.slice(close + 1));
   };
 
   /** The path of an action under a conventional route, or null when the route cannot lead to it. */
@@ -537,7 +619,7 @@ export function scanAspnet(files, ctx) {
   /** What a chained call adds to a group or an endpoint. */
   const conventionCall = (file, call, via) => {
     if (call.name === 'AllowAnonymous') return { anonymous: true };
-    if (call.name === 'RequireAuthorization') return verdict('protected', via);
+    if (call.name === 'RequireAuthorization') return required(file, call.args, via);
     if (/^(?:AddEndpointFilter|AddEndpointFilterFactory)$/.test(call.name)) {
       const type = call.generic && typeNamed(call.generic, file);
       if (type) return ofFilter(type, judgeFilter(type), `endpoint filter ${call.generic}`);
@@ -698,11 +780,11 @@ export function scanAspnet(files, ctx) {
       // group.RequireAuthorization(); as a statement covers every endpoint of the group
       for (const { at: stated, end: from } of indexOf(file).statements.get(name) || []) {
         if (stated < scope[0] || stated > scope[1] || (decl && from < decl.at)) continue;
-        const depth = [...skel.slice(decl ? decl.at : scope[0] + 1, from)].reduce((d, ch) => d + (ch === '{' ? 1 : ch === '}' ? -1 : 0), 0);
+        const sometimes = branchesAround(skel, decl ? decl.at : scope[0], from).length > 0 || [...skel.slice(decl ? decl.at : scope[0] + 1, from)].reduce((d, ch) => d + (ch === '{' ? 1 : ch === '}' ? -1 : 0), 0) > 0;
         for (const call of chainFrom(file, from)) {
           if (/^Map[A-Z]/.test(call.name)) break;
           const extra = conventionCall(file, call, `.RequireAuthorization() on group ${name}`);
-          if (extra) out = out.map(g => merge(g, depth > 0 && extra.state ? verdict('unknown', `authorization is added to group ${name} in some cases`) : extra));
+          if (extra) out = out.map(g => merge(g, sometimes && extra.state ? verdict('unknown', `authorization is added to group ${name} in some cases`) : extra));
         }
       }
       // The group the method returns: what callers chain behind the call covers it
@@ -762,6 +844,7 @@ export function scanAspnet(files, ctx) {
       if (own2.guard) onEndpoint = merge(onEndpoint, own2.guard);
 
       const global = globalGuard(file, false);
+      const inside = handler && /=>\s*\{/.test(handlerText) ? checkedFirst(file, bodyOfLambda(file, handler)) : false;
       for (const group of groupsAt(file, start, c.index)) {
         const guard = onEndpoint.guard?.state === 'protected' ? onEndpoint.guard : group.guard?.state === 'protected' ? group.guard : onEndpoint.guard || group.guard;
         const anonymous = onEndpoint.anonymous || group.anonymous;
@@ -771,7 +854,7 @@ export function scanAspnet(files, ctx) {
         if (anonymous) {
           evidence = '.AllowAnonymous()';
           if (/filter/.test(guard?.evidence || '')) { auth = 'unknown'; evidence += `, but ${guard.evidence} may still refuse`; }
-        } else if (guard?.state === 'protected') { auth = 'protected'; evidence = guard.evidence; } else if (global?.state === 'protected') { auth = 'protected'; evidence = `fallback authorization policy (${global.by})`; } else if (guard || global) { auth = 'unknown'; evidence = (guard || global).evidence; }
+        } else if (guard?.state === 'protected') { auth = 'protected'; evidence = guard.evidence; } else if (global?.state === 'protected') { auth = 'protected'; evidence = `fallback authorization policy (${global.by})`; } else if (inside) { auth = 'protected'; evidence = 'the handler refuses callers who are not signed in'; } else if (guard || global || middlewareOf(file)) { auth = 'unknown'; evidence = (guard || global || middlewareOf(file)).evidence; }
         for (const verb of verbs) {
           const route = list(file, start, verb, path, verbName === 'HUB' ? 'SignalR' : 'ASP.NET Core Minimal API', auth, evidence);
           if (!route || auth === 'protected') continue;

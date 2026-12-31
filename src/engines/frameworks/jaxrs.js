@@ -24,7 +24,7 @@ export function scanJaxrs(files, ctx) {
   if (!uses.length) return [];
   const { route, findings } = createReporter(ctx);
   const jvm = createJvmProject(files, own, ctx);
-  const { names, moduleOf, setting, settings, filled, lineage } = jvm;
+  const { names, moduleOf, setting, settings, filled, lineage, switchOf } = jvm;
   const { typeNamed, textsOf, argsOf } = names;
   const guards = createJvmGuards(names);
   const layer = createServletLayer(files, own, jvm, guards);
@@ -198,7 +198,7 @@ export function scanJaxrs(files, ctx) {
         const m = /^quarkus\.http\.auth\.permission\."?([^".]+)"?\.(paths|policy|methods|enabled)$/.exec(k);
         if (m) list.set(m[1], { ...(list.get(m[1]) || {}), [m[2]]: v });
       }
-      permissions.set(all, [...list.values()].filter(p => p.paths && p.policy && p.enabled !== 'false').map(p => ({ ...p, paths: [p.paths].flat().join(',').split(',').map(x => x.trim()).filter(Boolean).map(x => (x[0] === '/' ? x : joinUrl(rooted(r.file), x))), methods: p.methods ? [p.methods].flat().join(',').split(',').map(x => x.trim()) : null })));
+      permissions.set(all, [...list.values()].filter(p => p.paths && p.policy && !/^false$/i.test(switchOf(p.enabled) ?? '')).map(p => ({ ...p, paths: [p.paths].flat().join(',').split(',').map(x => x.trim()).filter(Boolean).map(x => (x[0] === '/' ? x : joinUrl(rooted(r.file), x))), methods: p.methods ? [p.methods].flat().join(',').split(',').map(x => x.trim()) : null })));
     }
     let best = [];
     let length = -1;
@@ -217,6 +217,7 @@ export function scanJaxrs(files, ctx) {
       if (/^(?:authenticated|deny)$/.test(p.policy) || all.has(`quarkus.http.auth.policy.${p.policy.toLowerCase().replace(/[-_]/g, '')}.rolesallowed`)) return 'closed';
       return 'other';
     });
+    if (policies.includes('closed') && meant.some(p => switchOf(p.enabled) === null)) return { auth: 'unknown', evidence: 'an HTTP permission of Quarkus covers this path, and whether it is enabled is only known when it runs' };
     if (policies.includes('closed')) return { auth: 'protected', evidence: `HTTP permission of Quarkus for ${meant[policies.indexOf('closed')].paths.join(', ')}` };
     return policies.includes('other') ? { auth: 'unknown', evidence: 'an HTTP permission of Quarkus with a policy of its own covers this path' } : null;
   };

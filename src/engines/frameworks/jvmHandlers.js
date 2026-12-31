@@ -77,6 +77,8 @@ export function createJvmHandlers(jvm, guards, entry = /^(?:handle|invoke|accept
     if (!text || depth > 5) return null;
     const own = lambda(file, [from, to]);
     if (own) return own;
+    // enabled ? JWTAuthHandler.create(jwt) : ctx -> ctx.next()
+    if (oneOfTwo(skel, from, to, isKotlin(file))) return { made: 'one of two handlers', either: text, text, file, range: [from, to] };
     const type = typeAt(file, from);
     // Handler { ctx -> ... }
     const wrapped = isKotlin(file) && /^[A-Z]\w*\s*(?=\{)/.exec(text);
@@ -120,6 +122,13 @@ export function createJvmHandlers(jvm, guards, entry = /^(?:handle|invoke|accept
     return { made: /[A-Z]\w*/.exec(text)?.[0] || text, text, file, range: [from, to] };
   };
   return { resolve, lambda, typeAt, topLevel, valueOf, ofType };
+}
+
+/** Whether an expression is a ? b : c, or if (a) b else c. */
+function oneOfTwo(skel, from, to, kotlin) {
+  if (kotlin) return /^(?:if|when)\s*[({]/.test(skel.slice(from, from + 20));
+  for (let i = from; i < to; i++) { if ('([{'.includes(skel[i])) i = balancedRange(skel, i, to)[1]; else if (skel[i] === '?') return true; else if (skel.startsWith('->', i)) return false; }
+  return false;
 }
 
 /** "/users/" + id + "/x" -> "/users/{id}/x": what is not known becomes a parameter. */

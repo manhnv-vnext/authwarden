@@ -12,6 +12,7 @@ import { pathIs } from './pySteps.js';
  *     path     the path of the route, or null; conditions on it are decided before the rest is read
  *     passes   what hands the request on: /\bchain\.doFilter\b/; null when coming to the end does
  *     handler  true for the code of a route itself, where writing 401 and returning is a refusal
+ *     answers  true for a method whose answer lets the caller in: return true, return user != null
  *     marks    (on, name) -> whether the 'method' or 'class' of the route carries an annotation
  *
  * Statements are read in order. `cred` holds what the request brings (a header, a cookie), `id` what was found for
@@ -28,6 +29,9 @@ const REQUEST = /^\s*(?:this\s*\.\s*)?(?:request|req|ctx|context|requestContext|
 const LOOKUP = setOf('get find fetch load lookup resolve parse decode read extract validate verify authenticate current from by of');
 const UNRELATED = setOf('csrf xsrf captcha origin host ip rate limit locale version content length type size feature maintenance tenant throttle blank empty null');
 const CREDENTIAL = /authori[sz]ation|token|api[-_]?key|cookie|session|secret|bearer|signature|jwt|credential/i;
+const UNRELATED_WORD = /[\w-]*(?:csrf|xsrf|captcha|bucket|idempot)[\w-]*/gi;
+const ABOUT = /auth|login|sign|token|user|account|member|admin|claims|session|jwt|principal|permission|role|credential|api_?key/i;
+const CSRF = /csrf|xsrf/i;
 const REFUSES = /\b40[13]\b|\bUNAUTHORI[SZ]ED\b|\bFORBIDDEN\b|\bSC_(?:UNAUTHORIZED|FORBIDDEN)\b|\b(?:unauthori[sz]ed|forbidden)\s*\(|\w*(?:NotAuthori[sz]ed|Unauthori[sz]ed|Forbidden|NotAuthenticated|Unauthenticated|AccessDenied|AuthenticationException|AuthenticationFailed|AuthorizationException|NotLogin|AuthException|PermissionDenied|SecurityException)\w*/;
 const REDIRECT = /\b(?:sendRedirect|redirect|seeOther|temporaryRedirect|sendRedirectResponse)\s*\(/;
 const RAISING = /\b(?:parseClaimsJws|parseSignedClaims|parseSignedContent|verifyIdToken|parseClaimsJwt|checkLogin|checkRole|checkPermission)\s*\(|\b\w*(?:[vV]erifier|JWT)\w*(?:\([^()]*\))?(?:\s*\.\s*\w+\([^()]*\))*\s*\.\s*verify\s*\(/;
@@ -161,12 +165,22 @@ export function createJvmGuards(names) {
     const below = all.filter(x => above(x.t).includes(holder)); // the implementations of an interface
     return below.length <= 4 ? below : [];
   };
-  const hollow = (x) => /^\s*(?:return\s+true\s*;?|)\s*$/.test(getSkeleton(x.file).slice(...x.m.body).replace(/^\{|\}$/g, '').replace(/^\s*=\s*true\s*$/, 'return true'));
+  /** A method that says yes to everybody: it does not end in any other way than `return true`, or gives nothing back. */
+  const hollow = (x) => {
+    const body = getSkeleton(x.file).slice(...bodyRange(x));
+    if (/\bthrow\b/.test(body)) return false;
+    // return token.length() > 10: how it looks, and nothing that it is compared with
+    const rest = body.replace(/\.\s*(?:length|size|isEmpty|isBlank|trim)\s*\(\s*\)|\.\s*(?:startsWith|endsWith|matches|contains|equals)\s*\(\s*"[^"]*"\s*\)|\b(?:StringUtils\s*\.\s*)?(?:hasText|hasLength|isEmpty|isBlank|isNotEmpty|isNotBlank)\s*\(\s*\w+\s*\)|\blog\w*\s*\.\s*\w+\s*\([^;]*\)\s*;|\b(?:if|return)\b\s*\(?/gi, ' ');
+    if (/\breturn\b/.test(body) && !/\w\s*\(|[=!]=\s*(?!\s|null\b|\d|"|true\b|false\b)|(?<!\b(?:null|true|false)\s*)[=!]=\s*null\s*[\w.]/.test(rest) && /\btrue\b|[<>]|[=!]=|\)/.test(rest)) return true;
+    const ways = [...body.matchAll(/\breturn\b\s*([^;}\n]*)/g)].map(m => m[1].trim());
+    if (ways.length) return ways.every(w => w === 'true');
+    return !/\S/.test(body) || (/^\s*true\s*$/.test(body) && isKotlin(x.file));
+  };
   const bodyRange = (x) => { const skel = getSkeleton(x.file); const [a, b] = x.m.body; return skel[a] === '{' ? [a + 1, b] : [a, b]; };
 
   const judge = (file, range, options = {}, depth = 0) => {
     const { path = null, relative = path, method = null, passes = null, handler = false, carried = null, type = null, marks = null, requests = null, fact = null } = options;
-    const key = `${file.relative}:${range[0]}:${path}:${method}:${handler}:${options.key || ''}:${carried ? [...carried].join() : ''}`;
+    const key = `${file.relative}:${range[0]}:${path}:${method}:${handler}:${options.key || ''}:${options.answers || ''}:${carried ? [...carried].join() : ''}`;
     if (memo.has(key)) return memo.get(key);
     memo.set(key, { checked: false, doubt: false, idle: false });
     const skel = getSkeleton(file);
@@ -175,7 +189,8 @@ export function createJvmGuards(names) {
     const st = { cred: new Set(carried || []), id: new Set(), paths: new Map(), verbs: new Set(), open: false, refused: false, doubt: false, presence: false, touched: false, undecided: false, asked: false, nil: new Set(), marks: new Map(), bools: new Map(), answers: new Set() };
     const text = (r) => skel.slice(...r);
     const has = (t, set) => set.size > 0 && [...t.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some(m => set.has(m[0]));
-    const readsCredential = (r) => /\b(?:getHeader\w*|headers?|getHeaders|getCookies?|cookies?|getFirst|getAuthorization|bearerAuth|basicAuthCredentials|cookieMap)\b/.test(text(r)) && CREDENTIAL.test(code.slice(...r)) || /\bgetAuthorization\s*\(\s*\)/.test(text(r));
+    // A header against forged requests is not about who is calling
+    const readsCredential = (r) => !/^\s*\w*\s*$/.test(text(r)) && /\b(?:getHeader\w*|headers?|getHeaders|getCookies?|cookies?|getFirst|getAuthorization|bearerAuth|basicAuthCredentials|cookieMap)\b/.test(text(r)) && (CSRF.test(code.slice(...r)) ? /authori[sz]ation/i : CREDENTIAL).test(code.slice(...r)) || /\bgetAuthorization\s*\(\s*\)/.test(text(r));
     const calls = (r) => [...text(r).matchAll(/([A-Za-z_][\w.]*)\s*\(/g)].map(m => { const open = r[0] + m.index + m[0].length - 1; const [o, c] = balancedRange(skel, open, r[1]); return { name: m[1].split('.').pop(), whole: chainOf(skel, r[0] + m.index) + m[1], args: [o + 1, c], at: r[0] + m.index }; });
     const isIdentity = (r) => {
       const t = text(r).trim();
@@ -192,6 +207,8 @@ export function createJvmGuards(names) {
         const args = text(c.args);
         const whole = splitArgs(skel, ...c.args).some(x => REQUEST.test(text(x)) || requests?.includes(text(x).trim()));
         const given = whole || has(args, st.cred) || readsCredential(c.args) || (has(args, st.id) && !/^\s*$/.test(args));
+        // token.equals(config.apiKey())
+        if (/^(?:equals|equalsIgnoreCase|contentEquals)$/.test(c.name) && st.cred.has(c.whole.split('.')[0]) && /\w/.test(args) && !/^\s*"[^"]*"\s*$/.test(args) && !CSRF.test(code.slice(...c.args))) return 'verify';
         const on = st.id.has(c.whole.split('.')[0]) && c.whole.includes('.');
         const own = callees(c.whole, type, file);
         if (own.length && own.every(hollow)) continue;
@@ -205,6 +222,8 @@ export function createJvmGuards(names) {
       }
       return null;
     };
+    /** token.length() != 32, parts.length != 2, a comparison with a fixed text: how it looks, not whose it is. */
+    const looks = (t) => /\.\s*(?:length|size|count\w*)\b(?:\s*\(\s*\))?\s*$|^\s*(?:-?\d+|"[^"]*")\s*$/.test(t);
     const NOTHING = /^([\s\S]+?)\s*(?:===?\s*null)$|^null\s*===?\s*([\s\S]+)$|^(?:\w+\s*\.\s*)?(?:isNull|isEmpty|isBlank|isNullOrEmpty|hasNoText|isNullOrBlank)\s*\(([\s\S]+)\)$|^([\s\S]+?)\s*\??\.\s*(?:isEmpty|isBlank|isNullOrEmpty|isNullOrBlank)\s*\(\s*\)$/;
     /** Why a condition holds for everybody who is not signed in: 'proof', 'presence', or null. */
     const missing = (range) => {
@@ -237,6 +256,8 @@ export function createJvmGuards(names) {
           if (typed) { if (isIdentity([r[0], r[0] + typed[1].length])) return 'proof'; continue; }
           if (/\.\s*isPresent\s*\(\s*\)$/.test(it)) { const o = [r[0], r[0] + it.replace(/\s*\.\s*isPresent\s*\(\s*\)$/, '').length]; if (isIdentity(o) || asks(o)) return 'proof'; if (has(text(o), st.cred)) found = 'presence'; continue; }
           if (/^[\w.]+$/.test(it) && (st.id.has(it) || /(?:^|\.)is(?:Authenticated|LoggedIn|Admin|Valid)$|(?:^|\.)(?:authenticated|loggedIn)$/.test(it))) return 'proof';
+          // !"Bearer".equals(scheme), !token.matches("[a-z]+")
+          if (/^"[^"]*"\s*\.\s*(?:equals|equalsIgnoreCase|contentEquals)\s*\(|\.\s*(?:equals|equalsIgnoreCase|contentEquals|matches)\s*\(\s*"[^"]*"\s*(?:,\s*[\w.]+\s*(?:=\s*true\s*)?)?\)$|^Pattern\s*\.\s*matches\s*\(/.test(it) && (has(it, st.cred) || readsCredential(r))) { found = 'presence'; continue; }
           if (/\bstartsWith\s*\(|\bcontains\s*\(\s*"\s*"/.test(it) && has(it, st.cred) && !/equals/.test(it)) { found = 'presence'; continue; }
           if (/\bis(?:Authenticated|LoggedIn|Login)\s*\(/.test(it)) return 'proof';
           if (asks(r)) return 'proof';
@@ -244,7 +265,7 @@ export function createJvmGuards(names) {
           continue;
         }
         const differs = /^([\s\S]+?)\s*!==?\s*([\s\S]+)$/.exec(t);
-        if (differs && !/^null$/.test(differs[2].trim()) && (has(differs[1], st.cred) || has(differs[2], st.cred))) return 'proof';
+        if (differs && !/^null$/.test(differs[2].trim()) && (has(differs[1], st.cred) || has(differs[2], st.cred))) { if (!looks(differs[1]) && !looks(differs[2])) return 'proof'; found = 'presence'; }
       }
       return found;
     };
@@ -357,7 +378,7 @@ export function createJvmGuards(names) {
       const what = subject(r);
       st.answers.delete(name); st.bools.delete(name);
       if (/\bboolean\b|\bBoolean\b|\bval\b/.test(m[0])) { const v = decide(r); if (v !== null) { st.bools.set(name, v); return; } }
-      if (refusesText(r) && !/[{]/.test(text(r))) { st.answers.add(name); return; }
+      if (refusesText(r) && !/[{]|\?:|\borElseThrow\b/.test(text(r))) { st.answers.add(name); return; }
       if (/^null\s*$/.test(text(r))) { st.nil.add(name); st.id.delete(name); return; }
       const mark = /\bgetResource(Method|Class)\s*\(\s*\)|\bresource(Method|Class)\b/.exec(text(r));
       if (mark) { st.marks.set(name, (mark[1] || mark[2]).toLowerCase()); return; }
@@ -386,6 +407,8 @@ export function createJvmGuards(names) {
         const own = callees(c.whole, type, file);
         const args = splitArgs(skel, ...c.args);
         if (!own.length) {
+          // jwt.parse(token) of a library: a token that is not genuine makes it throw
+          if (/(?:^|\.)\w*[jJ]wt\w*\.\s*parse\w*$/.test(c.whole) && has(text(c.args), st.cred)) return true;
           // tokens.validate(token) inside of a try whose catch refuses
           if (guarded && words(c.name).some(x => VERIFY.has(x)) && has(text(c.args), st.cred) && /^(?:await\s+)?[\w.]+\s*\([^;]*\)\s*$/.test(t.trim())) return true;
           continue;
@@ -404,14 +427,44 @@ export function createJvmGuards(names) {
     let guarded = options.guarded ? 1 : 0; // inside of a try whose catch refuses
     let said = false; // a refusing answer has been written, though nothing has ended yet
     const closed = (asked = true) => { st.refused = true; st.asked ||= asked; return true; };
+    /** proceed(request, response, chain), a method of the project that hands the request on: 'closed', 'open', or null for anything else */
+    const handsOver = (r) => {
+      if (!passes || depth > 3) return null;
+      let found = null;
+      for (const c of calls(r)) {
+        const own = callees(c.whole, type, file).filter(x => passes.test(getSkeleton(x.file).slice(...bodyRange(x))));
+        if (own.length) { found = found !== 'open' && own.every(x => judge(x.file, bodyRange(x), { ...options, carried: null, type: x.t }, depth + 1).checked) ? 'closed' : 'open'; continue; }
+        if (/doFilter/.test(passes.source) && splitArgs(skel, ...c.args).some(a => /^\w*[cC]hain$/.test(text(a)))) found = 'open';
+      }
+      return found;
+    };
+    /** repo.purge(id): a call whose answer nobody wants is there for what it does; save() and delete() are, in any case. */
+    const works = (r) => {
+      const t = text(r).trim();
+      if (/\b\w*(?:[rR]epo(?:sitory)?|[dD]ao|[sS]ervice|[mM]apper|[sS]tore|[mM]anager|[cC]lient|[dD]b|DB)\w*\s*\.\s*(?:save|insert|update|delete|remove|create|persist|execute(?:Update)?|publish|send|charge|cancel|wipe|purge)\w*\s*\(/.test(t)) return true;
+      const bare = /^(?:this\s*\.\s*)?(?:([A-Za-z_]\w*)\s*\.\s*)?([a-z]\w*)\s*\(/.exec(t);
+      if (!bare || balancedRange(t, bare[0].length - 1, t.length)[1] < t.length - 1 || /\(\s*(?:resp|response|res)\s*\)$/.test(t)) return false;
+      if (/^(?:super|log|check|valid|verify|auth|require|assert|ensure|set|init|load|print|trace|debug|info|warn|before|start|stop|notNull|not[A-Z])/.test(bare[2])) return false;
+      return !bare[1] || (!/^(?:log\w*|LOG\w*|MDC|System|Objects|super|response|resp|res|request|req|ctx|context|rc|exchange|routingContext|call|out|writer|session|\w*(?:Metric|Counter|Timer|Meter|Stat)s?)$/i.test(bare[1]) && !new RegExp(`\\b${bare[1]}\\s*(?::[^=;\\n]+)?=(?!=)`).test(skel.slice(range[0], r[0])));
+    };
     /** True when nobody who is not signed in gets past these statements. */
     const run = (list) => {
       for (const s of list) {
         const r = [s.at, s.end];
         const t = text(r);
-        if (s.kw === 'throw') { if (refusesText(r) || guarded) st.refused = true; return true; }
+        if (s.kw === 'throw') { if (refusesText(r) || guarded || options.answers) st.refused = true; return true; }
+        if (s.kw === 'return' && options.answers) {
+          const given = [r[0] + /^return\b\s*/.exec(t)[0].length, r[1]];
+          if (/^false\b\s*$/.test(text(given))) return closed(false);
+          if (raises(given)) return closed();
+          if (text(given).trim() !== 'true') { if (known(given) && ABOUT.test(code.slice(...given))) return closed(); if (known(given) || asks(given) || CREDENTIAL.test(code.slice(...given))) st.doubt = true; }
+          st.open = true;
+          return false;
+        }
         if (s.kw === 'return') {
-          const hands = passes?.test(t);
+          const over = handsOver(r);
+          if (over === 'closed') return closed();
+          const hands = over === 'open' || passes?.test(t);
           const lambda = hands && /->\s*\{/.exec(t);
           if (lambda) { const o = r[0] + lambda.index + lambda[0].length - 1; return run(statementsOf([o + 1, balancedRange(skel, o, r[1])[1]])); }
           if (!hands && ((said && (handler || passes)) || (refusesText(r) && !/^return\s+(?:switch|when|if)\b/.test(t)))) return closed(false);
@@ -429,6 +482,8 @@ export function createJvmGuards(names) {
             if (inner.some(x => x.kw === 'return')) return false;
             continue;
           }
+          // if (skipped(request, response, chain)) return;
+          if (handsOver(s.cond) === 'open') st.open = true;
           if (PATH.test(text(s.cond)) || [...st.paths.keys()].some(p => new RegExp(`\\b${p}\\b`).test(text(s.cond)))) st.undecided = true;
           const why = missing(s.cond);
           const sure = known(s.cond);
@@ -450,7 +505,7 @@ export function createJvmGuards(names) {
           }
           if (why === 'presence' && inner.refused && !inner.open) st.presence = true;
           if (inner.open || other?.open) st.open = true;
-          if (why !== 'presence' && (inner.refused || inner.doubt || other?.refused || other?.doubt)) st.doubt ||= Boolean(why) || CREDENTIAL.test(code.slice(...s.cond));
+          if (why !== 'presence' && (inner.refused || inner.doubt || other?.refused || other?.doubt)) st.doubt ||= Boolean(why) || CREDENTIAL.test(code.slice(...s.cond).replace(UNRELATED_WORD, ''));
           if (inner.stops && other?.stops) { if (inner.refused && other.refused) st.refused = true; return true; }
           continue;
         }
@@ -460,6 +515,8 @@ export function createJvmGuards(names) {
           if (refusing) guarded++;
           const body = sub(s.body, true);
           if (refusing) guarded--;
+          // finally { chain.doFilter(...) } runs whatever has happened before
+          if (s.last && sub(s.last, true).open) { st.open = true; return false; }
           const handled = caught.every(c => (c.stops || passes) && !c.open);
           if (caught.some(c => c.refused)) st.touched = true;
           if (body.stops && body.refused && !body.open) { if (handled) return closed(false); st.doubt = true; }
@@ -472,11 +529,14 @@ export function createJvmGuards(names) {
         // find(token)?.let { next(it) } ?: Response(UNAUTHORIZED)
         const either = passes?.test(t) && /^([\s\S]+?)\s*\?\.\s*let\s*\{[\s\S]*\}\s*\?:/.exec(t);
         if (either && refusesText([r[0] + either[0].length, r[1]])) { const left = [r[0], r[0] + either[1].length]; if (isIdentity(left) || asks(left)) return closed(); }
-        if (passes?.test(t)) { st.open = true; return false; }
+        const over = handsOver(r);
+        if (over === 'closed') return closed();
+        if (over || passes?.test(t)) { st.open = true; return false; }
         if (kotlin && passes && /^Response\s*\(/.test(t) && refusesText(r)) { st.refused = true; continue; }
         if (/\b(?:abortWith|skipRemainingHandlers|halt)\s*\(/.test(t) && (said || refusesText(r))) return closed(false);
         if (/\b(?:sendError|setStatus|setStatusCode|status|fail|setRawStatus|sendRedirect|redirect)\s*\(|\bstatus\s*=|\bsend\w*\s*\(/.test(t) && refusesText(r) && !passes?.test(t)) { said = true; if (passes) st.refused = true; continue; }
         if (raises(r)) { bind(s); return closed(); }
+        if (handler && works(r)) st.worked = true;
         bind(s);
       }
       return false;
@@ -494,7 +554,7 @@ export function createJvmGuards(names) {
       return out;
     };
     const stops = run(statementsOf(range));
-    const checked = (stops || (passes && !st.open)) && st.refused && st.asked && !st.open;
+    const checked = (stops || (passes && !st.open)) && st.refused && st.asked && !st.open && !st.worked;
     const result = { checked, doubt: !checked && (st.doubt || st.presence || ((st.refused || st.touched) && (st.asked || st.cred.size > 0 || st.id.size > 0))), idle: !checked && !st.refused && !st.touched && !st.doubt && !st.presence && !st.undecided };
     memo.set(key, result);
     return result;

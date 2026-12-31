@@ -1,4 +1,5 @@
 import { getCode, getSkeleton, isTestPath, lineAt } from '../../utils/fileContext.js';
+import { plainRegexMatches } from '../../utils/linearGlob.js';
 import { antMatches } from '../authContext.js';
 import { relOf } from './jsSource.js';
 import { createReporter, joinUrl } from './report.js';
@@ -19,14 +20,12 @@ const FIX = 'Add Micronaut Security and annotate it with @Secured(SecurityRule.I
 /** "/users{?page,size}" -> "/users", "/files{/path:.*}" -> "/files/{path}" */
 const template = (text) => plain(text.replace(/\{[?&;#][^}]*\}/g, '').replace(/\{\/(\w+)/g, '/{$1').replace(/\{[+.](\w+)/g, '{$1').replace(/\{(\w+)[^}]*\}/g, '{$1}'));
 
-const matches = (regex, path) => { try { return new RegExp(`^(?:${regex})$`).test(path); } catch { return true; } };
-
 export function scanMicronaut(files, ctx) {
   const own = files.filter(f => (f.ext === '.java' || f.ext === '.kt') && !isTestPath(relOf(f)));
   if (!own.some(f => /\bio\.micronaut\.http\.annotation\b/.test(getSkeleton(f) || ''))) return [];
   const { route, findings } = createReporter(ctx);
   const jvm = createJvmProject(files, own, ctx);
-  const { names, moduleOf, setting, anySetting, settings, filled, lineage } = jvm;
+  const { names, moduleOf, setting, anySetting, switchOf, settings, filled, lineage } = jvm;
   const { typeNamed, textsOf, argsOf } = names;
   const guards = createJvmGuards(names);
   const types = own.flatMap(typesOf);
@@ -35,7 +34,9 @@ export function scanMicronaut(files, ctx) {
   /* ── Micronaut Security ── */
 
   const secured = jvm.perModule(module => builds.some(f => (moduleOf(relOf(f)) === module || relOf(f).split('/').length === 1) && /\bmicronaut-security(?:-(?:jwt|session|oauth2|ldap))?(?![\w-])/.test(getCode(f) || '')) || !builds.length && own.some(f => /\bio\.micronaut\.security\b/.test(getSkeleton(f))));
-  const isOff = ['micronaut.security.enabled', 'micronaut.security.filter.enabled'].some(k => anySetting(k).some(v => /^false$/i.test(v)));
+  const switches = ['micronaut.security.enabled', 'micronaut.security.filter.enabled'].flatMap(k => anySetting(k)).map(switchOf);
+  const isOff = switches.some(v => /^false$/i.test(v ?? ''));
+  const mayBeOff = switches.includes(null);
   const isOn = (file) => secured(file) && !isOff;
   const maps = new Map();
   const interceptMap = (file) => {
@@ -89,9 +90,12 @@ export function scanMicronaut(files, ctx) {
     let doubt = null;
     for (const f of filters) {
       if (moduleOf(relOf(f.type.file)) !== moduleOf(relOf(r.file)) && types.some(t => t !== f.type && t.annotations.some(a => a.name === 'Controller') && moduleOf(relOf(t.file)) === moduleOf(relOf(f.type.file))) && moduleOf(relOf(f.type.file)).startsWith(`${moduleOf(relOf(r.file))}/`)) continue;
-      const covers = (list) => list.some(p => p?.regex ? matches(p.regex, r.path) : p !== null && antMatches(p, r.path));
-      if (!covers(f.patterns) || (f.inner && !covers(f.inner))) continue;
+      // true, false, or null when a regular expression says more than this reads
+      const covers = (list) => { const all = list.map(p => (p?.regex ? plainRegexMatches(p.regex, r.path) : p !== null && antMatches(p, r.path))); return all.includes(true) || (all.includes(null) ? null : false); };
+      const where = [covers(f.patterns), f.inner ? covers(f.inner) : true];
+      if (where.includes(false)) continue;
       const v = guards.judge(f.type.file, guards.bodyRange({ m: f.method, file: f.type.file }), { path: r.path, method: r.method, marks: r.marks, passes: f.passes, type: f.type });
+      if (v.checked && where.includes(null)) { doubt ||= { auth: 'unknown', evidence: `middleware ${f.type.name} is for paths of a regular expression that was not read` }; continue; }
       if (v.checked) return { auth: 'protected', evidence: `filter ${f.type.name} (${relOf(f.type.file)})` };
       if (v.doubt) doubt ||= { auth: 'unknown', evidence: `middleware ${f.type.name} checks the caller, but not provably on every path` };
     }
@@ -101,6 +105,10 @@ export function scanMicronaut(files, ctx) {
   /* ── routes ── */
 
   const answerFor = (r, versions, line) => {
+    const answer = answerOf(r, versions, line);
+    return mayBeOff && isOn(r.file) && answer?.auth === 'protected' && /^(?:@Secured|intercept-url-map|Micronaut Security)/.test(answer.evidence) ? { auth: 'unknown', evidence: `${answer.evidence}, but whether Micronaut Security is enabled is only known when it runs` } : answer;
+  };
+  const answerOf = (r, versions, line) => {
     const onMethod = versions.map(v => securityOf(v.annotations, v.type.file)).find(Boolean);
     const says = onMethod || line.map(t => securityOf(t.annotations, t.file)).find(Boolean);
     let open = !isOn(r.file);

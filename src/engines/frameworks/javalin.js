@@ -1,4 +1,6 @@
 import { balancedRange, getCode, getSkeleton, isTestPath, lineAt } from '../../utils/fileContext.js';
+import { branchesAround } from '../../utils/branches.js';
+import { globMatches } from '../../utils/linearGlob.js';
 import { relOf } from './jsSource.js';
 import { createReporter, joinUrl } from './report.js';
 import { createJvmGuards } from './jvmGuards.js';
@@ -19,7 +21,7 @@ const FIX = { Javalin: 'Refuse the request in a before handler that covers the p
 const CRUD = [['GET', 'getAll', ''], ['POST', 'create', ''], ['GET', 'getOne', 1], ['PATCH', 'update', 1], ['DELETE', 'delete', 1]];
 
 /** "/staff/*" and "/staff/{id}/x" against the path of a route. */
-const covers = (pattern, path) => new RegExp(`^${pattern.split(/(\*+|\{[^{}]*\})/).map(p => (p[0] === '*' ? '.*' : p[0] === '{' ? '[^/]+' : p.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))).join('')}$`).test(path);
+const covers = (pattern, path) => globMatches(pattern, path);
 
 export function scanJavalin(files, ctx) {
   const own = files.filter(f => (f.ext === '.java' || f.ext === '.kt') && !isTestPath(relOf(f)));
@@ -115,6 +117,9 @@ export function scanJavalin(files, ctx) {
     const kind = kinds.get(file);
     const skel = getSkeleton(file);
     const ends = new Set();
+    // The `if`s around a place, with those around the calls that lead here
+    const held = /\b(?:if|switch|when|else)\b/.test(skel.slice(...range));
+    const branchesAt = (at) => (held ? [...state.branches, ...branchesAround(skel, range[0], at, { returns: true, kotlin: isKotlin(file) }).map(b => `${key}:${b[0]}`)] : state.branches);
     CALL.lastIndex = 0;
     const hits = [...skel.slice(...range).matchAll(CALL)];
     let skip = range[0];
@@ -143,13 +148,13 @@ export function scanJavalin(files, ctx) {
       }
       if (mine) {
         ends.add(end);
-        if (name === 'path') { const inner = args[1] && resolve(file, args[1]); if (inner?.range && !inner.made) walk(inner, { ...state, prefix: joinUrl(state.prefix, pathOf(file, args[0])) }, depth + 1); skip = end; continue; }
-        if (name === 'routes' || name === 'apiBuilder') { const inner = args[0] && groupOf(file, args[0]); if (inner) walk(inner, state, depth + 1); skip = end; continue; }
+        if (name === 'path') { const inner = args[1] && resolve(file, args[1]); if (inner?.range && !inner.made) walk(inner, { ...state, branches: branchesAt(at), prefix: joinUrl(state.prefix, pathOf(file, args[0])) }, depth + 1); skip = end; continue; }
+        if (name === 'routes' || name === 'apiBuilder') { const inner = args[0] && groupOf(file, args[0]); if (inner) walk(inner, { ...state, branches: branchesAt(at) }, depth + 1); skip = end; continue; }
         if (name === 'accessManager') { setManager(file, args[0], state); skip = end; continue; }
         if (/^(?:before|beforeMatched)$/.test(name) && args.length) {
           const texts = args.filter((r, i) => i < args.length - 1 || !isKotlin(file)).filter(r => isText(file, r));
           const handler = args.find(r => !texts.includes(r));
-          if (handler) state.app.befores.push({ at, file, name, pattern: texts.length ? joinUrl(state.prefix, pathOf(file, texts[0])) : state.prefix === '/' ? null : `${state.prefix}*`, handler: resolve(file, handler) });
+          if (handler) state.app.befores.push({ at, file, name, branches: branchesAt(at), pattern: texts.length ? joinUrl(state.prefix, pathOf(file, texts[0])) : state.prefix === '/' ? null : `${state.prefix}*`, handler: resolve(file, handler) });
           skip = end;
           continue;
         }
@@ -162,13 +167,13 @@ export function scanJavalin(files, ctx) {
           // map.get("key") does not hand over a handler
           if (!others.length || (kind === 'Spark' && !added && others.length > 3)) continue;
           const at0 = others.find(r => !/^"|(?:^|\.)[A-Z][A-Z0-9_]*$|\bRole\w*\b|^(?:roles|Set\s*\.\s*of|setOf)\b/.test(skel.slice(...r).trim())) || others[0];
-          state.app.routes.push({ file, at, kind, method: added ? added[1] : VERB[name], path: joinUrl(state.prefix, text), handler: resolve(file, at0), roles: rolesOf(file, others.filter(r => r !== at0)) });
+          state.app.routes.push({ file, at, kind, branches: branchesAt(at), method: added ? added[1] : VERB[name], path: joinUrl(state.prefix, text), handler: resolve(file, at0), roles: rolesOf(file, others.filter(r => r !== at0)) });
           skip = end;
           continue;
         }
       }
       const next = calleeAt(file, m, type);
-      if (next && adds(next)) { walk(next, { ...state, receiver: Boolean(next.head) }, depth + 1); }
+      if (next && adds(next)) { walk(next, { ...state, branches: branchesAt(at), receiver: Boolean(next.head) }, depth + 1); }
     }
   };
   const rolesOf = (file, ranges) => [...ranges.map(r => getSkeleton(file).slice(...r)).join(',').matchAll(/(?<![\w(])(?:[A-Za-z_]\w*\s*\.\s*)*([A-Z]\w*)\b(?!\s*[.(])/g)].map(m => m[1]).filter(r => !/^(?:Set|List|Role|TEXT|JSON)$/.test(r));
@@ -214,7 +219,7 @@ export function scanJavalin(files, ctx) {
     if (visited.has(`${relOf(b.file)}:${b.range[0]}`)) return;
     const app = { routes: [], befores: [], manager: null, root: '', module: jvm.moduleOf(relOf(b.file)), made: creates(b) };
     apps.push(app);
-    walk(b, { prefix: '/', app, stack: [], receiver: false }, 0);
+    walk(b, { prefix: '/', branches: [], app, stack: [], receiver: false }, 0);
   };
   const id = (b) => `${relOf(b.file)}:${b.range[0]}`;
   for (const b of adding.filter(x => !called.has(id(x)))) start(b);
@@ -239,8 +244,9 @@ export function scanJavalin(files, ctx) {
       if (b.pattern && !covers(b.pattern, r.path)) continue;
       const h = b.handler;
       if (!h) continue;
-      if (h.made) { if (/auth/i.test(h.made)) doubt ||= { auth: 'unknown', evidence: `middleware ${h.made} comes from a library` }; continue; }
+      if (h.made) { if (/auth/i.test(h.either || h.made)) doubt ||= { auth: 'unknown', evidence: `middleware ${h.made} comes from a library` }; continue; }
       const v = judge(h, r, { fact: factOf(r) });
+      if (v.checked && b.branches.some(x => !(r.branches || []).includes(x))) { doubt ||= { auth: 'unknown', evidence: `middleware ${labelOf(h)} is only added under a condition` }; continue; }
       if (v.checked) return { auth: 'protected', evidence: `${b.name} handler ${labelOf(h)}` };
       if (v.doubt) doubt ||= { auth: 'unknown', evidence: `middleware ${labelOf(h)} checks the caller, but not provably on every path` };
     }

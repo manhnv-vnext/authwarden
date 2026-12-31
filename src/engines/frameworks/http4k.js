@@ -267,7 +267,17 @@ export function scanHttp4k(files, ctx) {
     let place = f;
     for (let i = 0; i < 4; i++) {
       if (/^\s*NoSecurity\b/.test(text)) return {};
-      if (LIBRARY.test(text)) return { checked: true, label: LIBRARY.exec(text)[0].replace(/\s/g, '').replace(/^ServerFilters\./, '') };
+      // if (enabled) ServerFilters.BearerAuth(...) else Filter.NoOp
+      if (/^[\s(]*(?:if|when)\s*[({]/.test(text)) return /auth|secur|token|login/i.test(text) ? { doubt: true, label: 'one of two filters' } : {};
+      const known = LIBRARY.exec(text);
+      if (known) {
+        const label = known[0].replace(/\s/g, '').replace(/^ServerFilters\./, '');
+        // BearerAuth { true }, BasicAuth("realm") { it.user.isNotBlank() }
+        const asks = /^\s*(?:\((?:[^(){}]|\([^()]*\))*(?:\)\s*)?)?(\{[\s\S]*)$/.exec(text.slice(known.index + known[0].length))?.[1];
+        const says = asks && asks.slice(1, balancedRange(asks, 0, asks.length)[1]).replace(/^[^{}()]*->/, '').trim();
+        if (says === 'true') return {};
+        return says && !says.replace(/\w+(?:\.\w+)*\s*\.\s*(?:(?:isNotBlank|isNotEmpty|isNullOrBlank|isNullOrEmpty|isBlank|isEmpty|length|count)\s*(?:\(\s*\))?|(?:startsWith|endsWith|contains|matches)\s*\(\s*"[^"]*"\s*\))|\w+\s*!=\s*null|[\s!&|<>=\d]/g, '') ? { doubt: true, label } : { checked: true, label };
+      }
       if (HARMLESS.test(text)) return {};
       const name = /^\s*(?:[A-Za-z_]\w*\s*\.\s*)?([A-Za-z_]\w*)\s*(\([\s\S]*\))?\s*$/.exec(text);
       if (!name || /^Filter$/.test(name[1])) break;

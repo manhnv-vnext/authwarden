@@ -35,6 +35,8 @@ export function createJvmProject(files, own, ctx) {
   };
   /** A key as every application of the project sets it: a library module has no settings of its own. */
   const anySetting = (key) => roots.map(root => { if (!read.has(root)) read.set(root, springSettings(configs.get(root))); return read.get(root).get(relaxed(key)); }).filter(v => v !== undefined);
+  /** The value of a switch: "${X:false}" stands for its default, and `null` for one that is only known when it runs. */
+  const switchOf = (value) => { const m = /^\s*\$\{\s*[^:{}]+(?::([^{}]*))?\}\s*$/.exec(value ?? ''); return m ? m[1]?.trim() ?? null : /\$\{/.test(value ?? '') ? null : value; };
   const setting = (file, key) => settings(file).get(relaxed(key));
 
   /** "${api.prefix:/v1}/users" with the settings of the module; a value that is not there stays as {api.prefix}. */
@@ -58,7 +60,7 @@ export function createJvmProject(files, own, ctx) {
     return [type, ...type.supers.flatMap(s => { const t = typeNamed(s.name, type.file); return t ? lineage(t, seen) : []; })];
   };
 
-  return { names, moduleOf, perModule, settings, setting, anySetting, filled, carries, lineage };
+  return { names, moduleOf, perModule, settings, setting, anySetting, switchOf, filled, carries, lineage };
 }
 
 /** {id:[0-9]{3}} and {id : .+} -> {id}: a regular expression in a path variable. */

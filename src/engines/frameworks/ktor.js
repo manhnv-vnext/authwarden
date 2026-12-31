@@ -224,7 +224,15 @@ export function scanKtor(files, ctx) {
     const skel = getSkeleton(file).slice(...body);
     // val user = call.principal<User>() ?: return@get call.respond(Unauthorized), before anything else has happened
     const stop = /\b(?:principal|sessions\s*\.\s*get)\s*(?:<[^>]*>)?\s*\([^()]*\)\s*(?:\?\.[\w.]+(?:\([^()]*\))?\s*)*\?:\s*(?:return|throw)\b/.exec(skel);
-    if (stop && depthAt(skel, stop.index) === 1 && !/\b(?:delete|insert|update|save|create|remove)\w*\s*[({]/i.test(skel.slice(0, stop.index))) return { auth: 'protected', evidence: 'the handler stops without a signed-in user' };
+    if (stop && depthAt(skel, stop.index) === 1) {
+      // It has to refuse, or say nothing at all; and a basket or a language in the session is not a user
+      const answered = skel.slice(stop.index + stop[0].length).replace(/^@\w+/, '').split(/\n(?!\s*[.?])|;/)[0];
+      const refused = /throw$/.test(stop[0]) || !/\w/.test(answered) || REFUSES.test(answered) || /\brespondRedirect\s*\(/.test(answered);
+      const held = /\bget\s*<\s*(\w+)/.exec(stop[0])?.[1] || '';
+      const worked = skel.slice(0, stop.index).split(/[\n;{]/).some(x => /^\s*(?!val\b|var\b|if\b|[\w.]*\blog|print|call\b|require|check|ensure|assert)[A-Za-z_][\w.]*\s*\([^=]*$/.test(x)) || /\b(?:delete|insert|update|save|create|remove)\w*\s*[({]/i.test(skel.slice(0, stop.index));
+      if (refused && !worked && !/cart|basket|lang|locale|theme|flash|visit|preference/i.test(held)) return { auth: 'protected', evidence: 'the handler stops without a signed-in user' };
+      if (!answer) return { auth: 'unknown', evidence: 'the handler looks for a user, but does not provably refuse everybody else' };
+    }
     if (!answer && CALLER.test(code) && (REFUSES.test(code) || /[!=]=\s*null\b/.test(skel))) return { auth: 'unknown', evidence: 'the handler has a refusal in it that was not judged' };
     return answer;
   };
@@ -279,10 +287,17 @@ function readProviders(files) {
           // null, a lookup, or the session itself: somebody can be refused. UserIdPrincipal(it.name) alone: nobody is
           const decides = /\bnull\b|\?\.|\?:|\bif\b|\bwhen\b|\btakeIf\b|\w\s*\[[^\]]*\]/.test(inner);
           const looks = /\b(?:find|get|verify|check|validate|authenticate|lookup|auth|load|by)\w*\s*\(/i.test(inner);
-          state = decides || looks ? 'checked' : m[1] === 'session' ? 'checked' : 'open';
+          // Whether a name is filled in, or getName(token) of whatever was sent, decides nothing
+          const rest = inner.replace(/!?\s*\b[\w.]+\s*\.\s*(?:isNotBlank|isNotEmpty|isBlank|isEmpty|isNullOrBlank|isNullOrEmpty)\s*\(\s*\)/g, ' ').replace(/(Principal\s*\([^()]*)\bget\w*(?=\s*\()/g, '$1X');
+          const proves = /\?\.|\?:|\btakeIf\b|\bwhen\b|\w\s*\[[^\]]*\]|[!=]=(?!=?\s*(?:null|"")(?!\w))|\bin\b|(?<!\w)[a-z]\w*(?<!\bif|\bwhen)\s*\((?!\s*\))/.test(rest.replace(/\b(?:validate|authenticate)\s*\{/, ''));
+          state = m[1] !== 'session' && (decides || looks) && !proves ? 'partly' : decides || looks ? 'checked' : m[1] === 'session' ? 'checked' : 'open';
         }
       } else if (m[1] === 'jwt' && !/\bverifier\b/.test(body)) state = 'partly';
-      out.set(name, { state, where: `${relOf(file)}:${lineAt(code, m.index)}` });
+      if (state === 'checked' && /\bskipWhen\s*\{/.test(body)) state = 'partly';
+      // The same name twice in a file: one of them for development
+      const twin = out.get(name);
+      if (twin?.file === file && twin.state !== state) state = 'partly';
+      out.set(name, { file, state, where: `${relOf(file)}:${lineAt(code, m.index)}` });
     }
   }
   return out;

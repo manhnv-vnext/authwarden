@@ -1,0 +1,4201 @@
+[
+  {
+    "name": "review 3: spring: chain, everything asks for a login",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, login only when switched on",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    if (enabled) { http.authorizeHttpRequests(a -> a.anyRequest().authenticated()); } else { http.authorizeHttpRequests(a -> a.anyRequest().permitAll()); }",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, both branches ask for a login",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    if (jwt) { http.authorizeHttpRequests(a -> a.anyRequest().authenticated()); http.oauth2ResourceServer(o -> o.jwt()); } else { http.authorizeHttpRequests(a -> a.anyRequest().authenticated()); http.httpBasic(); }",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, an if about something else",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    if (h2) { http.headers(h -> h.frameOptions().disable()); } http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, public rule only in dev",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> { if (dev) { a.requestMatchers(\"/orders/**\").permitAll(); } a.anyRequest().authenticated(); });",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, AntPathRequestMatcher for another method",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.requestMatchers(new AntPathRequestMatcher(\"/orders\", \"GET\")).authenticated().anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, AntPathRequestMatcher for this method",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.requestMatchers(new AntPathRequestMatcher(\"/orders\", \"POST\")).authenticated().anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, everything but a path is protected",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.requestMatchers(new NegatedRequestMatcher(new AntPathRequestMatcher(\"/orders/**\"))).authenticated().anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, an or of matchers",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.requestMatchers(new OrRequestMatcher(new AntPathRequestMatcher(\"/orders/**\"), new AntPathRequestMatcher(\"/x\"))).authenticated().anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, a long comment inside of the rule",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.requestMatchers(\"/orders/**\")",
+        "      // the shop front has no login of its own, the shop front has no login of its own, the shop front has no login of its own, the shop front has no login of its own, ",
+        "      .permitAll().anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, rules in a helper that opens the path",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  private void openPages(HttpSecurity http) throws Exception { http.authorizeHttpRequests(a -> a.requestMatchers(\"/orders/**\").permitAll()); }",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    openPages(http); http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, rules in a helper that opens another path",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  private void openPages(HttpSecurity http) throws Exception { http.authorizeHttpRequests(a -> a.requestMatchers(\"/public/**\").permitAll()); }",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    openPages(http); http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, access with an address",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.requestMatchers(\"/orders/**\").access(new WebExpressionAuthorizationManager(\"hasIpAddress('10.0.0.0/8')\")).anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, access with a role",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.requestMatchers(\"/orders/**\").access(new WebExpressionAuthorizationManager(\"hasRole('ADMIN')\")).anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, access that asks a service about the caller",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.requestMatchers(\"/orders/**\").access((authentication, ctx) -> new AuthorizationDecision(rules.allow(authentication.get(), ctx))).anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, not()",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.requestMatchers(\"/orders/**\").not().hasRole(\"BANNED\").anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, security matcher for another method",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.securityMatcher(new AntPathRequestMatcher(\"/orders/**\", \"GET\")); http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, security matcher for the path",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.securityMatcher(\"/orders/**\"); http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, commented out",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  // @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: two chains, the first with a qualified parameter opens the path",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  @Bean @Order(2)",
+        "  SecurityFilterChain other(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "  @Bean @Order(1)",
+        "  SecurityFilterChain chain(@Qualifier(\"shop\") HttpSecurity http) throws Exception {",
+        "    http.securityMatcher(\"/orders/**\"); http.authorizeHttpRequests(a -> a.anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: two chains, the first with a qualified parameter closes the path",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  @Bean @Order(2)",
+        "  SecurityFilterChain other(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "  @Bean @Order(1)",
+        "  SecurityFilterChain chain(@Qualifier(\"shop\") HttpSecurity http) throws Exception {",
+        "    http.securityMatcher(\"/orders/**\"); http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: two chains, order from a constant",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  @Bean @Order(Ordered.HIGHEST_PRECEDENCE + 5)",
+        "  SecurityFilterChain other(HttpSecurity http) throws Exception {",
+        "    http.securityMatcher(\"/orders/**\"); http.authorizeHttpRequests(a -> a.anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "  @Bean @Order(SecurityProperties.BASIC_AUTH_ORDER)",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: two chains, an order that cannot be read",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  @Bean @Order(2)",
+        "  SecurityFilterChain other(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "  @Bean @Order(Orders.next())",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring: two chains, one for each profile",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  @Bean @Profile(\"!dev\")",
+        "  SecurityFilterChain other(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "  @Bean @Profile(\"dev\")",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring: two chains, one for each profile, both closed",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  @Bean @Profile(\"!dev\")",
+        "  SecurityFilterChain other(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "  @Bean @Profile(\"dev\")",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: ignoring() in two steps",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  @Bean WebSecurityCustomizer ignore() { return web -> web.ignoring().requestMatchers(\"/css/**\").requestMatchers(\"/orders/**\"); }",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: ignoring() for another method",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  @Bean WebSecurityCustomizer ignore() { return web -> web.ignoring().requestMatchers(HttpMethod.GET, \"/orders/**\"); }",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: two adapters in a file, the first opens",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "public class SecurityConfig {",
+        "  @Configuration @Order(1)",
+        "  public static class Hooks extends WebSecurityConfigurerAdapter {",
+        "    @Override protected void configure(HttpSecurity http) throws Exception { http.antMatcher(\"/orders/**\").authorizeRequests().anyRequest().permitAll(); }",
+        "  }",
+        "  @Configuration",
+        "  public static class Rest extends WebSecurityConfigurerAdapter {",
+        "    @Override protected void configure(HttpSecurity http) throws Exception { http.authorizeRequests().anyRequest().authenticated(); }",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: two adapters in a file, the first closes",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "public class SecurityConfig {",
+        "  @Configuration @Order(1)",
+        "  public static class Hooks extends WebSecurityConfigurerAdapter {",
+        "    @Override protected void configure(HttpSecurity http) throws Exception { http.antMatcher(\"/orders/**\").authorizeRequests().anyRequest().authenticated(); }",
+        "  }",
+        "  @Configuration",
+        "  public static class Rest extends WebSecurityConfigurerAdapter {",
+        "    @Override protected void configure(HttpSecurity http) throws Exception { http.authorizeRequests().anyRequest().permitAll(); }",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, a role or everybody",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"hasRole('ADMIN') or permitAll()\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, a role or somebody anonymous",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"hasRole('USER') or isAnonymous()\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, a role or another role",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"hasRole('USER') or hasAuthority('orders:write')\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, a role and a check of the order",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"hasRole('USER') and #o.total < 100\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, only a check of the order",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"#o.total < 100\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, the anonymous role",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"hasAnyRole('ANONYMOUS','USER')\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, not signed in",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"!isAuthenticated()\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, not anonymous",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"!isAnonymous()\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, in brackets",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"(permitAll())\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, a bean of the project",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"@ss.hasPermi('orders:add')\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, the owner",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"#o.owner == authentication.name\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, a role from a constant",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"hasRole('\" + Roles.ADMIN + \"')\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, refused after it has run",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PostAuthorize(\"returnObject.owner == authentication.name\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring: annotation, a read that is refused afterwards",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PostAuthorize(\"returnObject.owner == authentication.name\")",
+        "  @GetMapping(\"/orders/{id}\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: method security is switched on in another application",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project><modules><module>admin</module><module>shop</module></modules></project>"
+      ],
+      "admin/pom.xml": [
+        "<project><artifactId>admin</artifactId></project>"
+      ],
+      "admin/src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "shop/pom.xml": [
+        "<project><artifactId>shop</artifactId></project>"
+      ],
+      "shop/src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"hasRole('ADMIN')\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring: method security is switched on in a module it depends on",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><modules><module>admin</module><module>shop</module></modules></project>"
+      ],
+      "admin/pom.xml": [
+        "<project><artifactId>admin</artifactId></project>"
+      ],
+      "admin/src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { }"
+      ],
+      "shop/pom.xml": [
+        "<project><artifactId>shop</artifactId><dependencies><dependency><groupId>x</groupId><artifactId>admin</artifactId></dependency></dependencies></project>"
+      ],
+      "shop/src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  @PreAuthorize(\"hasRole('ADMIN')\")",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: the starter and no chain",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency></dependencies></project>"
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "@SpringBootApplication",
+        "public class App { public static void main(String[] args) { SpringApplication.run(App.class, args); } }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: the starter, switched off by name",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency></dependencies></project>"
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "@SpringBootApplication(excludeName = \"org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration\")",
+        "public class App { public static void main(String[] args) { SpringApplication.run(App.class, args); } }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: the starter is excluded from a dependency",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependencies><dependency><groupId>x</groupId><artifactId>base</artifactId><exclusions><exclusion><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></exclusion></exclusions></dependency></dependencies></project>"
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "@SpringBootApplication",
+        "public class App { public static void main(String[] args) { SpringApplication.run(App.class, args); } }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: gradle excludes the starter",
+    "want": "not protected",
+    "files": {
+      "build.gradle": [
+        "dependencies {",
+        "  implementation('x:base:1') {",
+        "    exclude group: 'org.springframework.boot', module: 'spring-boot-starter-security'",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "@SpringBootApplication",
+        "public class App { public static void main(String[] args) { SpringApplication.run(App.class, args); } }"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring interceptor: a user is looked up",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Mvc.java": [
+        "package app;",
+        "import org.springframework.web.servlet.config.annotation.*;",
+        "@Configuration",
+        "public class Mvc implements WebMvcConfigurer {",
+        "  @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new LoginInterceptor()); }",
+        "}"
+      ],
+      "src/main/java/app/LoginInterceptor.java": [
+        "package app;",
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    User user = users.findByToken(request.getHeader(\"Authorization\")); if (user == null) { response.sendError(401); return false; } return true;",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring interceptor: the answer of the check",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Mvc.java": [
+        "package app;",
+        "import org.springframework.web.servlet.config.annotation.*;",
+        "@Configuration",
+        "public class Mvc implements WebMvcConfigurer {",
+        "  @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new LoginInterceptor()); }",
+        "}"
+      ],
+      "src/main/java/app/LoginInterceptor.java": [
+        "package app;",
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    return tokens.isValid(request.getHeader(\"Authorization\"));",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring interceptor: whether there is a user",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Mvc.java": [
+        "package app;",
+        "import org.springframework.web.servlet.config.annotation.*;",
+        "@Configuration",
+        "public class Mvc implements WebMvcConfigurer {",
+        "  @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new LoginInterceptor()); }",
+        "}"
+      ],
+      "src/main/java/app/LoginInterceptor.java": [
+        "package app;",
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    Object user = request.getSession().getAttribute(\"user\"); return user != null;",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring interceptor: a header has to be there",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Mvc.java": [
+        "package app;",
+        "import org.springframework.web.servlet.config.annotation.*;",
+        "@Configuration",
+        "public class Mvc implements WebMvcConfigurer {",
+        "  @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new LoginInterceptor()); }",
+        "}"
+      ],
+      "src/main/java/app/LoginInterceptor.java": [
+        "package app;",
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    if (request.getHeader(\"Authorization\") == null) { response.sendError(401); return false; } return true;",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring interceptor: a rate limit",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Mvc.java": [
+        "package app;",
+        "import org.springframework.web.servlet.config.annotation.*;",
+        "@Configuration",
+        "public class Mvc implements WebMvcConfigurer {",
+        "  @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new LoginInterceptor()); }",
+        "}"
+      ],
+      "src/main/java/app/LoginInterceptor.java": [
+        "package app;",
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    String key = request.getRemoteAddr(); Bucket bucket = buckets.get(key); if (!bucket.tryConsume(1)) { response.sendError(429); return false; } return true;",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring interceptor: a token against forged requests",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Mvc.java": [
+        "package app;",
+        "import org.springframework.web.servlet.config.annotation.*;",
+        "@Configuration",
+        "public class Mvc implements WebMvcConfigurer {",
+        "  @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new LoginInterceptor()); }",
+        "}"
+      ],
+      "src/main/java/app/LoginInterceptor.java": [
+        "package app;",
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    String t = request.getHeader(\"X-CSRF-TOKEN\"); if (t == null || !t.equals(request.getSession().getAttribute(\"csrf\"))) { response.sendError(403); return false; } return true;",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring interceptor: only added when switched on",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Mvc.java": [
+        "package app;",
+        "import org.springframework.web.servlet.config.annotation.*;",
+        "@Configuration",
+        "public class Mvc implements WebMvcConfigurer {",
+        "  @Override public void addInterceptors(InterceptorRegistry registry) { if (enabled) { registry.addInterceptor(new LoginInterceptor()); } }",
+        "}"
+      ],
+      "src/main/java/app/LoginInterceptor.java": [
+        "package app;",
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    User user = users.findByToken(request.getHeader(\"Authorization\")); if (user == null) { response.sendError(401); return false; } return true;",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring interceptor: preflight requests pass",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Mvc.java": [
+        "package app;",
+        "import org.springframework.web.servlet.config.annotation.*;",
+        "@Configuration",
+        "public class Mvc implements WebMvcConfigurer {",
+        "  @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new LoginInterceptor()); }",
+        "}"
+      ],
+      "src/main/java/app/LoginInterceptor.java": [
+        "package app;",
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    if (CorsUtils.isPreFlightRequest(request)) { return true; } User user = users.findByToken(request.getHeader(\"Authorization\")); if (user == null) { response.sendError(401); return false; } return true;",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring interceptor: not in front of a repository that is a route",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-data-rest</artifactId></dependency></dependencies></project>"
+      ],
+      "src/main/java/app/Mvc.java": [
+        "package app;",
+        "import org.springframework.web.servlet.config.annotation.*;",
+        "@Configuration",
+        "public class Mvc implements WebMvcConfigurer {",
+        "  @Override public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new LoginInterceptor()); }",
+        "}"
+      ],
+      "src/main/java/app/LoginInterceptor.java": [
+        "package app;",
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    User user = users.findByToken(request.getHeader(\"Authorization\")); if (user == null) { response.sendError(401); return false; } return true;",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/OrderRepository.java": [
+        "package app;",
+        "public interface OrderRepository extends JpaRepository<Order, Long> { }"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "GET /orders unprotected",
+      "GET /orders/{id} unprotected",
+      "PATCH /orders/{id} unprotected",
+      "POST /orders unprotected",
+      "PUT /orders/{id} unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring filter: a component that refuses",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/TokenFilter.java": [
+        "package app;",
+        "@Component",
+        "public class TokenFilter extends OncePerRequestFilter {",
+        "  @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {",
+        "    User user = users.findByToken(request.getHeader(\"Authorization\")); if (user == null) { response.sendError(401); return; } chain.doFilter(request, response);",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring filter: a component that lets others pass",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/TokenFilter.java": [
+        "package app;",
+        "@Component",
+        "public class TokenFilter extends OncePerRequestFilter {",
+        "  @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {",
+        "    User user = users.findByToken(request.getHeader(\"Authorization\")); if (user != null) { UserHolder.set(user); } chain.doFilter(request, response);",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: web.xml: a part is open",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/webapp/WEB-INF/web.xml": [
+        "<web-app><security-constraint><web-resource-collection><url-pattern>/*</url-pattern></web-resource-collection><auth-constraint><role-name>user</role-name></auth-constraint></security-constraint><security-constraint><web-resource-collection><url-pattern>/orders/*</url-pattern></web-resource-collection></security-constraint></web-app>"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3: web.xml: another part is open",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/webapp/WEB-INF/web.xml": [
+        "<web-app><security-constraint><web-resource-collection><url-pattern>/*</url-pattern></web-resource-collection><auth-constraint><role-name>user</role-name></auth-constraint></security-constraint><security-constraint><web-resource-collection><url-pattern>/public/*</url-pattern></web-resource-collection></security-constraint></web-app>"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new protected"
+    ]
+  },
+  {
+    "name": "review 3: servlet filter: the length of a token",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import javax.servlet.*;",
+        "@WebFilter(\"/*\")",
+        "public class AuthFilter implements Filter {",
+        "  public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest request = (HttpServletRequest) req; HttpServletResponse response = (HttpServletResponse) res;",
+        "    String token = request.getHeader(\"Authorization\"); if (token == null || token.length() != 40) { response.sendError(401); return; } chain.doFilter(req, res);",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: servlet filter: the scheme of a token",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import javax.servlet.*;",
+        "@WebFilter(\"/*\")",
+        "public class AuthFilter implements Filter {",
+        "  public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest request = (HttpServletRequest) req; HttpServletResponse response = (HttpServletResponse) res;",
+        "    String token = request.getHeader(\"Authorization\"); if (token == null || !\"Bearer\".equals(token.split(\" \")[0])) { response.sendError(401); return; } chain.doFilter(req, res);",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: servlet filter: a token that is compared",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import javax.servlet.*;",
+        "@WebFilter(\"/*\")",
+        "public class AuthFilter implements Filter {",
+        "  public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest request = (HttpServletRequest) req; HttpServletResponse response = (HttpServletResponse) res;",
+        "    String token = request.getHeader(\"Authorization\"); if (token == null || !token.equals(config.apiKey())) { response.sendError(401); return; } chain.doFilter(req, res);",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new protected"
+    ]
+  },
+  {
+    "name": "review 3: servlet filter: a check of its own that always says yes",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import javax.servlet.*;",
+        "@WebFilter(\"/*\")",
+        "public class AuthFilter implements Filter {",
+        "  public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest request = (HttpServletRequest) req; HttpServletResponse response = (HttpServletResponse) res;",
+        "    String token = request.getHeader(\"Authorization\"); if (!isValidToken(token)) { response.sendError(401); return; } chain.doFilter(req, res);",
+        "  }",
+        "  private boolean isValidToken(String token) { log.info(\"token {}\", token); return true; }",
+        "}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: servlet filter: a check of its own that decides",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import javax.servlet.*;",
+        "@WebFilter(\"/*\")",
+        "public class AuthFilter implements Filter {",
+        "  public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest request = (HttpServletRequest) req; HttpServletResponse response = (HttpServletResponse) res;",
+        "    String token = request.getHeader(\"Authorization\"); if (!isValidToken(token)) { response.sendError(401); return; } chain.doFilter(req, res);",
+        "  }",
+        "  private boolean isValidToken(String token) { if (token == null) { return false; } return sessions.containsKey(token); }",
+        "}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new protected"
+    ]
+  },
+  {
+    "name": "review 3: servlet filter: a token against forged requests",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import javax.servlet.*;",
+        "@WebFilter(\"/*\")",
+        "public class AuthFilter implements Filter {",
+        "  public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest request = (HttpServletRequest) req; HttpServletResponse response = (HttpServletResponse) res;",
+        "    String header = request.getHeader(\"X-XSRF-TOKEN\"); String cookie = read(request.getCookies(), \"XSRF-TOKEN\"); if (header == null || !header.equals(cookie)) { response.sendError(403); return; } chain.doFilter(req, res);",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: servlet filter: the request goes on in a finally",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import javax.servlet.*;",
+        "@WebFilter(\"/*\")",
+        "public class AuthFilter implements Filter {",
+        "  public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest request = (HttpServletRequest) req; HttpServletResponse response = (HttpServletResponse) res;",
+        "    try { User user = users.findByToken(request.getHeader(\"Authorization\")); if (user == null) { response.sendError(401); return; } } finally { chain.doFilter(req, res); }",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: servlet filter: a finally that cleans up",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import javax.servlet.*;",
+        "@WebFilter(\"/*\")",
+        "public class AuthFilter implements Filter {",
+        "  public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest request = (HttpServletRequest) req; HttpServletResponse response = (HttpServletResponse) res;",
+        "    try { User user = users.findByToken(request.getHeader(\"Authorization\")); if (user == null) { response.sendError(401); return; } chain.doFilter(req, res); } finally { UserHolder.clear(); }",
+        "  }",
+        "",
+        "}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new protected"
+    ]
+  },
+  {
+    "name": "review 3: servlet filter: a helper passes the request on first",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import javax.servlet.*;",
+        "@WebFilter(\"/*\")",
+        "public class AuthFilter implements Filter {",
+        "  public void doFilter(ServletRequest req, ServletResponse res, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest request = (HttpServletRequest) req; HttpServletResponse response = (HttpServletResponse) res;",
+        "    if (skipped(request, res, chain)) { return; } User user = users.findByToken(request.getHeader(\"Authorization\")); if (user == null) { response.sendError(401); return; } chain.doFilter(req, res);",
+        "  }",
+        "  private boolean skipped(HttpServletRequest r, ServletResponse res, FilterChain chain) throws IOException, ServletException { if (open.contains(r.getHeader(\"X-Page\"))) { chain.doFilter(r, res); return true; } return false; }",
+        "}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: servlet: something is done before the check",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { ledger.purge(req.getParameter(\"id\")); if (req.getUserPrincipal() == null) { resp.sendError(401); return; } repo.save(req.getParameter(\"x\")); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: servlet: only a log line before the check",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import javax.servlet.http.*;",
+        "@WebServlet(\"/orders/new\")",
+        "public class Orders extends HttpServlet {",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException { log.info(\"new order\"); String id = req.getParameter(\"id\"); if (req.getUserPrincipal() == null) { resp.sendError(401); return; } repo.save(id); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/new protected"
+    ]
+  },
+  {
+    "name": "review 3: vertx: a handler only when switched on",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Api.java": [
+        "package app;",
+        "import io.vertx.ext.web.Router;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Api extends AbstractVerticle {",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    if (enabled) { router.route(\"/api/*\").handler(JWTAuthHandler.create(jwt)); }",
+        "    router.post(\"/api/orders\").handler(this::create);",
+        "  }",
+        "  void create(RoutingContext ctx) { repo.save(ctx.body().asJsonObject()); ctx.end(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: vertx: the route stands in the same branch",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Api.java": [
+        "package app;",
+        "import io.vertx.ext.web.Router;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Api extends AbstractVerticle {",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    if (enabled) { router.route(\"/api/*\").handler(JWTAuthHandler.create(jwt)); router.post(\"/api/orders\").handler(this::create); }",
+        "  }",
+        "  void create(RoutingContext ctx) { repo.save(ctx.body().asJsonObject()); ctx.end(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "review 3: vertx: one of two handlers",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Api.java": [
+        "package app;",
+        "import io.vertx.ext.web.Router;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Api extends AbstractVerticle {",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    router.route(\"/api/*\").handler(enabled ? JWTAuthHandler.create(jwt) : ctx -> ctx.next());",
+        "    router.post(\"/api/orders\").handler(this::create);",
+        "  }",
+        "  void create(RoutingContext ctx) { repo.save(ctx.body().asJsonObject()); ctx.end(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: vertx: an if about something else",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Api.java": [
+        "package app;",
+        "import io.vertx.ext.web.Router;",
+        "import io.vertx.ext.web.handler.*;",
+        "public class Api extends AbstractVerticle {",
+        "  public void start() {",
+        "    Router router = Router.router(vertx);",
+        "    if (cors) { router.route().handler(CorsHandler.create()); }",
+        "    router.route(\"/api/*\").handler(JWTAuthHandler.create(jwt));",
+        "    router.post(\"/api/orders\").handler(this::create);",
+        "  }",
+        "  void create(RoutingContext ctx) { repo.save(ctx.body().asJsonObject()); ctx.end(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "review 3: javalin: before, only when switched on",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Api.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "public class Api {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    if (System.getenv(\"AUTH\") != null) { app.before(\"/api/*\", ctx -> { if (!tokens.isValid(ctx.header(\"Authorization\"))) throw new UnauthorizedResponse(); }); }",
+        "    app.post(\"/api/orders\", ctx -> repo.save(ctx.body()));",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: javalin: before, without braces",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Api.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "public class Api {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    if (enabled)",
+        "      app.before(\"/api/*\", ctx -> { if (!tokens.isValid(ctx.header(\"Authorization\"))) throw new UnauthorizedResponse(); });",
+        "    app.post(\"/api/orders\", ctx -> repo.save(ctx.body()));",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: javalin: before",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Api.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "public class Api {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    if (dev) { app.before(ctx -> ctx.header(\"X-Dev\", \"1\")); }",
+        "    app.before(\"/api/*\", ctx -> { if (!tokens.isValid(ctx.header(\"Authorization\"))) throw new UnauthorizedResponse(); });",
+        "    app.post(\"/api/orders\", ctx -> repo.save(ctx.body()));",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "review 3: javalin: before, the length of a token",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Api.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "public class Api {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    app.before(\"/api/*\", ctx -> { String t = ctx.header(\"Authorization\"); if (t == null || t.length() != 40) throw new UnauthorizedResponse(); });",
+        "    app.post(\"/api/orders\", ctx -> repo.save(ctx.body()));",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: javalin: before, a pattern with a parameter",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/Api.java": [
+        "package app;",
+        "import io.javalin.Javalin;",
+        "public class Api {",
+        "  public static void main(String[] args) {",
+        "    Javalin app = Javalin.create();",
+        "    app.before(\"/{part}/orders\", ctx -> { if (!tokens.isValid(ctx.header(\"Authorization\"))) throw new UnauthorizedResponse(); });",
+        "    app.post(\"/api/orders\", ctx -> repo.save(ctx.body()));",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "review 3: ktor: a provider that checks",
+    "want": "protected",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    basic(\"main\") { validate { c -> if (users.check(c.name, c.password)) UserIdPrincipal(c.name) else null } }",
+        "  }",
+        "  routing {",
+        "    authenticate(\"main\") { post(\"/orders\") { repo.save(call.receive<Order>()) } }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: ktor: a provider that is skipped",
+    "want": "unknown",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    basic(\"main\") { skipWhen { call -> call.request.headers[\"X-Internal\"] != null }",
+        "      validate { c -> if (users.check(c.name, c.password)) UserIdPrincipal(c.name) else null } }",
+        "  }",
+        "  routing {",
+        "    authenticate(\"main\") { post(\"/orders\") { repo.save(call.receive<Order>()) } }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: ktor: a provider that wants a name",
+    "want": "unknown",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    basic(\"main\") { validate { c -> if (c.name.isNotBlank()) UserIdPrincipal(c.name) else null } }",
+        "  }",
+        "  routing {",
+        "    authenticate(\"main\") { post(\"/orders\") { repo.save(call.receive<Order>()) } }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: ktor: a provider that compares",
+    "want": "protected",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    basic(\"main\") { validate { c -> if (c.name == \"admin\" && c.password == secret) UserIdPrincipal(c.name) else null } }",
+        "  }",
+        "  routing {",
+        "    authenticate(\"main\") { post(\"/orders\") { repo.save(call.receive<Order>()) } }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: ktor: a provider that reads a name out of the token",
+    "want": "unknown",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    bearer(\"main\") { authenticate { t -> UserIdPrincipal(getName(t.token)) } }",
+        "  }",
+        "  routing {",
+        "    authenticate(\"main\") { post(\"/orders\") { repo.save(call.receive<Order>()) } }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: ktor: a provider that looks the token up",
+    "want": "protected",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    bearer(\"main\") { authenticate { t -> tokens.find(t.token) } }",
+        "  }",
+        "  routing {",
+        "    authenticate(\"main\") { post(\"/orders\") { repo.save(call.receive<Order>()) } }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: ktor: the handler refuses",
+    "want": "protected",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    basic(\"other\") { validate { c -> if (users.check(c.name, c.password)) UserIdPrincipal(c.name) else null } }",
+        "  }",
+        "  routing {",
+        "    post(\"/orders\") {",
+        "      val user = call.principal<User>() ?: return@post call.respond(HttpStatusCode.Unauthorized)",
+        "      repo.save(call.receive<Order>(), user) }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: ktor: the handler answers everybody else as well",
+    "want": "not protected",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    basic(\"other\") { validate { c -> if (users.check(c.name, c.password)) UserIdPrincipal(c.name) else null } }",
+        "  }",
+        "  routing {",
+        "    post(\"/orders\") {",
+        "      val user = call.principal<User>() ?: return@post call.respond(repo.allOrders())",
+        "      repo.save(call.receive<Order>(), user) }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: ktor: the handler has a basket, not a user",
+    "want": "not protected",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    basic(\"other\") { validate { c -> if (users.check(c.name, c.password)) UserIdPrincipal(c.name) else null } }",
+        "  }",
+        "  routing {",
+        "    post(\"/orders\") {",
+        "      val cart = call.sessions.get<CartSession>() ?: return@post call.respond(HttpStatusCode.Forbidden)",
+        "      repo.save(cart) }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: ktor: the handler refuses after its work",
+    "want": "unknown",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    basic(\"other\") { validate { c -> if (users.check(c.name, c.password)) UserIdPrincipal(c.name) else null } }",
+        "  }",
+        "  routing {",
+        "    post(\"/orders\") {",
+        "      ledger.purge(1)",
+        "      val user = call.principal<User>() ?: return@post call.respond(HttpStatusCode.Unauthorized)",
+        "      call.respond(\"x\") }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: http4k: BearerAuth that says yes",
+    "want": "not protected",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import org.http4k.core.*",
+        "import org.http4k.routing.*",
+        "val app = ServerFilters.BearerAuth { true }.then(routes(\"/orders\" bind Method.POST to { Response(Status.OK) }))"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3: http4k: BearerAuth, not blank",
+    "want": "unknown",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import org.http4k.core.*",
+        "import org.http4k.routing.*",
+        "val app = ServerFilters.BearerAuth { it.isNotBlank() }.then(routes(\"/orders\" bind Method.POST to { Response(Status.OK) }))"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: http4k: BearerAuth, a token",
+    "want": "protected",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import org.http4k.core.*",
+        "import org.http4k.routing.*",
+        "val app = ServerFilters.BearerAuth(\"s3cret\").then(routes(\"/orders\" bind Method.POST to { Response(Status.OK) }))"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: http4k: BearerAuth, a lookup",
+    "want": "protected",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import org.http4k.core.*",
+        "import org.http4k.routing.*",
+        "val app = ServerFilters.BearerAuth { tokens.contains(it) }.then(routes(\"/orders\" bind Method.POST to { Response(Status.OK) }))"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: http4k: BasicAuth that says yes",
+    "want": "not protected",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import org.http4k.core.*",
+        "import org.http4k.routing.*",
+        "val app = ServerFilters.BasicAuth(\"shop\") { _ -> true }.then(routes(\"/orders\" bind Method.POST to { Response(Status.OK) }))"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3: http4k: BasicAuth that compares",
+    "want": "protected",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import org.http4k.core.*",
+        "import org.http4k.routing.*",
+        "val app = ServerFilters.BasicAuth(\"shop\") { it == admin }.then(routes(\"/orders\" bind Method.POST to { Response(Status.OK) }))"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: micronaut: security, off unless a variable says so",
+    "want": "unprotected",
+    "files": {
+      "build.gradle": [
+        "implementation(\"io.micronaut.security:micronaut-security-jwt\")"
+      ],
+      "src/main/resources/application.yml": [
+        "micronaut:",
+        "  security:",
+        "    enabled: ${SECURITY_ENABLED:false}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import io.micronaut.http.annotation.*;",
+        "@Controller(\"/orders\")",
+        "public class Orders { @Post void create(@Body Order o) { repo.save(o); } }"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3: micronaut: security, on unless a variable says so",
+    "want": "protected",
+    "files": {
+      "build.gradle": [
+        "implementation(\"io.micronaut.security:micronaut-security-jwt\")"
+      ],
+      "src/main/resources/application.yml": [
+        "micronaut:",
+        "  security:",
+        "    enabled: ${SECURITY_ENABLED:true}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import io.micronaut.http.annotation.*;",
+        "@Controller(\"/orders\")",
+        "public class Orders { @Post void create(@Body Order o) { repo.save(o); } }"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: micronaut: security, only a variable knows",
+    "want": "unknown",
+    "files": {
+      "build.gradle": [
+        "implementation(\"io.micronaut.security:micronaut-security-jwt\")"
+      ],
+      "src/main/resources/application.yml": [
+        "micronaut:",
+        "  security:",
+        "    enabled: ${SECURITY_ENABLED}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import io.micronaut.http.annotation.*;",
+        "@Controller(\"/orders\")",
+        "public class Orders { @Post void create(@Body Order o) { repo.save(o); } }"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: micronaut: filter, a plain regular expression",
+    "want": "protected",
+    "files": {
+      "build.gradle": [
+        "//"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import io.micronaut.http.annotation.*;",
+        "@Controller(\"/orders\")",
+        "public class Orders { @Post void create(@Body Order o) { repo.save(o); } }"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import io.micronaut.http.annotation.*;",
+        "@ServerFilter(patternStyle = FilterPatternStyle.REGEX, value = \"^/orders.*$\")",
+        "public class AuthFilter {",
+        "  @RequestFilter",
+        "  void check(HttpRequest<?> request) {",
+        "    User user = users.findByToken(request.getHeaders().get(\"Authorization\"));",
+        "    if (user == null) { throw new HttpStatusException(HttpStatus.UNAUTHORIZED, \"no\"); }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: micronaut: filter, a regular expression for another path",
+    "want": "unprotected",
+    "files": {
+      "build.gradle": [
+        "//"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import io.micronaut.http.annotation.*;",
+        "@Controller(\"/orders\")",
+        "public class Orders { @Post void create(@Body Order o) { repo.save(o); } }"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import io.micronaut.http.annotation.*;",
+        "@ServerFilter(patternStyle = FilterPatternStyle.REGEX, value = \"^/admin/.*$\")",
+        "public class AuthFilter {",
+        "  @RequestFilter",
+        "  void check(HttpRequest<?> request) {",
+        "    User user = users.findByToken(request.getHeaders().get(\"Authorization\"));",
+        "    if (user == null) { throw new HttpStatusException(HttpStatus.UNAUTHORIZED, \"no\"); }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3: micronaut: filter, a regular expression that is not read",
+    "want": "unknown",
+    "files": {
+      "build.gradle": [
+        "//"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import io.micronaut.http.annotation.*;",
+        "@Controller(\"/orders\")",
+        "public class Orders { @Post void create(@Body Order o) { repo.save(o); } }"
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import io.micronaut.http.annotation.*;",
+        "@ServerFilter(patternStyle = FilterPatternStyle.REGEX, value = \"^/((?!public).)*$\")",
+        "public class AuthFilter {",
+        "  @RequestFilter",
+        "  void check(HttpRequest<?> request) {",
+        "    User user = users.findByToken(request.getHeaders().get(\"Authorization\"));",
+        "    if (user == null) { throw new HttpStatusException(HttpStatus.UNAUTHORIZED, \"no\"); }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: quarkus: permission, off unless a variable says so",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><groupId>io.quarkus</groupId></project>"
+      ],
+      "src/main/resources/application.properties": [
+        "quarkus.http.auth.permission.a.paths=/orders/*",
+        "quarkus.http.auth.permission.a.policy=authenticated",
+        "quarkus.http.auth.permission.a.enabled=${AUTH_ON:false}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "@Path(\"/orders\")",
+        "public class Orders { @POST public void create(Order o) { repo.save(o); } }"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3: quarkus: permission, on unless a variable says so",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><groupId>io.quarkus</groupId></project>"
+      ],
+      "src/main/resources/application.properties": [
+        "quarkus.http.auth.permission.a.paths=/orders/*",
+        "quarkus.http.auth.permission.a.policy=authenticated",
+        "quarkus.http.auth.permission.a.enabled=${AUTH_ON:true}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "@Path(\"/orders\")",
+        "public class Orders { @POST public void create(Order o) { repo.save(o); } }"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: quarkus: permission, only a variable knows",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project><groupId>io.quarkus</groupId></project>"
+      ],
+      "src/main/resources/application.properties": [
+        "quarkus.http.auth.permission.a.paths=/orders/*",
+        "quarkus.http.auth.permission.a.policy=authenticated",
+        "quarkus.http.auth.permission.a.enabled=${AUTH_ON}"
+      ],
+      "src/main/java/app/Orders.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "@Path(\"/orders\")",
+        "public class Orders { @POST public void create(Order o) { repo.save(o); } }"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: fallback policy",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddAuthorization(o => { o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build(); });",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: fallback policy, only when switched on",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "if (enabled)",
+        "    builder.Services.AddAuthorization(o => { o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build(); });",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: fallback policy, one of two",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddAuthorization(o => { o.FallbackPolicy = dev ? null : new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build(); });",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: global filter",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllers(o => { o.Filters.Add(new AuthorizeFilter()); });",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: global filter, only when switched on",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllers(o => { if (enabled) { o.Filters.Add(new AuthorizeFilter()); } });",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: global filter, a policy for everybody",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllers(o => o.Filters.Add(new AuthorizeFilter(new AuthorizationPolicyBuilder().RequireAssertion(_ => true).Build())));",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: global filter, a policy for users",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var policy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();",
+        "builder.Services.AddControllers(o => o.Filters.Add(new AuthorizeFilter(policy)));",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: group, only when switched on, without braces",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var app = builder.Build();",
+        "var g = app.MapGroup(\"/api\");",
+        "if (enabled) g.RequireAuthorization();",
+        "g.MapPost(\"/orders\", (Order o) => db.Add(o));"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: group",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var app = builder.Build();",
+        "var g = app.MapGroup(\"/api\");",
+        "if (dev) app.UseSwagger();",
+        "g.RequireAuthorization();",
+        "g.MapPost(\"/orders\", (Order o) => db.Add(o));"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: endpoint, a policy for everybody",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", (Order o) => db.Add(o)).RequireAuthorization(p => p.RequireAssertion(_ => true));"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: endpoint, a named policy for everybody",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddAuthorization(o => { o.AddPolicy(\"Shop\", p => p.RequireAssertion(_ => true)); });",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", (Order o) => db.Add(o)).RequireAuthorization(\"Shop\");"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: endpoint, a named policy about the user",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddAuthorization(o => { o.AddPolicy(\"Shop\", p => p.RequireAssertion(c => c.User.HasClaim(\"shop\", \"1\"))); });",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", (Order o) => db.Add(o)).RequireAuthorization(\"Shop\");"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: endpoint, a named policy with a role",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddAuthorization(o => { o.AddPolicy(\"Shop\", p => p.RequireRole(\"shop\")); });",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", (Order o) => db.Add(o)).RequireAuthorization(\"Shop\");"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: attribute, a policy for everybody",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddAuthorization(o => { o.AddPolicy(\"Shop\", p => p.RequireAssertion(_ => true)); });",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [Authorize(Policy = \"Shop\")]",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: attribute, a policy with a claim",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddAuthorization(o => { o.AddPolicy(\"Shop\", p => p.RequireClaim(\"shop\")); });",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [Authorize(Policy = \"Shop\")]",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: attribute, the default policy is for everybody",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddAuthorization(o => { o.DefaultPolicy = new AuthorizationPolicyBuilder().RequireAssertion(_ => true).Build(); });",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [Authorize]",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: attribute, a role under a default policy for everybody",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddAuthorization(o => { o.DefaultPolicy = new AuthorizationPolicyBuilder().RequireAssertion(_ => true).Build(); });",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [Authorize(Roles = \"shop\")]",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: the handler checks first",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", (HttpContext c, Order o) => {",
+        "    if (!c.User.Identity.IsAuthenticated) return Results.Unauthorized();",
+        "    db.Add(o);",
+        "    return Results.Ok();",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: middleware that refuses",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var app = builder.Build();",
+        "app.Use(async (ctx, next) => {",
+        "    if (ctx.Request.Headers[\"X-Api-Key\"] != cfg[\"Key\"]) { ctx.Response.StatusCode = 401; return; }",
+        "    await next();",
+        "});",
+        "app.MapPost(\"/orders\", (Order o) => db.Add(o));"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: middleware that only logs",
+    "want": "unprotected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var app = builder.Build();",
+        "app.Use(async (ctx, next) => { log.LogInformation(ctx.Request.Path); await next(); });",
+        "app.MapPost(\"/orders\", (Order o) => db.Add(o));"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: filter, a key that is compared",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [ApiKey]",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "ApiKeyAttribute.cs": [
+        "public class ApiKeyAttribute : ActionFilterAttribute",
+        "{",
+        "    public override void OnActionExecuting(ActionExecutingContext context)",
+        "    {",
+        "        var key = context.HttpContext.Request.Headers[\"X-Api-Key\"].FirstOrDefault();",
+        "        if (string.IsNullOrEmpty(key) || key != _options.Key) { context.Result = new UnauthorizedResult(); return; }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: filter, a key that is compared in a second step",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [ApiKey]",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "ApiKeyAttribute.cs": [
+        "public class ApiKeyAttribute : ActionFilterAttribute",
+        "{",
+        "    public override void OnActionExecuting(ActionExecutingContext context)",
+        "    {",
+        "        var key = context.HttpContext.Request.Headers[\"X-Api-Key\"].FirstOrDefault();",
+        "        if (string.IsNullOrEmpty(key)) { context.Result = new UnauthorizedResult(); return; }",
+        "        if (key != _options.Key) { context.Result = new UnauthorizedResult(); return; }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: filter, a key that is looked up",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [ApiKey]",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "ApiKeyAttribute.cs": [
+        "public class ApiKeyAttribute : ActionFilterAttribute",
+        "{",
+        "    public override void OnActionExecuting(ActionExecutingContext context)",
+        "    {",
+        "        var key = context.HttpContext.Request.Headers[\"X-Api-Key\"].FirstOrDefault();",
+        "        var account = _accounts.FindByKey(key);",
+        "        if (account == null) { context.Result = new UnauthorizedResult(); return; }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: filter, a missing key goes on",
+    "want": "not protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [ApiKey]",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "ApiKeyAttribute.cs": [
+        "public class ApiKeyAttribute : ActionFilterAttribute",
+        "{",
+        "    public override void OnActionExecuting(ActionExecutingContext context)",
+        "    {",
+        "        var key = context.HttpContext.Request.Headers[\"X-Api-Key\"].FirstOrDefault();",
+        "        if (key == null) { return; }",
+        "        if (key != _options.Key) { context.Result = new UnauthorizedResult(); return; }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: System.Web, nobody is refused",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);"
+      ],
+      "SoftAuthorizeAttribute.cs": [
+        "using System.Web.Mvc;",
+        "public class SoftAuthorizeAttribute : AuthorizeAttribute",
+        "{",
+        "    protected override void HandleUnauthorizedRequest(AuthorizationContext context)",
+        "    {",
+        "        log.Info(\"anonymous\");",
+        "    }",
+        "}"
+      ],
+      "OrdersController.cs": [
+        "using System.Web.Mvc;",
+        "[SoftAuthorize]",
+        "public class OrdersController : Controller",
+        "{",
+        "    [HttpPost]",
+        "    public ActionResult Create(OrderDto o) { db.Add(o); return View(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /Orders/Create unknown"
+    ]
+  },
+  {
+    "name": "review 3: aspnet: System.Web, a refusal of its own",
+    "want": "protected",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);"
+      ],
+      "SoftAuthorizeAttribute.cs": [
+        "using System.Web.Mvc;",
+        "public class SoftAuthorizeAttribute : AuthorizeAttribute",
+        "{",
+        "    protected override void HandleUnauthorizedRequest(AuthorizationContext context)",
+        "    {",
+        "        if (context.HttpContext.Request.IsAjaxRequest())",
+        "        {",
+        "            context.Result = new HttpStatusCodeResult(401);",
+        "            return;",
+        "        }",
+        "        base.HandleUnauthorizedRequest(context);",
+        "    }",
+        "}"
+      ],
+      "OrdersController.cs": [
+        "using System.Web.Mvc;",
+        "[SoftAuthorize]",
+        "public class OrdersController : Controller",
+        "{",
+        "    [HttpPost]",
+        "    public ActionResult Create(OrderDto o) { db.Add(o); return View(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /Orders/Create protected"
+    ]
+  },
+  {
+    "name": "review 3: spring interceptor: kotlin, a token and a user or an exception",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/kotlin/app/Mvc.kt": [
+        "package app",
+        "import org.springframework.web.bind.annotation.*",
+        "@Configuration",
+        "class Mvc(val login: LoginInterceptor) : WebMvcConfigurer { override fun addInterceptors(registry: InterceptorRegistry) { registry.addInterceptor(login) } }",
+        "@Component",
+        "class LoginInterceptor : HandlerInterceptor {",
+        "  override fun preHandle(request: HttpServletRequest, response: HttpServletResponse, handler: Any): Boolean {",
+        "    val token = request.getHeader(\"Authorization\") ?: throw UnauthorizedException()",
+        "    val user = users.findByToken(token) ?: throw UnauthorizedException()",
+        "    UserHolder.set(user)",
+        "    return true",
+        "  }",
+        "}",
+        "@RestController",
+        "class Orders { @PostMapping(\"/orders\") fun create(@RequestBody o: OrderDto) = service.save(o) }"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring interceptor: kotlin, only a token or an exception",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/kotlin/app/Mvc.kt": [
+        "package app",
+        "import org.springframework.web.bind.annotation.*",
+        "@Configuration",
+        "class Mvc(val login: LoginInterceptor) : WebMvcConfigurer { override fun addInterceptors(registry: InterceptorRegistry) { registry.addInterceptor(login) } }",
+        "@Component",
+        "class LoginInterceptor : HandlerInterceptor {",
+        "  override fun preHandle(request: HttpServletRequest, response: HttpServletResponse, handler: Any): Boolean {",
+        "    val token = request.getHeader(\"Authorization\") ?: throw UnauthorizedException()",
+        "    TokenHolder.set(token)",
+        "    return true",
+        "  }",
+        "}",
+        "@RestController",
+        "class Orders { @PostMapping(\"/orders\") fun create(@RequestBody o: OrderDto) = service.save(o) }"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, rules by a method reference",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  private void rules(AuthorizationManagerRequestMatcherRegistry a) { a.requestMatchers(\"/public/**\").permitAll().anyRequest().authenticated(); }",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(this::rules);",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, rules by a method reference open the path",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "  private void rules(AuthorizationManagerRequestMatcherRegistry a) { a.requestMatchers(\"/orders/**\").permitAll().anyRequest().authenticated(); }",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(this::rules);",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "review 3: spring: chain, rules only behind an early return",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project></project>"
+      ],
+      "src/main/java/app/SecurityConfig.java": [
+        "package app;",
+        "import org.springframework.context.annotation.*;",
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig {",
+        "",
+        "  @Bean",
+        "  SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    if (!enabled) { return http.build(); } http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class OrderController {",
+        "  ",
+        "  @PostMapping(\"/orders\")",
+        "  public Order create(@RequestBody OrderDto o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "review 3: http4k: one of two filters",
+    "want": "unknown",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import org.http4k.core.*",
+        "import org.http4k.routing.*",
+        "val app = (if (enabled) ServerFilters.BearerAuth(\"s3cret\") else Filter.NoOp).then(routes(\"/orders\" bind Method.POST to { Response(Status.OK) }))"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: ktor: a provider for development and a real one",
+    "want": "unknown",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    if (dev) { basic(\"main\") { validate { c -> UserIdPrincipal(c.name) } } } else { basic(\"main\") { validate { c -> if (users.check(c.name, c.password)) UserIdPrincipal(c.name) else null } } }",
+        "  }",
+        "  routing {",
+        "    authenticate(\"main\") { post(\"/orders\") { repo.save(call.receive<Order>()) } }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  }
+]
