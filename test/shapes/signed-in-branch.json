@@ -190,5 +190,29 @@
       "AUTH-002 MEDIUM LOW",
       "AUTH-005 MEDIUM MEDIUM"
     ]
+  },
+  {
+    "name": "a redirect for the wrong user and one for everybody else",
+    "want": "unprotected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.post('/orders/done', async (req, res) => {",
+        "  const order = await db.order.create({ data: req.body })",
+        "  if (req.user && req.user.id !== order.userId) {",
+        "    req.flash('error', 'Another account')",
+        "    return res.redirect('/')",
+        "  }",
+        "  req.flash('success', 'Thank you')",
+        "  return res.redirect('/')",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /orders/done unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
   }
 ]

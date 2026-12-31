@@ -345,6 +345,8 @@ export function withoutSignedIn(skel) {
     let last = 0;
     for (let i = open + 1; i < close; i++) if ('({['.includes(skel[i])) depth++; else if (')}]'.includes(skel[i])) depth--; else if (!depth && /^\breturn\b/.test(skel.slice(i, i + 7)) && !/[\w$.]/.test(skel[i - 1]) && !/\bif\s*\([^;{}]*\)\s*$/.test(skel.slice(open, i))) last = i;
     const inner = skel.slice(open + 1, close).replace(/[^\n]/g, ' ');
+    // if (user && user.id !== order.userId) return redirect('/'): this branch is the refusal, not the answer for who may
+    if (m[1] && STRONG_REJECTION.test(skel.slice(open, close))) last = 0;
     const at = last ? last - open - 1 : 0;
     out = out.slice(0, open + 1) + (last ? `${inner.slice(0, at)}return${inner.slice(at + 6)}` : inner) + out.slice(close);
   }
