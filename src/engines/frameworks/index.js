@@ -2,6 +2,7 @@ import { isBundled } from '../../utils/fileContext.js';
 import { scanAspnet } from './aspnet.js';
 import { scanDjangoNinja } from './djangoNinja.js';
 import { scanGo } from './go.js';
+import { scanElysia } from './elysia.js';
 import { scanHapi } from './hapi.js';
 import { scanHonoKoa } from './honoKoa.js';
 import { scanHttp4k } from './http4k.js';
@@ -30,6 +31,7 @@ import { scanSvelteKit } from './sveltekit.js';
 import { scanSymfony } from './symfony.js';
 import { scanWordpress } from './wordpress.js';
 import { scanSlim } from './slim.js';
+import { scanBun } from './bun.js';
 import { scanCodeigniter } from './codeigniter.js';
 
 /**
@@ -37,7 +39,7 @@ import { scanCodeigniter } from './codeigniter.js';
  * its findings; see report.js. It adds every file whose routes it has read to ctx.routedFiles, so
  * that the readers in apiAuthScanner.js do not read them a second time.
  */
-const ENGINES = [scanHonoKoa, scanHapi, scanNest, scanTrpc, scanGraphql, scanSvelteKit, scanNitro, scanRemix, scanTanstackStart, scanDjangoNinja, scanPyRoutes, scanPyramid, scanFlaskAppBuilder, scanGo, scanLaravel, scanSymfony, scanWordpress, scanSlim, scanCodeigniter, scanRails, scanRack, scanRust, scanPhoenix, scanKtor, scanSpring, scanJaxrs, scanMicronaut, scanJavalin, scanVertx, scanHttp4k, scanServlets, scanAspnet];
+const ENGINES = [scanHonoKoa, scanElysia, scanBun, scanHapi, scanNest, scanTrpc, scanGraphql, scanSvelteKit, scanNitro, scanRemix, scanTanstackStart, scanDjangoNinja, scanPyRoutes, scanPyramid, scanFlaskAppBuilder, scanGo, scanLaravel, scanSymfony, scanWordpress, scanSlim, scanCodeigniter, scanRails, scanRack, scanRust, scanPhoenix, scanKtor, scanSpring, scanJaxrs, scanMicronaut, scanJavalin, scanVertx, scanHttp4k, scanServlets, scanAspnet];
 
 export function scanFrameworks(files, ctx) {
   ctx.routedFiles = ctx.routedFiles || new Set();

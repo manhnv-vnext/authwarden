@@ -290,6 +290,8 @@ function refusesUnverified(skel, code, middleware) {
       continue;
     }
     if (/\(/.test(text) && /!\s*\(?\s*(?:await\s+)?[\w$.]*(?:verif|valid|authenticat|timingSafe|compare|equals?|some|includes)\w*\s*\(/i.test(text) && !/schema|input|captcha/i.test(text)) return true;
+    // if (!(await auth.api.getSession({ headers: req.headers }))) return res.status(401).end()
+    if (/^\s*!\s*\(?\s*await\s+(?:[\w$]+\s*\??\.\s*)*(?:(?:get|find|load|fetch|resolve)\w*(?:session|user|account|identity|principal)\w*|lookup)\s*\([^()]*(?:header|cookie|token|session|auth|request|req\b|key)/i.test(text) && !/&&|\|\|/.test(text)) return true;
     const names = [...text.matchAll(/!\s*([A-Za-z_$][\w$]*)/g)].map(m => m[1]);
     const from = names.map(n => boundTo(skel, n)).filter(v => /\(/.test(v) && !RAW_CREDENTIAL.test(v));
     if (from.length && (middleware || from.some(v => /^\s*(?:await\s+)?[\w$.]*(?:verif|validat|authenticat|timingSafe)\w*\s*\(/i.test(v) && !/password|schema|input|captcha|otp|code/i.test(v)))) return true;
@@ -305,10 +307,11 @@ function depthAt(skel, from, to) {
 }
 
 /**
- * createJsGuards(project, { packages }) -> { argument, body, functionBody, names }
+ * createJsGuards(project, { packages, prepare }) -> { argument, body, functionBody, names }
+ *   prepare(file, skel) -> skel of the same length, for calls that mean something else in this framework
  *   packages({ spec, name }, member) -> 'checked' | 'open' | null: what is known about an imported middleware
  */
-export function createJsGuards(project, { packages = () => null, identities = callerNames } = {}) {
+export function createJsGuards(project, { packages = () => null, identities = callerNames, prepare = null } = {}) {
   const extraAuth = project?.extraAuth || null;
   const names = jsNames(project);
   const isAuthName = (text) => AUTH_IDENT.test(askingNames(text)) || Boolean(extraAuth && extraAuth.test(text));
@@ -383,12 +386,17 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       if (/^\s*;?\s*(?:return|throw)\b/.test(skel.slice(end))) continue;
       [skel, text] = [skel, text].map(t => t.slice(0, m.index) + blanked(t.slice(m.index, end)) + t.slice(end));
     }
+    if (prepare) {
+      const other = prepare(file, skel);
+      text = text.split('').map((c, i) => other[i] === skel[i] ? c : other[i]).join('');
+      skel = other;
+    }
     [skel, text] = withoutIdle(file, from, skel, text);
     // tRPC: return opts.next()
     if (middleware) [skel, text] = [skel, text].map(t => t.replace(OPTS_NEXT, x => ' '.repeat(x.length)));
     const goesOn = middleware ? goesOnAt(skel) : -1;
     if (goesOn !== -1) [skel, text] = [skel, text].map(t => t.slice(0, goesOn) + t.slice(goesOn).replace(/[^\n}]/g, ' '));
-    const known = [...identities(skel, text, { middleware }), ...more];
+    const known = [...identities(skel, text, { middleware }, file, from), ...more];
     const verdict = judges.get(file)(skel, text, from, { identities: [...known, ...credentialRecords(skel, text)] });
     if (!verdict.checked && !verdict.late) {
       const asked = asserts(file, skel, from, known);
