@@ -1127,22 +1127,28 @@ function collectJavaConstants(files) {
  *   @EnableGlobalMethodSecurity(prePostEnabled = true, securedEnabled = true, jsr250Enabled = true)
  */
 function collectMethodSecurity(files) {
-  const out = { prePost: false, secured: false, jsr250: false, declared: false };
+  const out = [];
   for (const file of files) {
     if ((file.ext !== '.java' && file.ext !== '.kt') || isTestPath(rel(file))) continue;
     const code = getCode(file);
     if (!code || !/@Enable(?:Global)?MethodSecurity\b/.test(code)) continue;
     for (const m of code.matchAll(/@Enable(Global)?MethodSecurity\b(\s*\(([^)]*)\))?/g)) {
       const args = m[3] || '';
-      out.declared = true;
-      if (m[1]) {
-        if (/prePostEnabled\s*=\s*true/.test(args)) out.prePost = true;
-      } else if (!/prePostEnabled\s*=\s*false/.test(args)) out.prePost = true;
-      if (/securedEnabled\s*=\s*true/.test(args)) out.secured = true;
-      if (/jsr250Enabled\s*=\s*true/.test(args)) out.jsr250 = true;
+      const on = (key) => new RegExp(`${key}\\s*=\\s*true`).test(args);
+      out.push({ file: rel(file), prePost: m[1] ? on('prePostEnabled') : !/prePostEnabled\s*=\s*false/.test(args), secured: on('securedEnabled'), jsr250: on('jsr250Enabled') });
     }
   }
   return out;
+}
+
+/** The switches that are on for a file: those of its own module, and of modules that run together with it. */
+export function methodSecurityFor(project, relPath) {
+  const modules = project.springModuleDirs;
+  const own = projectDirOf(relPath, modules);
+  const together = (m) => m === own || springDependencies(project, own).includes(m) || springDependencies(project, m).includes(own) ||
+    modules.some(h => { const all = springDependencies(project, h); return all.includes(m) && all.includes(own); });
+  const here = project.methodSecurity.filter(x => modules.length < 2 || together(projectDirOf(x.file, modules)));
+  return { prePost: here.some(x => x.prePost), secured: here.some(x => x.secured), jsr250: here.some(x => x.jsr250) };
 }
 
 /* ───────────────────────────── build ───────────────────────────── */
@@ -1170,7 +1176,7 @@ export function buildProjectAuthContext(files = [], options = {}) {
     springChains: new Map(), // module dir -> chains of springChains.js, in the order they are asked
     springIgnoring: new Map(), // module dir -> [{ patterns, methods, unresolved, sometimes }]
     javaConstants: collectJavaConstants(files), // NAME and Class.NAME -> string value
-    methodSecurity: collectMethodSecurity(files), // which method-security annotations Spring will enforce
+    methodSecurity: collectMethodSecurity(files), // where method security is switched on: see methodSecurityFor()
     spring: null, // first chain found, kept for callers written against earlier versions
     expressRateLimits: collectExpressRateLimits(files),
     filesByRel: new Map(files.map(f => [rel(f), f])),

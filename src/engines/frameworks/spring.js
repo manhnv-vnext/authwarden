@@ -1,5 +1,8 @@
 import { getCode, getSkeleton, getLines, lineAt, isTestPath, balancedRange } from '../../utils/fileContext.js';
-import { antMatches, springGuardFor } from '../authContext.js';
+import { antMatches, methodSecurityFor, springGuardFor } from '../authContext.js';
+import { spelSays } from '../springExpressions.js';
+import { branchesAround } from '../../utils/branches.js';
+import { createJvmGuards } from './jvmGuards.js';
 import { ADMIN_ROUTE_PATTERNS } from '../apiAuthScanner.js';
 import { relOf } from './jsSource.js';
 import { joinUrl } from './report.js';
@@ -70,31 +73,35 @@ export function scanSpring(files, ctx) {
   };
 
   /**
-   * What the security annotations say: 'restrict', 'permit', 'inactive' or null.
+   * What the security annotations say, the strongest first: 'restrict', 'after' (refused when the method has already
+   * run), 'unsure', 'permit', 'inactive' or null.
    * @PreAuthorize("permitAll()") and @Secured("ROLE_ANONYMOUS") admit anybody. Without the matching
    * @Enable...MethodSecurity switch, Spring ignores the annotation at runtime.
    */
-  const securityOf = (annotations, file, depth = 0) => {
-    const ms = project?.methodSecurity;
-    let result = null;
-    for (const a of annotations) {
-      if (!SECURITY.test(a.name)) {
-        const t = depth < 3 && /^[A-Z]/.test(a.name) ? typeNamed(a.name, file) : null;
-        const inner = t?.kind === 'annotation' ? securityOf(t.annotations, t.file, depth + 1) : null;
-        if (inner === 'restrict') return inner;
-        result = inner || result;
-        continue;
-      }
-      const enabled = /^(?:Requires|SaCheck)/.test(a.name) ? otherSecurity(a.name) : !ms || inQuarkus(file) ? true : /^P(?:re|ost)Authorize$/.test(a.name) ? ms.prePost : a.name === 'Secured' ? ms.secured : ms.jsr250;
-      if (!enabled) { result = result || 'inactive'; continue; }
-      if (a.name === 'PermitAll') { result = 'permit'; continue; }
-      if (a.name === 'DenyAll') return 'restrict';
-      const values = a.args ? [...getCode(file).slice(...a.args).matchAll(/"([^"]*)"/g)].map(v => v[1]) : [];
-      if (values.some(v => /^\s*(?:permitAll|isAnonymous)\b|^\s*true\s*$|IS_AUTHENTICATED_ANONYMOUSLY|^ROLE_ANONYMOUS$/i.test(v))) { result = 'permit'; continue; }
-      return 'restrict';
+  const RANK = ['restrict', 'after', 'unsure', 'permit', 'inactive'];
+  const securityOf = (annotations, file, depth = 0) => annotations.map(a => saidBy(a, file, depth)).filter(Boolean).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0] || null;
+  const saidBy = (a, file, depth) => {
+    if (!SECURITY.test(a.name)) {
+      const t = depth < 3 && /^[A-Z]/.test(a.name) ? typeNamed(a.name, file) : null;
+      return t?.kind === 'annotation' ? securityOf(t.annotations, t.file, depth + 1) : null;
     }
-    return result;
+    const ms = project && switches(file);
+    const isExpression = /^P(?:re|ost)Authorize$/.test(a.name);
+    const enabled = /^(?:Requires|SaCheck)/.test(a.name) ? otherSecurity(a.name) : !ms || inQuarkus(file) ? true : isExpression ? ms.prePost : a.name === 'Secured' ? ms.secured : ms.jsr250;
+    if (!enabled) return 'inactive';
+    if (a.name === 'PermitAll') return 'permit';
+    if (a.name === 'DenyAll') return 'restrict';
+    const given = argsOf(file, a.args).get('value') || [];
+    if (isExpression) {
+      const says = given.length ? spelSays(expression(file, given[0])) : null;
+      return says === 'auth' ? (a.name === 'PostAuthorize' ? 'after' : 'restrict') : says === 'permit' ? 'permit' : 'unsure';
+    }
+    return given.flatMap(r => textsOf(file, ...r)).some(v => /^IS_AUTHENTICATED_ANONYMOUSLY$|ROLE_ANONYMOUS\b/.test(v || '')) ? 'permit' : 'restrict';
   };
+  const switches = (file) => { const m = moduleOf(relOf(file)); if (!switchMemo.has(m)) switchMemo.set(m, methodSecurityFor(project, relOf(file))); return switchMemo.get(m); };
+  const switchMemo = new Map();
+  /** "hasRole('" + Roles.ADMIN + "')": what cannot be resolved inside of quotes becomes a name. */
+  const expression = (file, [from, to]) => textOf(file, from, to) ?? getCode(file).slice(from, to).split(/("(?:[^"\\]|\\.)*")/).map(p => (p[0] === '"' ? p.slice(1, -1) : p.replace(/[\s+]+/g, '') && 'x')).join('');
   /** Shiro and Sa-Token enforce their annotations through a bean or an interceptor of their own. */
   const sources = (re) => own.some(f => re.test(getSkeleton(f)));
   const otherMemo = new Map();
@@ -109,7 +116,15 @@ export function scanSpring(files, ctx) {
 
   /* ── interceptors ── */
 
-  const CALLER = /\bgetHeader\s*\(|\bgetSession\s*\(|\bgetCookies\s*\(|\bgetUserPrincipal\s*\(|\b\w*(?:[Tt]oken|[Jj]wt|[Ss]ession|[Cc]urrentUser|[Ll]oginUser)\w*\b|\bStpUtil\b/;
+  const guards = createJvmGuards(names);
+  const CALLER = /\bgetHeader\s*\(|\bgetSession\s*\(|\bgetCookies\s*\(|\bgetUserPrincipal\s*\(|\b(?!\w*(?:csrf|xsrf|captcha|bucket|rate|limit|idempot))\w*(?:token|jwt|session|currentUser|loginUser)\w*\b|\bStpUtil\b/i;
+  const SOMETIMES = /^(?:Profile|Conditional\w*)$/;
+  /** Whether a place is only reached under a condition: inside of an `if`, or in a class that is not always there. */
+  const sometimes = (file, at) => {
+    const around = typesOf(file).filter(t => t.open !== -1 && t.open < at && at < t.close);
+    const method = around.flatMap(t => t.methods).find(m => m.body && m.body[0] < at && at < m.body[1]);
+    return [...around, ...(method ? [method] : [])].some(x => x.annotations.some(a => SOMETIMES.test(a.name))) || branchesAround(getSkeleton(file), method?.body[0] || 0, at, { returns: true, kotlin: isKotlin(file) }).length > 0;
+  };
   const interceptors = perModule((module) => {
     const out = [];
     for (const f of own) {
@@ -121,9 +136,9 @@ export function scanSpring(files, ctx) {
         const arg = skel.slice(o + 1, c).trim();
         // new LoginInterceptor(), a field `loginInterceptor`, or a @Bean method loginInterceptor()
         const cls = arg.match(/^(?:new\s+)?([A-Z]\w*)\s*\(/)?.[1] || skel.match(new RegExp(`\\b([A-Z]\\w*)\\s+${(arg.match(/^(?:this\s*\.\s*)?(\w+)/) || ['', '(?!)'])[1]}\\s*[;=,)(]`))?.[1] || skel.match(new RegExp(`\\b${(arg.match(/^(?:this\s*\.\s*)?(\w+)/) || ['', '(?!)'])[1]}\\s*(?:\\(\\s*\\))?\\s*:\\s*([A-Z]\\w*)`))?.[1];
-        const verdict = cls ? interceptorOf(cls, f) : null;
-        if (!verdict) continue;
-        const entry = { ...verdict, label: cls, file: f, include: [], exclude: [], unread: false };
+        const type = cls ? interceptorOf(cls, f) : null;
+        if (!type) continue;
+        const entry = { type, label: cls, file: f, include: [], exclude: [], unread: false, sometimes: sometimes(f, m.index) };
         let pos = c + 1;
         for (;;) {
           const link = skel.slice(pos).match(/^\s*(?:!!|\?)?\.\s*(\w+)\s*\(/);
@@ -141,51 +156,49 @@ export function scanSpring(files, ctx) {
     }
     return out;
   });
-  const judged = new Map();
-  /** { state: 'checked' | 'partly' } of a HandlerInterceptor of the project, or null when it refuses nobody. */
-  const interceptorOf = (name, file) => {
-    if (/^Sa(?:Annotation|Route|Token)?Interceptor$/.test(name)) return null; // reads its own annotations
-    const t = typeNamed(name, file);
-    if (!t) return null;
-    if (!judged.has(t)) judged.set(t, judgeInterceptor(t));
-    return judged.get(t);
-  };
-  const judgeInterceptor = (t) => {
-    const m = t.methods.find(x => x.name === 'preHandle');
-    if (!m?.body) return null;
-    const skel = getSkeleton(t.file).slice(m.body[0], m.body[1] + 1);
-    if (!CALLER.test(skel) && !CALLER.test(getCode(t.file).slice(...m.body))) return null;
-    const refusals = [...skel.matchAll(/\breturn\s+false\b|\bthrow\b/g)];
-    if (!refusals.length) return /\bStpUtil\s*\.\s*check\w+\s*\(/.test(skel) ? { state: 'checked' } : null;
-    const conditionOf = (at) => {
-      // The nearest `if (...)` whose statement or block holds this offset
-      let found = null;
-      for (const x of skel.matchAll(/\bif\s*\(/g)) {
-        const [o, c] = balancedRange(skel, x.index + x[0].length - 1, skel.length);
-        const next = c + 1 + skel.slice(c + 1).search(/\S/);
-        const end = skel[next] === '{' ? balancedRange(skel, next, skel.length)[1] : skel.indexOf(';', next);
-        if (next <= at && at <= end) found = { text: skel.slice(o + 1, c), at: x.index, depth: depthAt(skel, x.index) };
-      }
-      return found;
-    };
-    const harmless = (text) => /!\s*\(?\s*\w+\s+instanceof\s+HandlerMethod|\bis\s*HandlerMethod|\bOPTIONS\b|isPreFlight/i.test(text) && !/\|\|(?![^|]*(?:OPTIONS|HandlerMethod|isPreFlight))/i.test(text);
-    const passes = [...skel.matchAll(/\breturn\s+true\b/g)].map(x => ({ at: x.index, cond: conditionOf(x.index) }));
-    const early = passes.filter(p => p.at < refusals[refusals.length - 1].index && !(p.cond && harmless(p.cond.text)));
-    const missing = (text) => /==\s*null|^\s*!|\bis(?:Empty|Blank|Null|NullOrEmpty|NullOrBlank)\b/.test(text) && !/&&/.test(text);
-    const closes = refusals.some(r => { const c = conditionOf(r.index); return c && c.depth === 1 && missing(c.text); });
-    const ends = refusals.some(r => depthAt(skel, r.index) === 1);
-    const present = (p) => p.cond && /!=\s*null|\bisNot(?:Empty|Blank|Null)\b/.test(p.cond.text) && !/\|\|/.test(p.cond.text);
-    if ((closes && !early.length) || (ends && early.every(present))) return { state: 'checked' };
-    return { state: 'partly' };
+  /** The class of a HandlerInterceptor of the project, or null. */
+  const interceptorOf = (name, file) => (/^Sa(?:Annotation|Route|Token)?Interceptor$/.test(name) ? null : typeNamed(name, file)); // Sa-Token reads its own annotations
+  /** What it does with a caller who is not signed in: 'checked', 'partly', or null when it does not look at callers. */
+  const judgeInterceptor = (t, path, method) => {
+    const m = lineage(t).flatMap(x => x.methods).find(x => x.name === 'preHandle' && x.body);
+    if (!m) return null;
+    const file = m.type.file;
+    const fact = (f, r) => { const text = getSkeleton(f).slice(...r); return /^\w+\s+(?:instanceof|is)\s+(?:final\s+)?HandlerMethod\b[\s\w]*$/.test(text) ? true : /^(?:\w+\s*\.\s*)?isPreFlightRequest\s*\([^()]*\)$/.test(text) ? false : null; };
+    const v = guards.judge(file, guards.bodyRange({ m, file }), { path, method, type: t, fact, answers: true, passes: /(?!)/ });
+    if (v.checked) return 'checked';
+    const skel = getSkeleton(file).slice(...m.body);
+    return v.doubt || (/\breturn\s+(?!true\b)|\bthrow\b/.test(skel) && (CALLER.test(skel) || /\b(?:authorization|token|cookie)\b/i.test(getCode(file).slice(...m.body).replace(/[\w-]*(?:csrf|xsrf)[\w-]*/gi, '')))) ? 'partly' : null;
   };
 
-  const interceptorFor = (file, route) => {
+  const interceptorFor = (file, route, method) => {
     let doubt = null;
     for (const i of interceptors(file)) {
       if (i.include.length && !i.include.some(p => antMatches(p, route)) && !i.unread) continue;
       if (i.exclude.some(p => antMatches(p, route))) continue;
-      if (i.state === 'checked' && !i.unread) return { state: 'protected', evidence: `interceptor ${i.label} (${relOf(i.file)})` };
-      doubt = doubt || { state: 'unknown', evidence: i.unread ? `interceptor ${i.label} covers paths that could not be read (${relOf(i.file)})` : `interceptor ${i.label} checks the caller, but not provably on every path` };
+      const state = judgeInterceptor(i.type, route, method);
+      if (state === 'checked' && !i.unread && !i.sometimes) return { state: 'protected', evidence: `interceptor ${i.label} (${relOf(i.file)})` };
+      if (state) doubt ||= { state: 'unknown', evidence: i.unread ? `interceptor ${i.label} covers paths that could not be read (${relOf(i.file)})` : state === 'checked' ? `interceptor ${i.label} is only added under a condition (${relOf(i.file)})` : `interceptor ${i.label} checks the caller, but not provably on every path` };
+    }
+    return doubt;
+  };
+
+  /* ── servlet filters that are beans ── */
+
+  const FILTER = /^(?:OncePerRequestFilter|GenericFilterBean|Filter|HttpFilter)$/;
+  const filters = perModule((module) => own.filter(f => moduleOf(relOf(f)) === module && /\bFilterChain\b/.test(getSkeleton(f))).flatMap(typesOf).filter(t => t.kind === 'class' && lineage(t).some(x => x.supers.some(s => FILTER.test(s.name)))).flatMap(type => {
+    const method = lineage(type).flatMap(t => t.methods).find(m => /^(?:doFilter|doFilterInternal|doHttpFilter)$/.test(m.name) && m.body);
+    const isBean = type.annotations.some(a => /^(?:Component|Service)$/.test(a.name));
+    const registered = own.some(f => f !== type.file && /\b(?:FilterRegistrationBean|@?Bean)\b/.test(getSkeleton(f)) && new RegExp(`\\b${type.name}\\b`).test(getSkeleton(f)));
+    return method && (isBean || registered) ? [{ type, method, always: isBean && !registered && !sometimes(type.file, method.at) && !lineage(type).some(t => t.methods.some(m => m.name === 'shouldNotFilter')) }] : [];
+  }));
+  /** A filter that refuses whoever is not signed in. One that lets some pass says nothing here. */
+  const filterFor = (file, route, method) => {
+    let doubt = null;
+    for (const f of filters(file)) {
+      const v = guards.judge(f.method.type.file, guards.bodyRange({ m: f.method, file: f.method.type.file }), { path: route, method, type: f.type, passes: /\b\w*[cC]hain\s*\.\s*doFilter\s*\(/ });
+      if (!v.checked) continue;
+      if (f.always) return { state: 'protected', evidence: `filter ${f.type.name} (${relOf(f.type.file)})` };
+      doubt ||= { state: 'unknown', evidence: `filter ${f.type.name} refuses callers, but for which paths it runs was not read` };
     }
     return doubt;
   };
@@ -194,16 +207,19 @@ export function scanSpring(files, ctx) {
 
   const byDefault = defaultSecurity({ files, own, project, perModule, moduleOf, setting });
 
-  /** `served`: the path a request really has, when `path` is the name of a GraphQL operation. `known`: the path could be read. `security`: what the annotations say, with the place they stand at. */
-  const record = ({ file, at, method, path, known = true, security = null, where = 'method', name = '', doubt = null, served = path, framework = 'Spring', actuator = null }) => {
+  /** `intercepted`: whether the interceptors of Spring MVC stand in front of it; not so for Actuator, Data REST and WebSocket. `served`: the path a request really has, when `path` is the name of a GraphQL operation. `known`: the path could be read. `security`: what the annotations say, with the place they stand at. */
+  const record = ({ file, at, method, path, known = true, security = null, where = 'method', name = '', doubt = null, served = path, framework = 'Spring', actuator = null, intercepted = true }) => {
     const line = lineAt(getCode(file), at);
-    const effective = security;
+    // A method that only reads has done nothing yet when it is refused behind it
+    const effective = security === 'after' && /^(?:GET|HEAD|QUERY)$/.test(method) ? 'restrict' : security;
     const chain = effective === 'restrict' ? null
       : !known ? (project?.springChains?.size ? { state: 'unknown', evidence: 'mapping path uses a constant that could not be resolved' } : null)
       : springGuardFor(project, served, relOf(file), served !== path ? 'POST' : method === 'WS' ? 'GET' : method)
         || (byDefault(file) && !(actuator === null && /\.(?:ya?ml|properties)$/.test(relOf(file)) && name === 'health') ? { state: 'protected', evidence: byDefault(file) } : null);
-    const by = effective === 'restrict' ? null : [chain, interceptorFor(file, served)].filter(Boolean).sort((a, b) => (a.state === 'protected' ? 0 : 1) - (b.state === 'protected' ? 0 : 1))[0]
+    const by = effective === 'restrict' ? null : [chain, intercepted ? interceptorFor(file, served, served !== path ? 'POST' : method) : null, filterFor(file, joinUrl(basePath(file), served), served !== path ? 'POST' : method === 'WS' ? 'GET' : method)].filter(Boolean).sort((a, b) => (a.state === 'protected' ? 0 : 1) - (b.state === 'protected' ? 0 : 1))[0]
       || (effective === 'inactive' ? { state: 'unknown', evidence: 'security annotation present, but method security is not enabled (@EnableMethodSecurity) for it' } : null)
+      || (effective === 'after' ? { state: 'unknown', evidence: '@PostAuthorize refuses the caller when the method has already run' } : null)
+      || (effective === 'unsure' ? { state: 'unknown', evidence: `the security annotation on the ${where} does not say that the caller has to be signed in` } : null)
       || (doubt ? { state: 'unknown', evidence: doubt } : null);
     const auth = effective === 'restrict' ? 'protected' : by?.state || 'unprotected';
     const full = served !== path ? path : joinUrl(basePath(file), path);
@@ -323,7 +339,7 @@ export function scanSpring(files, ctx) {
             file: mapped.v.type.file === file ? file : method.type.file === file ? file : mapped.v.type.file,
             at: mapped.v.type.file === file || method.type.file !== file ? a.at : method.at,
             method: verb, path, known: prefix.known && c.known && sub.known, name: method.name,
-            security: onMethod || onClass,
+            security: onMethod === 'after' && onClass === 'restrict' ? onClass : onMethod || onClass,
             where: onMethod ? 'method' : 'class',
             doubt: !onMethod && onSub === 'restrict' ? 'the security annotation is on the class, and this method is inherited: older versions of Spring Security ignore it' : null
           });
@@ -365,7 +381,7 @@ export function scanSpring(files, ctx) {
       const hidden = new Set(type.methods.filter(m => m.annotations.some(a => a.name === 'RestResource' && off(argsOf(file, a.args).get('exported')))).map(m => m.name));
       const has = (...n) => (crud || line.some(t => t.methods.some(m => n.includes(m.name)))) && !n.some(x => hidden.has(x));
       const security = (names) => type.methods.filter(m => names.includes(m.name)).map(m => securityOf(m.annotations, file)).find(Boolean) || securityOf(type.annotations, file);
-      const add = (method, p, ...n) => { if (has(...n)) record({ file, at: type.at, method, path: p, name: type.name, security: security(n), where: 'repository' }); };
+      const add = (method, p, ...n) => { if (has(...n)) record({ file, at: type.at, method, path: p, name: type.name, security: security(n), where: 'repository', intercepted: false }); };
       add('GET', path, 'findAll');
       add('POST', path, 'save');
       add('GET', `${path}/{id}`, 'findById');
@@ -377,7 +393,7 @@ export function scanSpring(files, ctx) {
         if (/^(?:findById|findAll|existsById|findAllById)$/.test(m.name) || hidden.has(m.name)) continue;
         const own = m.annotations.find(a => a.name === 'RestResource');
         const custom = own && argsOf(t.file, own.args).get('path');
-        record({ file, at: t.file === file ? m.at : type.at, method: 'GET', path: `${path}/search/${(custom && textOf(t.file, ...custom[0])) || m.name}`, name: m.name, security: securityOf(m.annotations, t.file) || securityOf(type.annotations, file) });
+        record({ file, at: t.file === file ? m.at : type.at, method: 'GET', path: `${path}/search/${(custom && textOf(t.file, ...custom[0])) || m.name}`, name: m.name, intercepted: false, security: securityOf(m.annotations, t.file) || securityOf(type.annotations, file) });
       }
     }
   }
@@ -385,8 +401,6 @@ export function scanSpring(files, ctx) {
   for (const f of own) ctx.routedFiles?.add(f);
   return findings;
 }
-
-const depthAt = (skel, at) => { let d = 0; for (let i = 0; i < at; i++) { if (skel[i] === '{') d++; else if (skel[i] === '}') d--; } return d; };
 
 /** The plural Spring Data REST gives an entity: category -> categories, person -> people. */
 function plural(word) {

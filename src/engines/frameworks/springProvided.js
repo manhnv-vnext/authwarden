@@ -25,8 +25,8 @@ const BUILD = /(?:^|\/)(?:pom\.xml|build\.gradle(?:\.kts)?)$/;
 export function buildHas(files, perModule, moduleOf, wanted) {
   return perModule((module) => files.some(f => {
     if (!BUILD.test(relOf(f)) || moduleOf(relOf(f)) !== module) return false;
-    const text = /\.xml$/.test(relOf(f)) ? String(readText(f) ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/<dependencyManagement>[\s\S]*?<\/dependencyManagement>/g, '').replace(/<dependency>(?:(?!<\/dependency>)[\s\S])*<scope>\s*test\s*<\/scope>[\s\S]*?<\/dependency>/g, '')
-      : (getCode(f) || '').replace(/^\s*(?:test\w*|androidTest\w*)\b.*$/gm, '');
+    const text = /\.xml$/.test(relOf(f)) ? String(readText(f) ?? '').replace(/<!--[\s\S]*?-->/g, '').replace(/<dependencyManagement>[\s\S]*?<\/dependencyManagement>|<exclusions>[\s\S]*?<\/exclusions>/g, '').replace(/<dependency>(?:(?!<\/dependency>)[\s\S])*<scope>\s*test\s*<\/scope>[\s\S]*?<\/dependency>/g, '')
+      : (getCode(f) || '').replace(/^\s*(?:test\w*|androidTest\w*)\b.*$/gm, '').replace(/\bexclude\b[^\n;}]*/g, '');
     return wanted.test(text);
   }));
 }
@@ -36,7 +36,7 @@ export function buildHas(files, perModule, moduleOf, wanted) {
  * Not said when a chain, an XML configuration or an exclusion is anywhere in the project.
  */
 export function defaultSecurity({ files, own, project, perModule, moduleOf, setting }) {
-  const written = own.some(f => /\bSecurity(?:Web)?FilterChain\b|\bWebSecurityConfigurerAdapter\b|\bHttpSecurity\b|\bServerHttpSecurity\b|\b\w*Security\w*AutoConfiguration\b/.test(getSkeleton(f) || ''))
+  const written = own.some(f => /\bSecurity(?:Web)?FilterChain\b|\bWebSecurityConfigurerAdapter\b|\bHttpSecurity\b|\bServerHttpSecurity\b|\b\w*Security\w*AutoConfiguration\b/.test(getSkeleton(f) || '') || /\bexcludeName\b[^;{]*Security\w*AutoConfiguration/.test(getCode(f) || ''))
     || project?.springChains?.size || files.some(f => f.ext === '.xml' && /springframework\.org\/schema\/security/.test(readText(f) ?? ''));
   if (written) return () => null;
   const has = buildHas(files, perModule, moduleOf, /\bspring[-.]boot[-.]starter[-.](?:security\b|oauth2[-.]resource[-.]server\b)/);
@@ -71,7 +71,7 @@ export function scanSpringProvided({ files, own, names, filled, record, setting,
       for (const method of known[0]) {
         if (seen.has(`${method} ${path} ${rel.replace(/[^/]*$/, '')}`)) continue;
         seen.add(`${method} ${path} ${rel.replace(/[^/]*$/, '')}`);
-        record({ file: f, at, method, path, name: id, doubt: elsewhere ? 'it is served on a port of its own (management.server.port), which may not be reachable from outside' : null, actuator: known[1] ? { id, severity: known[1] } : null });
+        record({ file: f, at, method, path, name: id, doubt: elsewhere ? 'it is served on a port of its own (management.server.port), which may not be reachable from outside' : null, actuator: known[1] ? { id, severity: known[1] } : null, intercepted: false });
       }
     }
   }
@@ -90,7 +90,7 @@ export function scanSpringProvided({ files, own, names, filled, record, setting,
         const doubt = /\baddInterceptors\s*\(|\bsetHandshakeHandler\s*\(/.test(chain) ? 'an interceptor of the handshake may check the caller' : m[1] === 'addEndpoint' && inbound ? 'an interceptor of the messages may check the caller' : m[1] === 'addHandler' ? 'the handler may check the caller when a connection opens' : null;
         for (const r of args) for (const text of textsOf(file, ...r)) {
           const p = text === null ? { path: '/{path}', known: false } : filled(text, file);
-          record({ file, at: m.index, method: 'WS', path: p.path, known: p.known, doubt });
+          record({ file, at: m.index, method: 'WS', path: p.path, known: p.known, doubt, intercepted: false });
         }
       }
     }
