@@ -1,9 +1,10 @@
-import { getCode, getSkeleton, lineAt, withText } from '../../utils/fileContext.js';
+import { getCode, getSkeleton, isTestSource, lineAt, withText } from '../../utils/fileContext.js';
 import { AUTH_IDENT, askingNames, withoutSignedIn, NON_ENFORCING, unlessPaths, patternBindings, credentialRecords } from '../authContext.js';
 import { NOT_AUTH_MIDDLEWARE } from '../apiAuthScanner.js';
-import { createBodyJudge } from '../bodyJudge.js';
+import { createBodyJudge, trustedName } from '../bodyJudge.js';
 import { helperAuth, firstWrite } from '../helperAuth.js';
-import { argsOf, chainFrom, closeOf, escapeRe, expressionEnd, functionAt, methodAt, jsNames, paramsOf, propertiesOf, relOf, skipSpace } from './jsSource.js';
+import { JS_EXTS, argsOf, chainFrom, closeOf, escapeRe, expressionEnd, functionAt, methodAt, jsNames, paramsOf, propertiesOf, relOf, skipSpace } from './jsSource.js';
+import { splitTop, ternary, wayAround } from '../jsFlow.js';
 import { pathScope } from './pathScope.js';
 
 /**
@@ -51,7 +52,7 @@ const CALLER_WORD = /^(?:session\.(?:user|userId|account|uid)|user|userId|auth|a
 const CREDENTIAL = /token|session|cookie|header|jwt|bearer|api_?key|credential|\bauth/i;
 // A package whose name says nothing of the kind is not taken for a check
 export const AUTH_WORD = /auth|jwt|jwk|passport|session|token|permission|role|guard|acl|clerk|kinde|supabase|firebase|protect|verify|identity|oidc|saml|keycloak|lucia|access|secur|csrf_?token/i;
-export const HARMLESS_NAME = /^[\w$.]*(?:\w*rate_?limit|\w*limiter|\w*throttl|\w*captcha|cors|log(?:ger|ging)|trac(?:er|ing)|metric|cache|compress|timeout|concurren|\w*csrf|\w*xsrf|csp|helmet|useragent|transaction|valid(?!ate_?(?:token|session|user|auth))|parse|telemetry|sentry|locale|i18n|request_?id|pretty)/i;
+export const HARMLESS_NAME = /^[\w$.]*(?:\w*rate_?limit|\w*limiter|\w*throttl|\w*captcha|cors|log(?:ger|ging)|trac(?:er|ing)|metric|cache|compress|timeout|concurren|\w*csrf|\w*xsrf|csp|helmet|useragent|transaction|valid(?!ate\w*?(?:token|session|user|auth))|parse|telemetry|sentry|locale|i18n|request_?id|pretty)/i;
 // { passthrough: true }: the middleware goes on without a caller
 // return env.CHAT.fetch(request), return proxyRequest(event, target)
 const FORWARDS = /(?:\breturn\s+|^\s*)(?:await\s+)?(?:[\w$.[\]]+\.fetch\s*\(\s*(?:request|req|c\.req\.raw)\s*\)|(?:proxy|sendProxy|proxyRequest|forwardRequest)\s*\(\s*(?:event|request|req|c)\b)/;
@@ -383,7 +384,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
   };
 
   /** The verdict of createBodyJudge() on [from, to) of a file. */
-  const body = (file, from, to, { middleware = false, more = [] } = {}) => {
+  const body = (file, from, to, { middleware = false, more = [], flow = middleware ? false : undefined } = {}) => {
     if (!judges.has(file)) judges.set(file, createBodyJudge(file, getCode(file), project, extraAuth));
     // SvelteKit and h3 helpers that throw by themselves: error(401) reads as throw(401), same length
     let skel = getSkeleton(file).slice(from, to).replace(/(?<![\w$.])error(?=\s*\(\s*40[13]\b)/g, 'throw')
@@ -408,7 +409,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     const goesOn = middleware ? goesOnAt(skel) : -1;
     if (goesOn !== -1) [skel, text] = [skel, text].map(t => t.slice(0, goesOn) + t.slice(goesOn).replace(/[^\n}]/g, ' '));
     const known = [...identities(skel, text, { middleware }, file, from), ...more];
-    const verdict = judges.get(file)(skel, text, from, { identities: [...known, ...credentialRecords(skel, text)] });
+    const verdict = judges.get(file)(skel, text, from, { identities: [...known, ...credentialRecords(skel, text)], flow });
     if (!verdict.checked && !verdict.late) {
       const asked = asserts(file, skel, from, known);
       if (asked) return { ...verdict, checked: true, helper: asked };
@@ -472,6 +473,8 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     return null;
   };
 
+  let nested = 0; // definitions being read, one inside the other
+  let switchedOff = []; // the parameters of a function that makes a middleware which are false in this call
   let inHook = false; // judging a hook of Fastify
   /** An async hook goes on when it returns: its `return;` is what next() is elsewhere, unless it has answered just before. */
   const asHook = (file, fn) => {
@@ -489,7 +492,33 @@ export function createJsGuards(project, { packages = () => null, identities = ca
   asHook.done = new WeakSet();
 
   /** A function that is a middleware, or that makes one: () => async (c, next) => { ... }. */
-  const middlewareFunction = (file0, fn0, depth, more) => {
+  const middlewareFunction = (file, fn, depth, more, made = []) => {
+    // (err, req, res, next) => ...: it runs when something has gone wrong before, and never else
+    if (paramsOf(getSkeleton(file), fn).length === 4 && /^_?e(?:rr(?:or)?|x|xception)?$/i.test(paramsOf(getSkeleton(file), fn)[0])) return { state: 'open' };
+    const { own, helper, orOpen, ...verdict } = readMiddleware(file, fn, depth, more, made);
+    if (!own) return verdict;
+    const skel = getSkeleton(file);
+    const params = paramsOf(skel, fn);
+    const last = params.at(-1) || '';
+    const next = last[0] === '{' ? (/\b(?:next|resolve)\b/.test(last) ? ['next', 'resolve'] : []) : params.length > 1 && /^[\w$]+$/.test(last) && !(inHook && params.length < 3) ? [last] : [];
+    if (!next.length && !inHook && !/(?<![\w$])next\s*\(/.test(skel.slice(fn.from, fn.to))) return verdict;
+    const around = wayAround({
+      file, skel: skel.slice(fn.from, fn.to + 1), code: getCode(file).slice(fn.from, fn.to + 1), base: fn.from, project,
+      goal: inHook && !next.length ? 'end' : 'next', next: next.length ? next : ['next'], given: made, empty: switchedOff, callers: more, trusted: trustedName(helper), everyPath: !verdict.covers
+    });
+    if (around?.why && orOpen) return { state: 'open' };
+    if (around?.why) return verdict.why || /^(?:other|open)$/.test(verdict.state) ? verdict : { ...verdict, state: 'partly', doubted: true, why: `${relOf(file)}:${lineAt(getCode(file), around.at)} lets a request go on without a caller being known` };
+    return verdict.state !== 'checked' && around?.proven && !/while the secret is not set/.test(verdict.why || '') ? { state: 'checked', covers: verdict.covers } : verdict;
+  };
+  /** The parameters of a function that makes a middleware, and what it works out from them. */
+  const madeFrom = (skel, fn, at) => {
+    const out = paramsOf(skel, fn).flatMap(p => p[0] === '{' ? patternBindings(p) : [p.replace(/^\.\.\./, '')]);
+    for (const m of skel.slice(fn.from, at).matchAll(/\b(?:const|let|var)\s+(\{[^=;]*\}|[A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=(?![=>])\s*([^;\n]*)/g)) {
+      if (out.some(n => new RegExp(`(?<![\\w$.])${escapeRe(n)}(?![\\w$])`).test(m[2]))) out.push(...patternBindings(m[1]));
+    }
+    return out.filter(n => /^[\w$]+$/.test(n));
+  };
+  const readMiddleware = (file0, fn0, depth, more, before) => {
     const [file, fn] = inHook && !asHook.done.has(file0) ? asHook(file0, fn0) : [file0, fn0];
     const moduleList = (name) => {
       const value = names.valueOf(file, name, fn.from);
@@ -504,7 +533,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       .filter(at => !own.some(([a, b]) => a < at && at < b));
     for (const at of inner) {
       const made = functionAt(skel, at);
-      if (made && paramsOf(skel, made).length >= 1 && made.to <= fn.to + 1 && (paramsOf(skel, made).length >= 2 || !paramsOf(skel, fn).some(p => /^(?:c|ctx|context|req|request|event|opts|\{[\s\S]*\bnext\b[\s\S]*\})$/.test(p)))) return middlewareFunction(file, made, depth, more);
+      if (made && paramsOf(skel, made).length >= 1 && made.to <= fn.to + 1 && (paramsOf(skel, made).length >= 2 || !paramsOf(skel, fn).some(p => /^(?:c|ctx|context|req|request|event|opts|\{[\s\S]*\bnext\b[\s\S]*\})$/.test(p)))) return middlewareFunction(file, made, depth, more, [...before, ...madeFrom(skel, fn, at)]);
       // return createMiddleware(async (c, next) => ...), return jwt({ secret })
       const call = !made && skel.slice(at).match(/^[A-Za-z_$][\w$.]*\s*(?:<[^()]*>\s*)?\(/);
       if (call && !/^(?:await|resolve)\b|(?:^|\.\s*)next\b/.test(call[0]) && paramsOf(skel, fn).length < 2 && !paramsOf(skel, fn).some(p => /^(?:c|ctx|context|event|opts|input|\{[\s\S]*\bresolve\b[\s\S]*\})$/.test(p))) {
@@ -519,7 +548,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     const choice = skel.slice(from, to).match(/^\s*(?:\{\s*return\s+)?\(?(!\s*)?\(?\s*(?:req|request|ctx|c)\s*\??\.\s*([\w$.?\s]+?)\s*(?:\(\s*\)\s*)?\)?\s*\?(?![.?])\s*([^?:]*?)\s*:\s*([^?:]*?)\s*;?\s*\}?\s*$/);
     if (choice && CALLER_WORD.test(choice[2].replace(/[\s?]/g, ''))) {
       const [passes, refuses] = choice[1] ? [choice[4], choice[3]] : [choice[3], choice[4]];
-      if (/^(?:next\s*\(\s*\)|[\w$]+\s*\(\s*req\s*,\s*res\s*(?:,\s*next\s*)?\))$/.test(passes) && /\b40[13]\b|\bredirect\s*\(/.test(refuses)) return { state: 'checked' };
+      if (/^(?:next\s*\(\s*\)|[\w$]+\s*\(\s*req\s*,\s*res\s*(?:,\s*next\s*)?\))$/.test(passes) && /\b40[13]\b|\bredirect\s*\(/.test(refuses)) return { state: 'checked', own: true };
     }
     // if (req.user && (await allowed(req.user))) return next(); return res.status(403).end();
     const steps = paramsOf(skel, fn).length === 3 ? guestBranches(skel.slice(from, to)) : [];
@@ -530,12 +559,12 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       const byCall = (s) => /^\s*!\s*[\w$]+(?:\s*\??\.\s*length)?\s*$/.test(s.test);
       const rest = skel.slice(from, to).slice(Math.max(...steps.map(s => s.index + s.length)));
       const refusal = code.slice(to - rest.length, to);
-      if (onward1.every(s => signedIn(s) || byCall(s)) && onward1.some(signedIn) && /\b40[13]\b|\bredirect\s*\(|\bthrow\b/.test(refusal)) return { state: 'checked', byCall: onward1.some(byCall) };
+      if (onward1.every(s => signedIn(s) || byCall(s)) && onward1.some(signedIn) && /\b40[13]\b|\bredirect\s*\(|\bthrow\b/.test(refusal)) return { state: 'checked', own: true, byCall: onward1.some(byCall) };
     }
     // if (!req.loggedIn) { return notAllowed(req, res); } next();  who has no user never gets to next()
     for (const { index, test, branch } of steps) {
       if (!SIGNED_IN.test(test) || /(?<![\w$.])next\b/.test(skel.slice(from, from + index)) || /(?<![\w$.])next\b/.test(branch)) continue;
-      if (/\breturn\b[^;{}]*;?\s*\}?\s*$/.test(branch) && /(?<![\w$.])res\b/.test(branch)) return { state: 'checked' };
+      if (/\breturn\b[^;{}]*;?\s*\}?\s*$/.test(branch) && /(?<![\w$.])res\b/.test(branch)) return { state: 'checked', own: true };
     }
     // handle = (input) => handleRequest(input): the hook is that function
     const given = paramsOf(skel, fn)[0];
@@ -551,13 +580,13 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     const covers = pathScope(skel.slice(from, to), text, moduleList);
     if (verdict.checked) {
       const lets = letsPast(skel.slice(from, to).replace(OPTS_NEXT, x => ' '.repeat(x.length)));
-      return lets === 'all' ? { state: 'open' } : lets === 'some' ? { state: 'partly', covers, doubted: true } : { state: 'checked', covers, leaves: methodsLeftOut(skel.slice(from, to), text, GOES_ON) };
+      return lets === 'all' ? { state: 'open' } : lets === 'some' ? { state: 'partly', covers, doubted: true, own: true } : { state: 'checked', covers, leaves: methodsLeftOut(skel.slice(from, to), text, GOES_ON), own: true, helper: verdict.helper };
     }
     // if (!req.auth) return next(); before the doubtful check: nobody has to sign in for it
     if (verdict.doubt && letsPast(skel.slice(from, to).replace(OPTS_NEXT, x => ' '.repeat(x.length))) === 'all') return { state: 'open' };
     // Path conditions make a check conditional, which `covers` already describes
     if (verdict.doubt && covers) return { state: 'checked', covers };
-    if (verdict.doubt) return { state: 'partly', why: verdict.doubt, doubted: true };
+    if (verdict.doubt) return { state: 'partly', why: verdict.doubt, doubted: true, own: true };
     // What runs after next() is about the answer, not about the caller
     const last = Math.max(...[...skel.slice(from, to).replace(OPTS_NEXT, x => ' '.repeat(x.length)).matchAll(/(?<![\w$.])(?:next|resolve)(?![\w$:])/g)].map(m => m.index), -1);
     // return requireUser()(c, next)
@@ -569,19 +598,20 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       if (inner.state === 'checked' && early) return { state: /verif|valid|authenticat/i.test(skel.slice(from, at)) ? 'checked' : 'partly', covers };
       if (inner.state !== 'open') return inner;
     }
-    const before = last === -1 ? to - from : last;
+    const upTo = last === -1 ? to - from : last;
     let said = text;
     for (const m of skel.slice(from, to).matchAll(LOGGED)) said = said.slice(0, m.index) + blanked(m[0]) + said.slice(m.index + m[0].length);
     // It hands the request to something else, or answers it
-    if (last === -1 && paramsOf(skel, fn).length > 1 && !(inHook && fn.async && leavesReplyAlone(skel.slice(from, to), paramsOf(skel, fn)[1]))) return { state: 'other' };
+    if (last === -1 && paramsOf(skel, fn).length > 1 && !(inHook && fn.async && leavesReplyAlone(skel.slice(from, to), paramsOf(skel, fn)[1]))) return { state: 'other', own: inHook };
     // if (ctx.user && ctx.user.blocked) { ctx.status = 403; return; }: a guest never gets in there
     const guest = withoutSignedIn(skel.slice(from, to));
     if (guest !== skel.slice(from, to)) said = said.split('').map((c, i) => (guest[i] === skel[from + i] ? c : guest[i])).join('');
-    if (REFUSES.test(said.slice(0, before)) && CALLER.test(skel.slice(from, from + before))) return { state: 'partly', covers };
+    if (REFUSES.test(said.slice(0, upTo)) && CALLER.test(skel.slice(from, from + upTo))) return { state: 'partly', covers, own: true };
+    if (REFUSES.test(said.slice(0, upTo)) && CONTEXT_CALLER.test(said.slice(0, upTo))) return { state: 'partly', covers, own: true, orOpen: true };
     // It answers "not signed in" to somebody, on grounds that could not be read
-    if (/\bUNAUTHORIZED\b|\bUnauthorized\w*\s*\(|\bstatus\w*\s*[(:=]\s*401\b/.test(said.slice(0, before))) return { state: 'partly', covers };
+    if (/\bUNAUTHORIZED\b|\bUnauthorized\w*\s*\(|\bstatus\w*\s*[(:=]\s*401\b/.test(said.slice(0, upTo))) return { state: 'partly', covers, own: true };
     // Nothing here looks like a check, but it may turn somebody away in a form not known here
-    return paramsOf(skel, fn).length === 3 && !turnsNobodyAway(skel.slice(from, to)) ? { state: 'open', unsure: true } : { state: 'open' };
+    return paramsOf(skel, fn).length === 3 && !turnsNobodyAway(skel.slice(from, to)) ? { state: 'open', unsure: true, own: /\b40[13]\b|\bunauthori[sz]ed\b|\breject\s*\(/i.test(said) && /\b(?:headers?|cookies|authorization|sessions?)\b|jwt|token|\breq(?:uest)?\s*\.\s*(?:user|header|get)\b/i.test(skel.slice(from, to)) } : { state: 'open' };
   };
   const argsEnd = (skel, open) => { const args = argsOf(skel, open); return (args.length ? args[args.length - 1][1] : open + 1) + 1; };
 
@@ -677,6 +707,9 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     if (spread) return expression(file, from + spread, to, depth + 1, more);
     const text = skel.slice(from, to).trim();
     if (!text || depth > 5) return { state: 'other' };
+    if (text[0] === '(' && closeOf(skel, from) >= to - 1) return expression(file, from + 1, closeOf(skel, from), depth + 1, more);
+    const either = sometimes(file, from, to, depth, more);
+    if (either) return either;
     if (text[0] === '[') return all(argsOf(skel, skel.indexOf('[', from)).map(([a, b]) => expression(file, a, b, depth + 1, more)));
     if (extraAuth && extraAuth.test(text)) return { state: 'checked' };
     const fn = functionAt(skel, from);
@@ -700,10 +733,18 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     const callee = head[1].replace(/[\s?]+/g, '');
     const open = head[3] ? skel.indexOf('(', skel.indexOf(head[1], from) + head[1].length) : -1;
     const args = open === -1 ? [] : argsOf(skel, open);
-    const own = code.slice(from, to);
+    let own = code.slice(from, to);
+    // expressjwt(options), with const options = { credentialsRequired: false }
+    for (const [a, b] of args) {
+      const name = skel.slice(a, b).trim();
+      const value = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)?$/.test(name) ? names.valueOf(file, name, a) : null;
+      if (value && getSkeleton(value.file)[value.from] === '{') own += ` ${getCode(value.file).slice(value.from, value.to)}`;
+    }
     const [first, ...members] = callee.split('.');
 
     const packaged = names.packagesOf(file).get(first);
+    // asyncHandler(async (req, res, next) => ...) of a package: errors go to next()
+    if (packaged && /^(?:express_?)?(?:async_?(?:handler|wrap(?:per)?|middleware|error\w*)|catch_?(?:async|errors?)\w*|wrap_?async|try_?catch)$/i.test(callee) && args.length === 1 && functionAt(skel, args[0][0])) return { where: null, ...expression(file, ...args[0], depth + 1, more) };
     if (packaged && !names.bindingsOf(file).has(first)) {
       const known = packages({ ...packaged, name: packaged.name === '*' || packaged.name === null ? members[0] || packaged.name : packaged.name }, own);
       if (known === 'inner') return all(args.map(([a, b]) => expression(file, a, b, depth + 1, more)));
@@ -713,24 +754,39 @@ export function createJsGuards(project, { packages = () => null, identities = ca
         return all(parts.flatMap(c => argsOf(skel, c.open)).map(([a, b]) => expression(file, a, b, depth + 1, more)));
       }
       if (known === 'any') return any(args.map(([a, b]) => expression(file, a, b, depth + 1, more)));
-      if (known) return optsOut(own) ? { state: 'open' } : { state: known, unless: unlessPaths(own) };
+      if (known) return optsOut(own) ? { state: 'open', optedOut: true } : { state: known, unless: unlessPaths(own) };
       // '../init', '@/lib/x': a file of the project that could not be found says nothing
       if (!AUTH_WORD.test(`${packaged.spec} ${callee}`) && !/^(?:\.|[@~#$]\/|~|#)/.test(packaged.spec)) return { state: 'open' };
     }
-    if (optsOut(own) || HARMLESS_NAME.test(callee)) return { state: 'open' };
+    // import { clerkMiddleware as auth } from '@clerk/express'
+    if (optsOut(packaged?.name && packaged.name !== '*' ? own.replace(first, packaged.name) : own)) return { state: 'open', optedOut: true };
+    if (HARMLESS_NAME.test(callee)) return { state: 'open' };
     // isAuthed.unstable_pipe(({ ctx, next }) => ...): both run
     if (/^(?:unstable_)?pipe$/.test(members[members.length - 1] || '') && open !== -1) {
       const until = from + skel.slice(from).search(/\.\s*(?:unstable_)?pipe\b/);
       return all([expression(file, from, until, depth + 1, more), ...args.map(([a, b]) => expression(file, a, b, depth + 1, more))]);
     }
+    // fastify.auth([verifyJwt, verifyApiKey]) of @fastify/auth: one of them is enough, unless told otherwise
+    if (inHook && /^auth$/.test(members.at(-1) || '') && args.length && skel[args[0][0]] === '[') {
+      const list = argsOf(skel, args[0][0]).map(([a, b]) => expression(file, a, b, depth + 1, more));
+      return /\brelation\s*:\s*['"`]and\b/.test(own) ? all(list) : any(list);
+    }
     if (members.length < 4) {
-      const value = names.valueOf(file, callee, from);
+      const value = names.valueOf(file, callee, from) || (inHook && members.length ? decoration(members.at(-1)) : null);
       if (value) {
         const key = `${inHook ? 'hook ' : ''}${relOf(value.file)}:${value.from}`;
         if (!memo.has(key)) {
           memo.set(key, { state: 'other' }); // recursion
           const made = (value.method ? methodAt : functionAt)(getSkeleton(value.file), value.from);
-          memo.set(key, made ? middlewareFunction(value.file, made, depth + 1, more) : expression(value.file, value.from, value.to, depth + 1, more));
+          // Read afresh (depth 0): what is kept here must not depend on where it was asked for first
+          nested++;
+          memo.set(key, nested > 30 ? { state: 'other' } : made ? middlewareFunction(value.file, made, 0, more) : expression(value.file, value.from, value.to, 0, more));
+          nested--;
+          // let requireAuth = check; if (process.env.OPEN) requireAuth = (req, res, next) => next();
+          const there = getSkeleton(value.file);
+          const again = value.file === file && !members.length && new RegExp(`\\b(?:let|var)\\s+${escapeRe(first)}(?![\\w$])`).test(there)
+            ? [...there.matchAll(new RegExp(`(?<![\\w$.]|\\b(?:let|var)\\s{1,3})${escapeRe(first)}\\s*=(?![=>])\\s*`, 'g'))].map(m => m.index + m[0].length) : [];
+          if (/^(?:checked|partly)$/.test(memo.get(key).state) && again.some(at => expression(file, at, expressionEnd(there, at), depth + 1, more).state !== 'checked')) memo.set(key, { state: 'partly', doubted: true, why: `${first} is set again, to something that does not check the caller` });
         }
         const verdict = memo.get(key);
         // requireAuth() that was read, but whose check has a form not known here
@@ -738,12 +794,20 @@ export function createJsGuards(project, { packages = () => null, identities = ca
         if (!args.length && verdict.byCall) return { ...verdict, state: 'partly', why: `${callee} lets everyone pass under a condition that could not be read` };
         if (passes === 'open') return { state: 'open' };
         if (passes) return { ...verdict, state: 'partly', why: `${callee}() lets everyone pass for some of its arguments, and what it is given here could not be read` };
-        if (verdict.state === 'partly' && !verdict.doubted && isAuthName(callee)) return { ...verdict, state: 'checked', byName: true, unless: unlessPaths(own) };
         if (verdict.state !== 'other') {
           // A function made for this call: requireRole('admin'), or a wrapper around an inline function
           if (verdict.state === 'open' && args.length) {
             const inner = all(args.filter(([a]) => functionAt(skel, a)).map(([a, b]) => expression(file, a, b, depth + 1, more)));
             if (inner.state !== 'open') return inner;
+          }
+          // requireAuth(false), of a function that checks `if (required && !req.user)`
+          const off = verdict.state === 'checked' ? args.flatMap(([a, b], i) => /^(?:false|null|undefined|0)$/.test(skel.slice(a, b).trim()) ? [i] : []) : [];
+          const fn = off.length ? (value.method ? methodAt : functionAt)(getSkeleton(value.file), value.from) : null;
+          if (fn) {
+            switchedOff = off.map(i => paramsOf(getSkeleton(value.file), fn)[i]).filter(Boolean);
+            const other = middlewareFunction(value.file, fn, depth + 1, more);
+            switchedOff = [];
+            if (other.state !== 'checked') return { ...other, state: 'partly', doubted: true, where: value.file === file ? null : relOf(value.file) };
           }
           return { ...leavingOut(file, open, verdict), unless: unlessPaths(own), where: value.file === file ? null : relOf(value.file) };
         }
@@ -756,6 +820,50 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     if (NOT_AUTH_MIDDLEWARE.test(text)) return { state: 'open' };
     if (isAuthName(callee)) return { state: 'checked', unless: unlessPaths(own), byName: true };
     return { state: 'other' };
+  };
+
+  /**
+   * process.env.AUTH ? requireAuth : (req, res, next) => next(), enabled && requireAuth, [requireAuth].filter(() => enabled):
+   * a guard that is there under a condition only; null when there is none.
+   */
+  const sometimes = (file, from, to, depth, more) => {
+    const skel = getSkeleton(file);
+    if (!/[?&|]|\]\s*\.\s*filter/.test(skel.slice(from, to)) || functionAt(skel, from)) return null;
+    const doubtful = (v) => /^(?:checked|partly)$/.test(v.state) ? { state: 'partly', doubted: true, where: null, why: `${skel.slice(from, to).trim().replace(/\s+/g, ' ').slice(0, 60)} is a check only under a condition` } : v;
+    const list = skel[from] === '[' ? closeOf(skel, from) + 1 : 0;
+    if (list && /^\s*\.\s*filter\s*\(/.test(skel.slice(list, to))) return /^\s*\.\s*filter\s*\(\s*Boolean\s*\)\s*$/.test(skel.slice(list, to)) ? expression(file, from, list, depth + 1, more) : doubtful(expression(file, from, list, depth + 1, more));
+    const marks = ternary(skel, from, to);
+    if (marks) {
+      const both = [[marks[0] + 1, marks[1]], [marks[1] + 1, to]].map(([a, b]) => expression(file, skipSpace(skel, a), b, depth + 1, more));
+      if (both.every(v => v.state === 'checked')) return both[0];
+      const checked = both.find(v => v.state === 'checked') || both.find(v => v.state === 'partly');
+      // On a development machine only
+      if (checked?.state === 'checked' && /\bNODE_ENV\b/.test(skel.slice(from, marks[0]))) return checked;
+      return doubtful(checked || both.find(v => v.state === 'other') || both[0]);
+    }
+    const all = splitTop(skel, from, to, '&&');
+    if (all.length > 1) return doubtful(expression(file, skipSpace(skel, all.at(-1)[0]), all.at(-1)[1], depth + 1, more));
+    return null;
+  };
+
+  /** fastify.decorate('authenticate', async (request, reply) => { ... }): what the name stands for, when the project says it once. */
+  let decorations = null;
+  const decoration = (name) => {
+    if (!decorations) {
+      decorations = new Map();
+      for (const file of project?.filesByRel?.values?.() || []) {
+        if (!JS_EXTS.has(file.ext) || isTestSource(file.relative)) continue;
+        const skel = getSkeleton(file) || '';
+        if (!/\.\s*decorate\b/.test(skel)) continue;
+        for (const m of skel.matchAll(/\.\s*decorate\s*(?:<[^()]*>\s*)?\(/g)) {
+          const [key, value] = argsOf(skel, m.index + m[0].length - 1);
+          const text = key && names.textOf(file, ...key);
+          if (text && value) decorations.set(text, [...(decorations.get(text) || []), { file, from: value[0], to: value[1] }]);
+        }
+      }
+    }
+    const found = decorations.get(name);
+    return found?.length === 1 ? found[0] : null;
   };
 
   /** Middleware that runs one after the other: one check is enough. */
@@ -879,11 +987,13 @@ export function createJsGuards(project, { packages = () => null, identities = ca
   /** Judges a hook that lets a request on by returning nothing: Nitro's server/middleware, onRequest, beforeLoad. */
   const hook = (file, fn, options = {}) => {
     const skel = getSkeleton(file).slice(fn.from, fn.to + 1);
-    const verdict = body(file, fn.from, fn.to + 1, options);
+    const verdict = body(file, fn.from, fn.to + 1, { ...options, flow: false });
     const covers = pathScope(skel, getCode(file).slice(fn.from, fn.to + 1));
     if (verdict.checked) {
       const goesOn = options.goesOn?.test(skel) ? options.goesOn : GOES_ON.test(skel) ? GOES_ON : LEAVES;
       const lets = letsPast(skel, goesOn);
+      const around = lets === 'all' ? null : wayAround({ file, skel, code: getCode(file).slice(fn.from, fn.to + 1), base: fn.from, project, goal: 'end', callers: options.more, trusted: trustedName(verdict.helper), everyPath: !covers });
+      if (around?.why) return { state: 'partly', covers, doubted: true, why: `${relOf(file)}:${lineAt(getCode(file), around.at)} lets a request go on without a caller being known` };
       return lets === 'all' ? { state: 'open' } : { state: lets === 'some' ? 'partly' : 'checked', covers, leaves: methodsLeftOut(skel, getCode(file).slice(fn.from, fn.to + 1), goesOn) };
     }
     if (verdict.doubt) return { state: covers ? 'checked' : 'partly', covers, ...(covers ? {} : { why: verdict.doubt }) };

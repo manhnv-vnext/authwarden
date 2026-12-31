@@ -2,6 +2,7 @@ import { hollowGuards } from './hollowGuards.js';
 import { lineAt } from '../utils/fileContext.js';
 import { IF_SIGNED_IN, bodyEnforces, swallowingTries, withoutSignedIn } from './authContext.js';
 import { helperAuth, firstWrite } from './helperAuth.js';
+import { wayAround } from './jsFlow.js';
 
 /**
  * Judges the body of a JavaScript / TypeScript handler or middleware: does it turn every caller
@@ -19,7 +20,7 @@ import { helperAuth, firstWrite } from './helperAuth.js';
  */
 export function createBodyJudge(file, code, project, extraAuth, { follow = true } = {}) {
   const helpers = follow ? helperAuth(project, extraAuth) : null;
-  return (skel, text, start, options = {}) => {
+  const judgeBody = (skel, text, start, options = {}) => {
     const verdict = { checked: false, helper: null, late: null, doubt: null, floating: null };
     let helper = null;
     const judge = (part, more = {}) => {
@@ -63,4 +64,15 @@ export function createBodyJudge(file, code, project, extraAuth, { follow = true 
     else verdict.doubt = `the database write on line ${line()} runs in a catch or finally block, also when the auth check has failed`;
     return verdict;
   };
+  if (!follow || !project) return judgeBody;
+  return (skel, text, start, options = {}) => {
+    const verdict = judgeBody(skel, text, start, options);
+    if (!verdict.checked || options.flow === false) return verdict;
+    // A check is there: is there a way around it?
+    const around = wayAround({ file, skel, code: text, base: start, goal: options.flow || 'work', project, callers: options.identities, trusted: trustedName(verdict.helper) });
+    if (!around?.why) return verdict;
+    return { ...verdict, checked: false, helper: null, doubt: `line ${lineAt(code, around.at)} ${around.why} without a caller being known` };
+  };
 }
+
+export const trustedName = (helper) => new Set(helper ? [helper.replace(/\(.*$/, '')] : []);

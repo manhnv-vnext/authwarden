@@ -62,7 +62,7 @@ export function scanFeathers(files, ctx) {
       const inner = call && made && functionAt(text, fn.from + made[0].length);
       if (inner && inner.to <= fn.to + 1) fn = inner;
       if (fn && paramsOf(text, fn).length === 1) {
-        const v = guards.body(value.file, fn.from, fn.to + 1, { more: CALLERS });
+        const v = guards.body(value.file, fn.from, fn.to + 1, { more: CALLERS, flow: 'end' });
         verdict = { ...verdict, state: v.checked ? 'checked' : v.doubt ? 'partly' : 'open', why: v.doubt };
       }
     }

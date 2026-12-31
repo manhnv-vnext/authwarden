@@ -109,7 +109,7 @@ export function scanMoleculer(files, ctx) {
       const fn = from === -1 ? null : methodAt(text, from) || functionAt(text, from + start[0].length);
       // user = await ctx.call('users.resolveToken', { token }): in this method, who is looked up is the caller
       const found = fn ? [...text.slice(fn.from, fn.to).matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?![=>])\s*await\b[^;\n]*\(/g)].map(m => m[1].replace(/\$/g, '\\$')) : [];
-      const v = fn ? guards.body(made, fn.from, fn.to + 1, { more: [...CALLERS, ...found.map(n => `${n}(?![\\w$])`)] }) : null;
+      const v = fn ? guards.body(made, fn.from, fn.to + 1, { more: [...CALLERS, ...found.map(n => `${n}(?![\\w$])`)], flow: 'end' }) : null;
       judged.set(key, { state: v?.checked ? 'checked' : v?.doubt || !v ? 'partly' : 'open', why: v?.doubt, line, file: gateway.file });
     }
     return { ...judged.get(key), label: `${name}() of the gateway` };

@@ -10,8 +10,8 @@ import { prefixCovers } from '../authContext.js';
  * Returns (path) => true (checked), false (let through), or null (a condition that could not be read).
  */
 
-const PATH_VALUE = '(?:[\\w$]+(?:\\(\\s*[\\w$]*\\s*\\))?\\s*\\??\\.\\s*)*(?:pathname|path|url|originalUrl|route\\s*\\??\\.\\s*id|routeId)(?![\\w$(])(?:\\s*\\.\\s*pathname)?';
-const MENTIONS_PATH = /\bpathname\b|\broute\s*\??\.\s*id\b|\b(?:c|ctx|req|request|event|context)\s*(?:\.\s*req(?:uest)?\s*)?\.\s*(?:path|url|originalUrl)\b|\bgetRequestURL\s*\(/;
+const PATH_VALUE = '(?:[\\w$]+(?:\\(\\s*[\\w$]*\\s*\\))?\\s*\\??\\.\\s*)*(?:pathname|path|url|originalUrl|routerPath|route\\s*\\??\\.\\s*id|routeId)(?![\\w$(])(?:\\s*\\.\\s*pathname)?';
+const MENTIONS_PATH = /\bpathname\b|\brouteOptions\s*\??\.\s*url\b|\brouterPath\b|\broute\s*\??\.\s*id\b|\b(?:c|ctx|req|request|event|context)\s*(?:\.\s*req(?:uest)?\s*)?\.\s*(?:path|url|originalUrl)\b|\bgetRequestURL\s*\(/;
 const TURNS_AWAY = /\bthrow\b|\bredirect\w*\s*\(|\b40[13]\b|\bunauthori[sz]ed\b/i;
 const PASSES_ON = /^\s*\{?\s*(?:return\s+)?(?:await\s+)?(?:next|resolve|handler)\s*\(|^\s*\{?\s*return\s*;?\s*\}?\s*$/;
 
@@ -42,7 +42,7 @@ export function pathScope(skel, code, listOf = () => null) {
   const names = new Map();
   const values = new Set();
   for (const m of code.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]+)?=(?![=>])\s*([^;\n]*(?:\n\s*[.?|&][^;\n]*)*)/g)) {
-    if (new RegExp(`^(?:new\\s+URL\\s*\\([^)]*\\)\\s*\\.\\s*pathname|${PATH_VALUE})\\s*$`).test(m[2].trim())) values.add(m[1]);
+    if (new RegExp(`^(?:new\\s+URL\\s*\\([^)]*\\)\\s*\\.\\s*pathname|${PATH_VALUE})\\s*(?:(?:\\?\\?|\\|\\|)\\s*(['"\`])\\1)?\\s*$`).test(m[2].trim())) values.add(m[1]);
     else if (MENTIONS_PATH.test(m[2]) || [...values].some(v => new RegExp(`\\b${v}\\b`).test(m[2]))) names.set(m[1], m[2]);
   }
   const value = `(?:${[PATH_VALUE, ...[...values].map(v => `\\b${v.replace(/\$/g, '\\$')}\\b`)].join('|')})`;
@@ -67,6 +67,7 @@ export function pathScope(skel, code, listOf = () => null) {
     // `${base}/api`: the base path of the app is not part of the route
     const add = (not, kind, text) => tests.push({ negated: Boolean(not), kind, value: text.replace(/^\$\{[^}]*\}(?=\/|$)/, '') || '/' });
     for (const t of cond.matchAll(new RegExp(`(!\\s*\\(?\\s*)?${value}\\s*\\??\\.\\s*startsWith\\s*\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) add(t[1], 'prefix', t[2]);
+    for (const t of cond.matchAll(new RegExp(`(!\\s*\\(?\\s*)?${value}\\s*\\??\\.\\s*endsWith\\s*\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) add(t[1], 'suffix', t[2]);
     for (const t of cond.matchAll(new RegExp(`${value}\\s*(===?|!==?)\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) add(t[1][0] === '!', 'exact', t[2]);
     for (const [name, list] of arrays) {
       const some = cond.match(new RegExp(`(!\\s*\\(?\\s*)?\\b${name}\\s*\\.\\s*some\\s*\\([^)]*=>[\\s\\S]*?\\.\\s*startsWith`));
@@ -89,8 +90,10 @@ export function pathScope(skel, code, listOf = () => null) {
     }
   }
   if (!gates.length && !exempts.length && !spared.length && !unsure.length && !unread && !byList) return null;
-  const hits = (t, path) => t.kind === 'exact' ? path === t.value : prefixCovers(t.value, path) || (t.value.endsWith('/') && path.startsWith(t.value));
+  const hits = (t, path) => t.kind === 'suffix' ? path.endsWith(t.value) : t.kind === 'exact' ? path === t.value : prefixCovers(t.value, path) || (t.value.endsWith('/') && path.startsWith(t.value));
   const covers = (path) => {
+    // endsWith('.json'): a caller who chooses the end of the path chooses the answer
+    if ([...exempts, ...gates, ...spared].some(t => t.kind === 'suffix') && /(?:[:*][^/]*|\}|\])$/.test(path)) return null;
     if (exempts.some(t => hits(t, path))) return false;
     if (gates.some(t => hits(t, path))) return true;
     if (unsure.some(t => hits(t, path))) return null;
