@@ -442,6 +442,6 @@ export async function runScan(targetPath = '.', options = {}) {
   }, {
     // For comparisons, in no report: engines that failed, and the files whose routes were looked for
     unread: { value: (authCtx.failed || []).map(f => f.engine) },
-    seen: { value: new Set(files.filter(f => !isPacked(f)).map(f => f.relative.replace(/\\/g, '/'))) }
+    seen: { value: new Set(files.filter(f => !isPacked(f) && !readText(f)?.includes('\0')).map(f => f.relative.replace(/\\/g, '/'))) }
   });
 }

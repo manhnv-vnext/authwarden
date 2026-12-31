@@ -19,11 +19,18 @@ const codeLinesCache = new WeakMap();
 const skeletonLinesCache = new WeakMap();
 
 /** Returns file content, or null when unreadable. Cached per file object. */
+/** UTF-8, or UTF-16 as Visual Studio may save it, which has a mark in front. */
+export function decode(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.toString('utf16le', 2);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2, bytes.length - bytes.length % 2)).swap16().toString('utf16le');
+  return bytes.toString('utf8');
+}
+
 export function readText(file) {
   if (textCache.has(file)) return textCache.get(file);
   let content = null;
   try {
-    content = fs.readFileSync(file.path, 'utf8');
+    content = decode(fs.readFileSync(file.path));
   } catch {
     content = null;
   }

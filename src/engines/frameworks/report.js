@@ -15,6 +15,7 @@ export const joinUrl = (...parts) => ('/' + parts.filter(Boolean).join('/')).rep
  *     limited  false when no rate limit covers the route: reported for sign-in paths
  *     open     true when the code is named after signing in or the like: public by design
  *     harmless true when there is nothing to protect, e.g. a redirect: listed, never reported
+ *     behind   [{ file, from, to }]: where the routers in front of it say what they ask for, see routes/requirements.js
  *     about    what the path is judged by when it says more than the address does, e.g. the name of an action
  *     mutates  whether the route changes state; from the method when left out
  */
@@ -23,7 +24,7 @@ export function createReporter(ctx) {
   const listed = new Set();
   const reported = new Set();
   const doubts = new Map(); // a middleware that could not be judged -> { finding, more }
-  const route = ({ file, line, framework, method, path, auth, evidence, note = '', fix, mutates = MUTATING_METHODS.has(method), limited = true, open: byDesign = false, harmless = false, about = path }) => {
+  const route = ({ file, line, framework, method, path, auth, evidence, note = '', fix, mutates = MUTATING_METHODS.has(method), limited = true, open: byDesign = false, harmless = false, about = path, behind = [] }) => {
     // /api/rpc/*: it only hands the request to a router whose procedures are listed one by one
     const served = auth === 'unprotected' && ctx.mountFiles?.get(file);
     if (served && served !== framework && /\*|\.\.\./.test(path)) {
@@ -35,7 +36,7 @@ export function createReporter(ctx) {
     const id = `${rel}:${line}:${method}:${path}:${auth}`;
     if (listed.has(id)) return;
     listed.add(id);
-    if (Array.isArray(ctx.routes)) ctx.routes.push({ method, path, line, framework, file: rel, auth, evidence });
+    if (Array.isArray(ctx.routes)) ctx.routes.push({ method, path, line, framework, file: rel, auth, evidence, ...(behind.length ? { behind } : {}) });
     if (!limited && method === 'POST' && isLoginPath(path)) {
       findings.push({
         ruleId: 'AUTH-006',

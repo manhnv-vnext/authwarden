@@ -1106,6 +1106,8 @@ function collectPyIncludes(files, pyDependencies) {
         doubt: listed || inherited ? null : pyDependencies.mayNeedUser(file, list, 'list', o) || receiver?.doubt || null,
         prefix,
         parent: m[1] ? `${rel(file)}#${m[1]}` : null,
+        said: list,
+        behind: [{ file, from: o, to: c }, ...(receiver ? [{ file, from: receiver.args[0], to: receiver.args[1] }] : [])],
         evidence: listed || !inherited ? `include_router dependencies (${rel(file)})` : `router dependencies on ${m[1]} (${rel(file)})`
       });
     }
@@ -1130,7 +1132,9 @@ function collectPyIncludes(files, pyDependencies) {
     const own = same ? list[0].prefix : null;
     const prefix = same ? ((parent?.prefix || '') + (sameParent ? prefixAt(list[0].parent) : '') + (own || '')) || null : null;
     const ownGuard = list.every(x => x.guarded);
-    const value = { ownPrefix: own, guarded: ownGuard || Boolean(parent?.guarded), doubt: list.every(x => x.guarded || x.doubt) ? list.find(x => x.doubt)?.doubt || null : parent?.doubt || null, prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
+    // Included in two places: only what both of them ask for
+    const behind = list.every(x => x.said === list[0].said) ? [...list[0].behind, ...(parent?.behind || [])] : [];
+    const value = { behind, ownPrefix: own, guarded: ownGuard || Boolean(parent?.guarded), doubt: list.every(x => x.guarded || x.doubt) ? list.find(x => x.doubt)?.doubt || null : parent?.doubt || null, prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
     out.set(key, value);
     return value;
   };

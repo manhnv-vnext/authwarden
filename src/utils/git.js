@@ -82,7 +82,7 @@ export function getGitChangedFiles(repoDir, { stagedOnly = false } = {}) {
 }
 
 /** Where a directory stands in its repository: { root, prefix }, with prefix '' or 'packages/api/'. Null outside one. */
-function placeOf(targetDir) {
+export function placeOf(targetDir) {
   try {
     const root = repositoryOf(targetDir);
     const rel = root && path.relative(root, fs.realpathSync(path.resolve(targetDir))).split(path.sep).join('/');
@@ -210,7 +210,7 @@ export function changedSince(targetDir, commit, { staged = false } = {}) {
 }
 
 /**
- * What `authwarden gate` compares with: { ref }, { first } when nothing came before, or { error }. An error is better than a comparison
+ * What `authwarden gate` compares with: { ref } (`uncommitted`: that is where HEAD is), { first } when nothing came before, or { error }. An error is better than a comparison
  * with the wrong commit, which would let a change through or block it for what others did.
  */
 export function findGateBase(targetDir, asked = null, env = process.env) {
@@ -241,10 +241,14 @@ export function findGateBase(targetDir, asked = null, env = process.env) {
     const told = [event.repository?.default_branch, env.CI_DEFAULT_BRANCH].filter(b => typeof b === 'string' && b);
     const usual = ['main', 'master', 'develop', 'trunk'];
     const remote = (b) => `origin/${b}`;
+    if (told.length && !told.flatMap(b => [remote(b), b]).some(commitOf)) return { error: `The default branch "${told[0]}" is not here, so where this one began could not be told. ${history}` };
     ref = [...told.map(remote), 'origin/HEAD', ...usual.map(remote), ...told, ...usual].find(commitOf);
   }
   if (!ref) {
     const current = ask('symbolic-ref', '--short', '-q', 'HEAD');
+    // git clone --single-branch: there are others, and one of them is what this one will be merged into
+    const only = /^\+?refs\/heads\/([^*:]+):/.exec(ask('config', '--get', 'remote.origin.fetch') || '')?.[1];
+    if (only) return { error: `This clone has only the branch "${only}", so where it began could not be told. Get the others with: git remote set-branches origin "*" && git fetch. Or name what to compare with, such as --base HEAD^ for the last commit.` };
     const others = (ask('for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes') || '').split('\n')
       .map(r => r.replace(/^refs\/(?:heads|remotes\/[^/]+)\//, '')).filter(r => r && r !== current);
     if (others.length) return { error: 'Which branch this one will be merged into could not be told. Name it with --base.' };
@@ -253,15 +257,18 @@ export function findGateBase(targetDir, asked = null, env = process.env) {
   const fork = ask('merge-base', commitOf(ref), head);
   if (!fork) return { error: `"${ref}" and HEAD have no commit in common here. ${history}` };
   if (request && fork === head) return { error: `HEAD has nothing that "${ref}" does not have, so the change to judge is not checked out. With pull_request_target, check out the head of the pull request.` };
-  if (asked || fork !== head || ask('status', '--porcelain', '-uall') !== '') return { ref };
+  if (asked || fork !== head) return { ref };
 
-  // On the main branch itself, everything committed: what was pushed last, otherwise the last commit
+  // On the main branch itself: what was pushed last. In CI a changed or new file is only what an earlier step has left
   const pushed = env.CI_COMMIT_BEFORE_SHA || event.before;
   if (typeof pushed === 'string' && /^(?!0+$)[0-9a-f]{40,64}$/.test(pushed)) {
     if (commitOf(pushed) && ask('merge-base', pushed, head)) return { ref: pushed };
     return { error: `The commit before this push (${pushed.slice(0, 7)}) is not here. ${history} After a forced push, name a commit with --base.` };
   }
+  // What is not committed yet, otherwise the last commit
+  const isDirty = ask('status', '--porcelain', '-uall') !== '';
+  if (isDirty && !pushed && env.GITHUB_ACTIONS !== 'true') return { ref, uncommitted: true };
   if (commitOf('HEAD^')) return { ref: 'HEAD^' };
   if (ask('rev-parse', '--is-shallow-repository') === 'true') return { error: `The commit before this one is not here. ${history}` };
-  return { first: true };
+  return isDirty ? { ref, uncommitted: true } : { first: true };
 }

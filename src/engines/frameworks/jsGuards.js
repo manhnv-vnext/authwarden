@@ -1,4 +1,4 @@
-import { getCode, getSkeleton, isTestSource, lineAt, withText } from '../../utils/fileContext.js';
+import { getCode, getSkeleton, isTestSource, lineAt, regexOf, withText } from '../../utils/fileContext.js';
 import { AUTH_IDENT, askingNames, withoutSignedIn, NON_ENFORCING, unlessPaths, patternBindings, credentialRecords } from '../authContext.js';
 import { NOT_AUTH_MIDDLEWARE } from '../apiAuthScanner.js';
 import { createBodyJudge, trustedName } from '../bodyJudge.js';
@@ -491,8 +491,25 @@ export function createJsGuards(project, { packages = () => null, identities = ca
   };
   asHook.done = new WeakSet();
 
+  /** (req, res, done) => ...: the third parameter is next, whatever its name. It keeps its length, so a name of three letters stays. */
+  const renamed = new Map();
+  const asNext = (file, fn) => {
+    const skel = getSkeleton(file);
+    const params = paramsOf(skel, fn);
+    const name = params[2];
+    if (params.length !== 3 || name === 'next' || !/^[\w$]{4,}$/.test(name) || !/^_?(?:req|request|ctx|context)$/i.test(params[0]) || !/^_?(?:res|response|reply)$/i.test(params[1])) return file;
+    const key = `${relOf(file)}:${fn.from}`;
+    if (!renamed.has(key)) {
+      const use = regexOf(`(?<![\\w$.])${escapeRe(name)}(?![\\w$])`, 'g');
+      const places = [...skel.slice(fn.params[0], fn.to).matchAll(use)].map(m => fn.params[0] + m.index);
+      renamed.set(key, withText(file, (t) => places.reduce((x, at) => x.slice(0, at) + 'next'.padEnd(name.length) + x.slice(at + name.length), t)));
+    }
+    return renamed.get(key);
+  };
+
   /** A function that is a middleware, or that makes one: () => async (c, next) => { ... }. */
-  const middlewareFunction = (file, fn, depth, more, made = []) => {
+  const middlewareFunction = (file0, fn, depth, more, made = []) => {
+    const file = asNext(file0, fn);
     // (err, req, res, next) => ...: it runs when something has gone wrong before, and never else
     if (paramsOf(getSkeleton(file), fn).length === 4 && /^_?e(?:rr(?:or)?|x|xception)?$/i.test(paramsOf(getSkeleton(file), fn)[0])) return { state: 'open' };
     const { own, helper, orOpen, ...verdict } = readMiddleware(file, fn, depth, more, made);
@@ -563,7 +580,11 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     }
     // if (!req.loggedIn) { return notAllowed(req, res); } next();  who has no user never gets to next()
     for (const { index, test, branch } of steps) {
-      if (!SIGNED_IN.test(test) || /(?<![\w$.])next\b/.test(skel.slice(from, from + index)) || /(?<![\w$.])next\b/.test(branch)) continue;
+      if (!SIGNED_IN.test(test) || /(?<![\w$.])next\b/.test(skel.slice(from, from + index))) continue;
+      // return next(createError(401)): Express goes to the error handler. next('route') goes on
+      const turned = /^\s*\{?\s*(?:return\s+next\s*\(([^;{}]*\([^;{}]*\)\s*)\)\s*;?|next\s*\(([^;{}]*\([^;{}]*\)\s*)\)\s*;\s*return\s*;?)\s*\}?\s*$/.exec(branch);
+      if (turned && /^\s*(?:new\s+)?[\w$.]*(?:error|exception|unauthori[sz]ed|forbidden)[\w$]*\s*\(/i.test(turned[1] || turned[2])) return { state: 'checked', own: true };
+      if (/(?<![\w$.])next\b/.test(branch)) continue;
       if (/\breturn\b[^;{}]*;?\s*\}?\s*$/.test(branch) && /(?<![\w$.])res\b/.test(branch)) return { state: 'checked', own: true };
     }
     // handle = (input) => handleRequest(input): the hook is that function

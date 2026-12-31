@@ -15,9 +15,9 @@ inputs:
     required: false
     default: 'false'
   fail-on:
-    description: 'Threshold severity to fail action (critical, high, medium, low, none)'
+    description: 'Threshold severity to fail action (critical, high, medium, low, none). Default: the one in .authwardenrc.json, otherwise high'
     required: false
-    default: 'high'
+    default: ''
   verify:
     description: 'Whether to safely verify detected secrets against live APIs'
     required: false
@@ -31,9 +31,9 @@ inputs:
     required: false
     default: 'false'
   format:
-    description: 'Output format (terminal, html, sarif, markdown, json)'
+    description: 'Output format (terminal, html, sarif, markdown, json). Default: the one in .authwardenrc.json, otherwise terminal'
     required: false
-    default: 'terminal'
+    default: ''
   output:
     description: 'File path to write report'
     required: false
