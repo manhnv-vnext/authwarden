@@ -28,7 +28,7 @@ const REQUEST = { truth: true, type: 'request' };
 
 const CREDENTIAL = /token|api_?key|secret|signature|credential|session|hash|password|hmac|jwt|\bkey$/i;
 const IDENTITY = /user|person|staff|admin|login|logged|auth|account|member|customer|employee|\bu?id$/i;
-const ABOUT_CALLER = /auth|permission|\brole|hasrole|isadmin|allowed|access|privilege|canuser|usercan|signed|signature|\btoken|verifytoken|validtoken|apikey|guest|logged|owner|forbid|deny|denies|gate|polic(?:y|ies)/i;
+const ABOUT_CALLER = /parse_?token|check_?token|auth|permission|\brole|hasrole|isadmin|allowed|access|privilege|canuser|usercan|signed|signature|\btoken|verifytoken|validtoken|apikey|guest|logged|owner|forbid|deny|denies|gate|polic(?:y|ies)/i;
 const MAY_STOP = /^(?:authori[sz]e|deny|denies|guard)|^(?:ensure|check|require|assert|verify|validate|must|abort|enforce)\w*(?:auth|access|permission|role|admin|user|login|signature|token|owner|webhook|allowed|key|secret)/i;
 const WRITES = /^(?:delete|forceDelete|save|saveOrFail|saveQuietly|update|updateOrFail|create|createMany|forceCreate|insert|insertGetId|upsert|increment|decrement|attach|detach|sync|syncWithoutDetaching|destroy|updateOrCreate|updateOrInsert|firstOrCreate|push|truncate|restore|forceFill)$/;
 const STATIC_WRITES = /^(?:create|insert|destroy|updateOrCreate|updateOrInsert|firstOrCreate|upsert|truncate|forceCreate)$/;
@@ -51,9 +51,10 @@ const WP_WRITES = /^(?:(?:add|update|delete)_(?:option|site_option|network_optio
  * cake: the components and the session of CakePHP controllers
  * yii: Yii::$app, its user, and what a Yii controller has
  * laminas: MvcEvent, RouteMatch, the authentication service and identity()
+ * think: the helpers and controllers of ThinkPHP
  * wordpress: { filters(name) } when the code runs in WordPress: the functions the project adds to a filter, null when they cannot be told
  */
-export function createPhpCaller(php, { extraAuth = null, granted = null, wordpress = null, plain = false, yii = false, cake = false, laminas = false } = {}) {
+export function createPhpCaller(php, { extraAuth = null, granted = null, wordpress = null, plain = false, yii = false, cake = false, laminas = false, think = false } = {}) {
   let policies = null;
   /** update(?User $user, ...): a policy or gate that also answers for guests */
   const allowsGuests = (ability) => {
@@ -81,8 +82,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
 
   class Stop extends Error { constructor(outcome) { super('stop'); this.outcome = outcome; } }
   /** Nobody gets past this point: an exception, abort(), or null->something(). */
-  const stop = (st, how) => { throw new Stop({ kind: 'stop', how, asked: true, wrote: st.wrote, doubt: st.doubt }); };
-  const halt = (st, how = 'throw') => { throw new Stop({ kind: 'stop', how, asked: st.asked, wrote: st.wrote, doubt: st.doubt }); };
+  const stop = (st, how) => { throw new Stop({ kind: 'stop', how, asked: true, decided: true, wrote: st.wrote, doubt: st.doubt }); };
+  const halt = (st, how = 'throw') => { throw new Stop({ kind: 'stop', how, asked: st.asked, decided: st.decided, wrote: st.wrote, doubt: st.doubt }); };
 
   // ── running statements ──
   // st = { file, cls, vars, doubt, asked, decided, wrote, signedIn, set, depth, route, out }
@@ -294,7 +295,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       }
       case 'prop': return property(e, st);
       case 'sprop': return yii && e.name === 'app' && /(?:^|\\)(?:Yii|Craft)$/.test(e.cls.v || '') ? { truth: true, type: 'yiiapp' } : CHOICE;
-      case 'const': return e.name === 'class' ? THING : { truth: true, constant: e };
+      case 'const': return e.name === 'class' ? (think && e.cls.k === 'name' && !/^(?:self|static|parent)$/i.test(e.cls.v) ? { ...THING, of: php.resolve(st.file, e.cls.v) } : THING) : { truth: true, constant: e };
       case 'call': return call(e, st);
       case 'mcall': return methodCall(e, st);
       case 'scall': return staticCall(e, st);
@@ -419,7 +420,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     if (cake && e.obj.name === 'this' && e.name === 'Session') return { truth: true, type: 'session' };
     if (cake && e.name === 'action' && st.route?.action && value(e.obj, st).type === 'request') return { truth: true, known: true, v: st.route.action, action: true };
     if (plain && e.name === 'session') return { truth: true, type: 'session' };
-    if (plain && e.name === 'request' && e.obj.name === 'this') return REQUEST;
+    if ((plain || think) && e.name === 'request' && e.obj.name === 'this') return REQUEST;
     if (e.obj.k === 'var' && e.obj.name === 'this') {
       const set = st.vars.get(`this->${e.name}`);
       if (set) return set;
@@ -433,7 +434,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     if (o.type === 'wpuser') return e.name === 'ID' ? ZERO : NOBODY;
     if (yii && e.name) { const v = yiiProperty(e.name.toLowerCase(), o, false, st); if (v) return v; }
     if (o.nul && o.why === 'caller') { if (e.safe) return NOBODY; stop(st, 'null'); }
-    if (o.type === 'request') return e.name === 'user' ? UNSURE : SENT;
+    if (o.type === 'request') return think && /^(?:uid|(?:admin|user|member)_?(?:id|info)?)$/i.test(e.name || '') ? NOBODY : e.name === 'user' ? UNSURE : SENT;
     if (o.sent) return SENT;
     return o.why === 'unsure' ? UNSURE : CREDENTIAL.test(e.name || '') && o.why !== 'setting' ? { truth: null, why: 'choice', secret: true, fixed: true } : o.why === 'setting' ? SETTING : CHOICE;
   };
@@ -483,9 +484,10 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     const back = out.filter(o => o.kind === 'return');
     if (falls) back.push({ kind: 'return', value: NULL, asked: inner.asked, wrote: inner.wrote, doubt: inner.doubt });
     st.asked = st.asked || inner.asked || out.some(o => o.asked);
-    if (!back.length) { const by = out.find(o => o.asked) || out[0]; if (!by) return CHOICE; st.wrote = st.wrote || out.map(o => o.wrote).find(Boolean) || null; throw new Stop({ ...by, kind: 'stop', asked: out.some(o => o.asked), doubt: st.doubt }); }
+    if (!back.length) { const by = out.find(o => o.asked) || out[0]; if (!by) return CHOICE; st.wrote = st.wrote || out.map(o => o.wrote).find(Boolean) || null; throw new Stop({ ...by, kind: 'stop', asked: (think && st.decided) || out.some(o => o.asked), decided: st.decided || by.decided, doubt: st.doubt }); }
     if (!back.some(o => !o.wrote)) st.wrote = back[0].wrote;
     if (falls && inner.signedIn) st.signedIn = true;
+    if (out.some(o => o.kind === 'stop' && o.asked)) st.budget.mayStop = true;
     if (out.some(o => o.kind === 'stop' && o.asked) || back.some(o => o.doubt && !st.doubt)) st.doubt = back.some(o => !o.doubt || o.doubt === st.doubt) ? st.doubt : weaker(st.doubt, back[0].doubt);
     const vals = back.map(o => (o.refused ? REFUSAL : o.value));
     const one = fork(back, vals, st);
@@ -552,6 +554,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     }
     if (low === 'count' && a?.items) return { truth: a.items.length > 0, known: true, v: a.items.length };
     if (wordpress) { const v = wordpressCall(low, e, args, st); if (v) return v; }
+    if (think) { const v = thinkFunction(low, e, args, st); if (v) return v; }
     switch (low) {
       case 'auth': return GUARD;
       case 'request': return args.length ? SENT : REQUEST;
@@ -714,6 +717,45 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     return null;
   };
 
+  /** json(['code' => 0, 'msg' => 'Log in first']): what is said to somebody who is turned away */
+  const refusingJson = (e) => {
+    const all = e.args.flatMap(a => (a.e.k === 'arr' ? a.e.items : [])).map(i => i.key?.v).filter(Boolean);
+    return all.some(k => /^(?:msg|message|error|errmsg|info)$/i.test(k)) && !all.some(k => /^(?:data|list|rows|result)$/i.test(k));
+  };
+  /** Cache::get(md5($token)), Token::get($token): there is none for somebody who has no token */
+  const keptFor = (low, holder, e, args) => /^(?:get|has|find|exists|check)$/.test(low) && /cache|token|redis|session/i.test(holder || '') && args.some((a, i) => a.sent && /token|key|sess|sid/i.test(e.args[i].e.name || ''));
+  /** ThinkPHP: null when it is nothing special */
+  const thinkCall = (low, self, o, e, args, st) => {
+    // each throws the answer: success() is how an action ends, error() how it turns somebody away
+    if (self && /^(?:success|result)$/.test(low)) return done(st);
+    if (self && /^(?:error|redirect)$/.test(low)) return halt(st);
+    if (o.type === 'request' && /^(?:action|actionname)$/.test(low) && st.route?.action) return { truth: true, known: true, v: st.route.action.toLowerCase(), action: true };
+    if (o.type === 'request' && (low === 'instance' || low === 'filter')) return REQUEST;
+    if (o.type === 'request' && /^(?:is\w*login|(?:admin|user|member)(?:id|info)?|uid)$/.test(low)) return NOBODY;
+    if (/^(?:fail|error)\w*$/.test(low) && !o.cls) return LATER;
+    if (/^(?:make|get|invokeclass)$/.test(low) && args[0]?.of) { const cls = php.classOf(args[0].of, st.file); return cls ? { ...THING, cls } : null; } // app()->make(X::class)
+    if (!o.cls && keptFor(low, e.obj.name, e, args)) return NOBODY;
+    return null;
+  };
+  const thinkFunction = (low, e, args, st) => {
+    const key = textOfArg(e.args, 0);
+    switch (low) {
+      case 'session': if (!args.length) return { truth: true, type: 'session' }; return args.length > 1 ? CHOICE : IDENTITY.test(key || '') ? NOBODY : CHOICE;
+      case 'input': case 'cookie': return SENT;
+      case 'json': case 'jsonp': case 'xml': { const status = statusOf(e.args[1]?.e); return status >= 400 ? answer(status) : refusingJson(e) ? LATER : THING; }
+      case 'action': st.budget.mayStop = true; st.doubt = weaker(st.doubt, 'unsure'); return UNSURE; // action('api/common/upload'): what that one does
+      case 'db': case 'model': return { truth: true, type: 'query' };
+      case 'app': { const cls = args[0]?.of ? php.classOf(args[0].of, st.file) : null; return cls ? { ...THING, cls } : key === 'request' ? REQUEST : key === 'session' ? { truth: true, type: 'session' } : key ? { ...CHOICE } : null; }
+      case 'cache': return args.length === 1 && args[0].sent && /token|key/i.test(e.args[0].e.name || '') ? NOBODY : CHOICE;
+      case 'md5': case 'sha1': case 'trim': case 'substr': case 'str_replace': case 'ltrim': case 'urldecode': case 'htmlspecialchars': return args.some(a => a.sent) && !args.some(a => a.secret) ? SENT : null;
+      case 'is_array': return args[0]?.items ? { truth: true, known: true } : args[0]?.known ? { truth: false, known: true } : CHOICE;
+      case 'explode': return args[1]?.known && typeof args[1].v === 'string' ? { truth: true, items: args[1].v.split(key || ',').map(v => ({ key: null, value: { k: 'str', v } })) } : args[1] || CHOICE;
+      case 'array_map': return args[1]?.items && key?.toLowerCase() === 'strtolower' && args[1].items.every(x => x.value.k === 'str') ? { ...args[1], items: args[1].items.map(x => ({ ...x, value: { ...x.value, v: x.value.v?.toLowerCase() } })) } : CHOICE;
+      case 'in_array': return args[0]?.known && typeof args[0].v === 'string' && args[1]?.items?.every(x => x.value.k === 'str' && x.value.v !== null) ? { truth: args[1].items.some(x => (args[0].action ? x.value.v.toLowerCase() === args[0].v.toLowerCase() : x.value.v === args[0].v)), why: 'route' } : null;
+      default: return null;
+    }
+  };
+
   const methodCall = (e, st) => {
     const { name } = e;
     const self = e.obj.k === 'var' && e.obj.name === 'this';
@@ -727,6 +769,18 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     if (o.nul && o.soft) return o;
     if (o.type === 'wpuser') return /^(?:exists|has_cap)$/.test(low) ? NO : CHOICE;
     if (wordpress && e.obj.name === 'wpdb' && /^(?:insert|update|delete|replace)$/.test(low)) { wrote(st, e); return CHOICE; }
+    if (think) {
+      const own = self ? php.methodOf(st.cls, name) : {};
+      if (own.method && (low === 'success' || low === 'error' || (low === 'result' && !st.depth))) {
+        let v = null;
+        try { v = ownMethod({ ...own, as: st.cls }, args, st, e); } catch (err) { if (!(err instanceof Stop)) throw err; if (low === 'error') throw err; return done(st); }
+        return low === 'error' ? LATER : v;
+      }
+      const v = own.method ? null : thinkCall(low, self, o, e, args, st);
+      if (v) return v;
+      // whoever has not signed in is not logged in, however that is found out
+      if (/^(?:is|check|has)_?log(?:in|ged(?:in)?)$/.test(low)) { const w = own.method ? ownMethod({ ...own, as: st.cls }, args, st, e) : o.cls && php.methodOf(o.cls, name).method ? ownMethod(php.methodOf(o.cls, name), args, st, e) : NOBODY; return w.truth === false ? { ...NO, nul: w.nul } : w; }
+    }
     if (laminas && !(self && php.methodOf(st.cls, name).method)) { const v = laminasCall(low, self, o, e, args, st); if (v) return v; }
     if (yii && o.type === 'yiiapp' && low === 'end') return done(st);
     if (yii && o.type === 'yiiuser' && low === 'loginrequired') { st.asked = true; return REFUSAL; }
@@ -806,7 +860,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       if (args.some(a => a.nul && a.why === 'caller')) next.own = true;
     }
     if (WRITES.test(name)) { if (next.own || next.cred) st.doubt = weaker(st.doubt, 'scoped'); else wrote(st, e); return CHOICE; }
-    if (!(FIRST.test(name) || (yii && /^(?:findone|findall|one|scalar)$/.test(low))) || (/^find/.test(low) && !args.length)) return { ...next, type: 'query' };
+    if (!(FIRST.test(name) || (yii && /^(?:findone|findall|one|scalar)$/.test(low))) || (/^find/.test(low) && !args.length && !think)) return { ...next, type: 'query' };
     if (next.cred || next.own) {
       if (/orfail$|^sole$/.test(low)) return stop(st, 'missing');
       return low === 'doesntexist' ? YES : low === 'get' || low === 'all' || low === 'paginate' || low === 'pluck' ? { ...CHOICE } : /^(?:exists|count)$/.test(low) ? NO : NOBODY;
@@ -833,6 +887,16 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     }
     const full = e.cls.k === 'name' ? php.resolve(st.file, e.cls.v) : '';
     const cls = php.classOf(full, st.file);
+    if (think && keptFor(low, short, e, args)) return NOBODY;
+    if (!cls && think && /^(?:is_?login|get_?user_?id)$/.test(low)) return NOBODY;
+    if (!cls && think && /^Admin(?:Service|Auth)|Auth$/.test(short)) return UNSURE;
+    if (!cls && think) switch (short) {
+      case 'Session': return /^(?:get|has|pull)$/.test(low) && IDENTITY.test(textOfArg(e.args, 0) || '') ? NOBODY : CHOICE;
+      case 'Cookie': return SENT;
+      case 'Request': { const v = thinkCall(low, false, REQUEST, e, args, st); if (v) return v; break; }
+      case 'Db': if (/^(?:execute|transaction)$/.test(low)) { if (low === 'transaction') return runNow(args, st); wrote(st, e); return CHOICE; } return { truth: true, type: 'query' };
+      default:
+    }
     if (!cls) switch (short) {
       case 'Auth': case 'JWTAuth': case 'Sentinel': case 'Sanctum': return guardCall(name, args, st, e);
       case 'Gate': return gateCall(name, e, st);
@@ -853,6 +917,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
         return low === 'remember' ? CHOICE : args.some(a => a.sent) ? SENT : THING;
       default:
     }
+    if (cls && think && /^(?:get)?instance$/.test(low)) return { ...THING, cls }; // Auth::instance(): the one object of the class
     if (cls) {
       const found = php.methodOf(cls, name);
       if (found.method && found.method.static) return ownMethod({ ...found }, args, st, e);
@@ -985,5 +1050,18 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     const v = permission(file, cls, params, body, route, { truth: true, type: 'yiiaction' });
     return v.state === 'refuses' && !v.asked ? { state: 'partly', why: DOUBT.unsure } : v;
   };
-  return { middleware, filter, handler, permission, gate, value: (e, file, cls) => { const st = fresh(file, cls, null); try { return value(e, st); } catch (err) { if (err instanceof Stop) return UNSURE; throw err; } } };
+  /** What runs before an action and cannot answer by returning: only an exception or exit turns the caller away */
+  const before = (file, cls, params, body, route) => {
+    const st = fresh(file, cls, route);
+    for (const p of params) { const v = typed(p.type, file, CHOICE); st.vars.set(p.name, v.type ? v : p.value ? value(p.value, st) : v); }
+    const falls = run(body, st);
+    const asked = st.out.some(o => o.kind === 'stop' && o.decided); // refused because of who is asking
+    const on = st.out.filter(o => o.kind === 'return');
+    if (falls) on.push({ doubt: st.doubt });
+    if (!on.length) return asked ? { state: 'checked' } : { state: 'partly', why: DOUBT.unsure };
+    const ends = st.budget.mayStop || st.out.some(o => o.kind === 'stop');
+    if (!ends || on.some(o => !o.doubt)) return { state: 'open' };
+    return asked || on.some(o => o.doubt !== 'setting') ? { state: 'partly', why: DOUBT[on[0].doubt] } : { state: 'open' };
+  };
+  return { middleware, filter, before, handler, permission, gate, value: (e, file, cls) => { const st = fresh(file, cls, null); try { return value(e, st); } catch (err) { if (err instanceof Stop) return UNSURE; throw err; } } };
 }

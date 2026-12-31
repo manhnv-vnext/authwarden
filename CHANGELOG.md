@@ -5,6 +5,7 @@
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
 ### Added
+- ThinkPHP 5, 6 and 8 (also FastAdmin, CRMEB and ThinkAdmin): `Route::` with groups, resources and options, annotations, routes in arrays, and `/module/controller/action` unless `url_route_must` is on. Judged by middleware (global, of the application, group, route or controller), `initialize()`, `$beforeActionList` and the action; `$this->error()` ends a request, a value returned from `initialize()` does not.
 - Mezzio (Zend Expressive): `$app->get()`, `route()`, routes in the configuration, and the middleware of a route, a path or the whole pipeline.
 - Laminas MVC and Zend Framework 2 and 3: the route tree of the module configuration, `:controller` and `:action` filled in with what there is, REST controllers. Judged by listeners on route and dispatch (one that runs after the action does not count), LmcRbac, ZfcRbac and BjyAuthorize guards, `onDispatch()` and the action.
 - API Platform 2 to 4 (Symfony): the operations of `#[ApiResource]`, `#[Get]`, `#[Post]`, ... and of YAML resources are routes now. `security`, `securityPostDenormalize`, access_control, voters, processors and providers are read; `object.owner == user` counts when the owner cannot be null.

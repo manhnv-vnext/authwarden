@@ -6,7 +6,7 @@ const KNOWN = [
   [/^Myth\\Auth\\Filters\\(?:LoginFilter|RoleFilter|PermissionFilter)$/, 'checked'],
   [/^Mezzio\\Authentication\\AuthenticationMiddleware$/, 'checked'],
   [/^Middlewares\\(?:BasicAuthentication|DigestAuthentication)$/, 'checked'],
-  [/^(?:Slim|CodeIgniter|Zeuxisoo|RKA|Odan|Selective|Psr|Mezzio|Laminas)\\/, 'open']
+  [/^(?:Slim|CodeIgniter|Zeuxisoo|RKA|Odan|Selective|Psr|Mezzio|Laminas|think\\(?:middleware|cors|trace))\\/, 'open']
 ];
 
 /** What a class whose code is not in the project does, by its full name */
