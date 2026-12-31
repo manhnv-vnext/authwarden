@@ -1,4 +1,5 @@
 import { balancedRange, getCode, getSkeleton, isTestPath, lineAt } from '../../utils/fileContext.js';
+import { branchesAround } from '../../utils/branches.js';
 import { antMatches } from '../authContext.js';
 import { relOf } from './jsSource.js';
 import { createReporter, joinUrl } from './report.js';
@@ -180,20 +181,30 @@ export function scanVertx(files, ctx) {
   const passes = /\.\s*next\s*\(\s*\)|^\s*next\s*\(\s*\)/;
   const goesOn = (h) => Boolean(h?.range && !h.made && passes.test(getSkeleton(h.file).slice(...h.range)));
   const judge = (h, r) => {
-    if (h.made) return LIBRARY.test(h.made) ? { checked: true } : HARMLESS.test(h.made) ? {} : { doubt: /auth|security|permission|token/i.test(h.made) };
+    if (h.made) return LIBRARY.test(h.made) ? { checked: true } : HARMLESS.test(h.made) ? {} : { doubt: /auth|security|permission|token/i.test(h.either || h.made) };
     return guards.judge(h.file, h.range, { path: r.path, relative: r.path, method: r.method, type: h.type, requests: h.params, ...(goesOn(h) ? { passes } : { handler: true }) });
   };
   const labelOf = (h) => h.made || h.name || `at ${relOf(h.file)}:${lineAt(getCode(h.file), h.range[0])}`;
   const covers = (layer, path) => layer.pattern === null || antMatches(layer.pattern, path);
   const isWide = (e) => e.path === null || /\*$/.test(e.path);
 
-  const walk = (router, prefix, layers, stack) => {
+  /** The `if`s around the place where something is added to a router. */
+  const branchesOf = (e) => {
+    if (!e.branches) {
+      const range = bodyAt(e.file, e.at)?.range;
+      const skel = getSkeleton(e.file);
+      e.branches = range && /\b(?:if|else|switch|when)\b/.test(skel.slice(range[0], e.at)) ? branchesAround(skel, range[0], e.at, { returns: true, kotlin: isKotlin(e.file) }).map(b => `${relOf(e.file)}:${b[0]}`) : [];
+    }
+    return e.branches;
+  };
+  const walk = (router, prefix, layers, stack, around = []) => {
     if (stack.includes(router) || stack.length > 12) return layers;
     for (const e of router.entries) {
+      const branches = [...around, ...branchesOf(e)];
       const pattern = e.path === null ? (prefix === '/' ? null : `${prefix}/**`) : joinUrl(prefix, e.path).replace(/\{[^{}]*\}/g, '*').replace(/\/?\*$/, '/**');
       if (e.sub) {
-        const inner = [...layers, ...e.handlers.filter(Boolean).map(h => ({ h, pattern, methods: e.methods }))];
-        const after = walk(e.sub, e.same ? prefix : joinUrl(prefix, (e.path || '').replace(/\/?\*$/, '')), inner, [...stack, router]);
+        const inner = [...layers, ...e.handlers.filter(Boolean).map(h => ({ h, pattern, branches, methods: e.methods }))];
+        const after = walk(e.sub, e.same ? prefix : joinUrl(prefix, (e.path || '').replace(/\/?\*$/, '')), inner, [...stack, router], branches);
         if (e.same) layers = after;
         continue;
       }
@@ -202,7 +213,7 @@ export function scanVertx(files, ctx) {
       const last = list[list.length - 1];
       // A handler that passes the request on, or one for a whole part, is no route
       const isLayer = last && (goesOn(last) || (last.made && (LIBRARY.test(last.made) || (HARMLESS.test(last.made) && !/^(?:SockJS|GraphQL|GraphiQL|HealthCheck|PrometheusScraping)/.test(last.made)))) || (isWide(e) && (last.made || e.path === null)));
-      const mine = list.map(h => ({ h, pattern, methods: e.methods }));
+      const mine = list.map(h => ({ h, pattern, branches, methods: e.methods }));
       if (isLayer) { layers = [...layers, ...mine]; continue; }
       for (const method of e.methods.length ? e.methods : ['ANY']) {
         const path = joinUrl(prefix, e.path || '/').replace(/\/\*$/, '/{path}');
@@ -212,6 +223,7 @@ export function scanVertx(files, ctx) {
         for (const layer of [...layers, ...mine]) {
           if (!layer.h || !covers(layer, path) || (layer.methods.length && method !== 'ANY' && !layer.methods.includes(method)) || (layer.methods.length && method === 'ANY' && !mine.includes(layer))) continue;
           const v = judge(layer.h, r);
+          if (v.checked && layer.branches.some(b => !branches.includes(b))) { doubt ||= { auth: 'unknown', evidence: `middleware ${labelOf(layer.h)} is only added under a condition` }; continue; }
           if (v.checked) { answer = { auth: 'protected', evidence: `handler ${labelOf(layer.h)}` }; break; }
           if (v.doubt) doubt ||= { auth: 'unknown', evidence: `middleware ${labelOf(layer.h)} checks the caller, but not provably on every path` };
         }
