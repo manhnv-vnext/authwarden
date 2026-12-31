@@ -224,6 +224,13 @@ function djangoRequirements(evidence = '') {
   return [`permission:${name}`];
 }
 
+const assigned = new WeakMap();
+/** The names that a file gives a value, so that a route need not search the file for each of its words */
+function assignedIn(file) {
+  if (!assigned.has(file)) assigned.set(file, new Set([...getSkeleton(file).matchAll(/(?:^|\n)[ \t]*(?:export\s+)?(?:(?:const|let|var)\s+)?([\w$]+)\s*(?::=|=)/g)].map(m => m[1])));
+  return assigned.get(file);
+}
+
 function requirementsAt(file, line) {
   const code = getCode(file);
   const skel = getSkeleton(file);
@@ -240,7 +247,7 @@ function requirementsAt(file, line) {
   for (const [from, to] of regions) readRegion(code.slice(from, to), skel.slice(from, to), found, add, file.ext === '.go');
   // const managers = [requireAuth, requireRole('manager')]: the name is used on the route
   for (const name of found.names) {
-    if (name.length < 3) continue;
+    if (name.length < 3 || !assignedIn(file).has(name)) continue;
     const m = new RegExp(`(?:^|\\n)[ \\t]*(?:export\\s+)?(?:(?:const|let|var)\\s+)?${escape(name)}\\s*(?::=|=)\\s*(?=[\\w$[@])`).exec(skel);
     if (!m) continue;
     const from = m.index + m[0].length;

@@ -1,0 +1,114 @@
+[
+  {
+    "name": "Flask-AppBuilder: API method without @protect",
+    "want": "unprotected",
+    "files": {
+      "app/api.py": [
+        "from flask_appbuilder.api import BaseApi, ModelRestApi, expose, protect, safe",
+        "class NotesApi(BaseApi):",
+        "    resource_name = 'notes'",
+        "",
+        "    @expose('/', methods=['POST'])",
+        "    def create(self):",
+        "        db.session.add(Note(**request.json))",
+        "        return self.response(201)",
+        "",
+        "appbuilder.add_api(NotesApi)"
+      ]
+    },
+    "result": [
+      "POST /api/v1/notes/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Flask-AppBuilder: API method with @protect",
+    "want": "protected",
+    "files": {
+      "app/api.py": [
+        "from flask_appbuilder.api import BaseApi, ModelRestApi, expose, protect, safe",
+        "class NotesApi(BaseApi):",
+        "    resource_name = 'notes'",
+        "",
+        "    @expose('/', methods=['POST'])",
+        "    @protect()",
+        "    @safe",
+        "    def create(self):",
+        "        db.session.add(Note(**request.json))",
+        "        return self.response(201)",
+        "",
+        "appbuilder.add_api(NotesApi)"
+      ]
+    },
+    "result": [
+      "POST /api/v1/notes/ protected"
+    ]
+  },
+  {
+    "name": "Flask-AppBuilder: ModelRestApi brings its own protected routes",
+    "want": "protected",
+    "files": {
+      "app/api.py": [
+        "from flask_appbuilder.api import BaseApi, ModelRestApi, expose, protect, safe",
+        "class NotesApi(ModelRestApi):",
+        "    datamodel = SQLAInterface(Note)",
+        "    include_route_methods = {'get_list', 'post'}",
+        "",
+        "appbuilder.add_api(NotesApi)"
+      ]
+    },
+    "result": [
+      "GET /api/v1/notesapi/ protected",
+      "POST /api/v1/notesapi/ protected"
+    ]
+  },
+  {
+    "name": "Flask-AppBuilder: view with has_access in a base class of the project",
+    "want": "protected",
+    "files": {
+      "app/base.py": [
+        "from flask_appbuilder import BaseView",
+        "class AppView(BaseView):",
+        "    route_base = '/reports'"
+      ],
+      "app/views.py": [
+        "from flask_appbuilder import expose, has_access",
+        "from .base import AppView",
+        "class Reports(AppView):",
+        "    @expose('/add', methods=('GET', 'POST'))",
+        "    @has_access",
+        "    def add(self):",
+        "        return self.render_template('add.html')",
+        "appbuilder.add_view_no_menu(Reports)"
+      ]
+    },
+    "result": [
+      "GET /reports/add protected",
+      "POST /reports/add protected"
+    ]
+  },
+  {
+    "name": "Flask-AppBuilder: own decorator in front of the view",
+    "want": "unknown",
+    "files": {
+      "app/api.py": [
+        "from flask_appbuilder.api import BaseApi, ModelRestApi, expose, protect, safe",
+        "from .security import protect_write",
+        "class NotesApi(BaseApi):",
+        "    resource_name = 'notes'",
+        "",
+        "    @expose('/', methods=['POST'])",
+        "    @protect_write('Note')",
+        "    def create(self):",
+        "        db.session.add(Note(**request.json))",
+        "        return self.response(201)",
+        "",
+        "appbuilder.add_api(NotesApi)"
+      ]
+    },
+    "result": [
+      "POST /api/v1/notes/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  }
+]

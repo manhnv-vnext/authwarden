@@ -27,6 +27,23 @@ export function pyArgs(skel, open) {
 
 export const pyText = (file, arg) => arg ? stringLiteral(getCode(file).slice(arg.from, arg.to)) : null;
 
+const declared = new WeakMap();
+/** What a module declares at its top level: Map(name -> { def } | { cls } | { at, from }), the first of each kind */
+function declaredIn(file) {
+  if (declared.has(file)) return declared.get(file);
+  const out = new Map();
+  for (const m of (getSkeleton(file) || '').matchAll(/^(?:(?:async[ \t]+)?(def|class)[ \t]+(\w+)|(\w+)[ \t]*(?::[^=\n]+)?=(?!=)[ \t]*)/gm)) {
+    const name = m[2] || m[3];
+    if (!out.has(name)) out.set(name, {});
+    const own = out.get(name);
+    if (m[1] === 'def') own.def ??= m.index + m[0].lastIndexOf('def', m[0].length - name.length - 1);
+    else if (m[1]) own.cls ??= m.index;
+    else if (own.at === undefined) { own.at = m.index; own.from = m.index + m[0].length; }
+  }
+  declared.set(file, out);
+  return out;
+}
+
 /** Looks names up across the Python files of a project. */
 export function pyNames(files) {
   const byRel = new Map(files.map(f => [relOf(f), f]));
@@ -46,7 +63,7 @@ export function pyNames(files) {
         // from api.routes import mirrors: a module, or a name in api/routes/__init__.py
         const module = find(m[1]);
         const dotted = m[1].endsWith('.') ? m[1] + name : `${m[1]}.${name}`;
-        const own = module && new RegExp(`^(?:async[ \\t]+)?(?:def|class)[ \\t]+${name}\\b|^${name}[ \\t]*(?::[^=\\n]+)?=`, 'm').test(getSkeleton(module) || '');
+        const own = module && declaredIn(module).has(name);
         const sub = own ? null : find(dotted);
         out.set(alias || name, sub && sub !== module ? { module: sub, spec: dotted, name: null } : { module, spec: m[1], name });
       }
@@ -66,16 +83,10 @@ export function pyNames(files) {
     const parts = dotted.split('.');
     const [name] = parts;
     if (parts.length === 1) {
-      const w = escapeRe(name);
-      const def = new RegExp(`^(?:async[ \\t]+)?def[ \\t]+${w}\\b`, 'm').exec(skel);
-      if (def) return { file, kind: 'def', name, at: def.index + def[0].lastIndexOf('def') };
-      const cls = new RegExp(`^class[ \\t]+${w}\\b`, 'm').exec(skel);
-      if (cls) return { file, kind: 'class', name, at: cls.index };
-      const all = [...skel.matchAll(new RegExp(`^${w}[ \\t]*(?::[^=\\n]+)?=(?!=)[ \\t]*`, 'gm'))];
-      if (all.length) {
-        const from = all[0].index + all[0][0].length;
-        return { file, kind: 'value', name, at: all[0].index, from, to: valueEnd(skel, from) };
-      }
+      const own = declaredIn(file).get(name);
+      if (own?.def !== undefined) return { file, kind: 'def', name, at: own.def };
+      if (own?.cls !== undefined) return { file, kind: 'class', name, at: own.cls };
+      if (own) return { file, kind: 'value', name, at: own.at, from: own.from, to: valueEnd(skel, own.from) };
     }
     const imported = importsOf(file);
     for (let n = parts.length; n > 0; n--) {

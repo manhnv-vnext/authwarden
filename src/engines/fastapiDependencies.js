@@ -72,9 +72,16 @@ export function pySchemeNames(code) {
 }
 
 /** Relative path of the project file a dotted Python module name refers to, or null. */
+const modulesFound = new WeakMap();
 function findPyModule(pyRels, dotted) {
   const p = String(dotted || '').replace(/^\.+/, '').replace(/\./g, '/');
   if (!p) return null;
+  if (!modulesFound.has(pyRels)) modulesFound.set(pyRels, new Map());
+  const known = modulesFound.get(pyRels);
+  if (!known.has(p)) known.set(p, searchPyModule(pyRels, p));
+  return known.get(p);
+}
+function searchPyModule(pyRels, p) {
   // An exact path from the project root wins over a file that merely ends the same way
   return pyRels.find(r => r === p + '.py' || r === p + '/__init__.py') ||
     pyRels.find(r => r.endsWith('/' + p + '.py') || r.endsWith('/' + p + '/__init__.py')) || null;

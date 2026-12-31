@@ -1,0 +1,293 @@
+[
+  {
+    "name": "Pyramid: view without a permission",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from pyramid.config import Configurator",
+        "def main(global_config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.set_authorization_policy(ACLAuthorizationPolicy())",
+        "    config.set_authentication_policy(policy)",
+        "    config.add_route('notes', '/notes')",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "views.py": [
+        "from pyramid.view import view_config",
+        "@view_config(route_name='notes', request_method='POST', renderer='json')",
+        "def add_note(request):",
+        "    request.db.add(Note(**request.json_body))",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Pyramid: view with a permission and a policy",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from pyramid.config import Configurator",
+        "def main(global_config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.set_authorization_policy(ACLAuthorizationPolicy())",
+        "    config.set_authentication_policy(policy)",
+        "    config.add_route('notes', '/notes')",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "views.py": [
+        "from pyramid.view import view_config",
+        "@view_config(route_name='notes', request_method='POST', renderer='json', permission='edit')",
+        "def add_note(request):",
+        "    request.db.add(Note(**request.json_body))",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Pyramid: permission without any policy",
+    "want": "unknown",
+    "files": {
+      "app.py": [
+        "from pyramid.config import Configurator",
+        "def main(global_config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.add_route('notes', '/notes')",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "views.py": [
+        "from pyramid.view import view_config",
+        "@view_config(route_name='notes', request_method='POST', renderer='json', permission='edit')",
+        "def add_note(request):",
+        "    request.db.add(Note(**request.json_body))",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "POST /notes unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Pyramid: permission that the ACL gives to Everyone",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from .models import Root",
+        "from pyramid.config import Configurator",
+        "def main(global_config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.set_root_factory(Root)",
+        "    config.set_authorization_policy(ACLAuthorizationPolicy())",
+        "    config.set_authentication_policy(policy)",
+        "    config.add_route('notes', '/notes')",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "models.py": [
+        "from pyramid.security import Allow, Everyone",
+        "class Root:",
+        "    __acl__ = [(Allow, Everyone, 'edit')]",
+        "    def __init__(self, request):",
+        "        pass"
+      ],
+      "views.py": [
+        "from pyramid.view import view_config",
+        "@view_config(route_name='notes', request_method='POST', renderer='json', permission='edit')",
+        "def add_note(request):",
+        "    request.db.add(Note(**request.json_body))",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Pyramid: default permission",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from pyramid.config import Configurator",
+        "def main(global_config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.set_authorization_policy(ACLAuthorizationPolicy())",
+        "    config.set_authentication_policy(policy)",
+        "    config.set_default_permission('edit')",
+        "    config.add_route('notes', '/notes')",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "views.py": [
+        "from pyramid.view import view_config",
+        "@view_config(route_name='notes', request_method='POST', renderer='json')",
+        "def add_note(request):",
+        "    request.db.add(Note(**request.json_body))",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Pyramid: default permission taken away",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from pyramid.config import Configurator",
+        "def main(global_config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.set_authorization_policy(ACLAuthorizationPolicy())",
+        "    config.set_authentication_policy(policy)",
+        "    config.set_default_permission('edit')",
+        "    config.add_route('notes', '/notes')",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "views.py": [
+        "from pyramid.security import NO_PERMISSION_REQUIRED",
+        "from pyramid.view import view_config",
+        "@view_config(route_name='notes', request_method='POST', renderer='json', permission=NO_PERMISSION_REQUIRED)",
+        "def add_note(request):",
+        "    request.db.add(Note(**request.json_body))",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Pyramid: prefix of an included module, class with defaults",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from pyramid.config import Configurator",
+        "def main(global_config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.set_authorization_policy(ACLAuthorizationPolicy())",
+        "    config.set_authentication_policy(policy)",
+        "    config.include('api.routes', route_prefix='/api')",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "api/__init__.py": [
+        ""
+      ],
+      "api/routes.py": [
+        "def includeme(config):",
+        "    config.add_route('orders', '/orders/{id:\\d+}')"
+      ],
+      "api/views.py": [
+        "from pyramid.view import view_config, view_defaults",
+        "@view_defaults(route_name='orders', permission='write')",
+        "class Orders:",
+        "    def __init__(self, request):",
+        "        self.request = request",
+        "    @view_config(request_method='POST')",
+        "    def create(self):",
+        "        return save(self.request.json_body)"
+      ]
+    },
+    "result": [
+      "POST /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "Pyramid: add_view with a dotted name",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from pyramid.config import Configurator",
+        "def main(global_config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.set_authorization_policy(ACLAuthorizationPolicy())",
+        "    config.set_authentication_policy(policy)",
+        "    config.add_route('notes', '/notes')",
+        "    config.add_view('views.add_note', route_name='notes', request_method='POST')",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "views.py": [
+        "def add_note(request):",
+        "    request.db.add(Note(**request.json_body))",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Pyramid: view that refuses callers without a user",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from pyramid.config import Configurator",
+        "def main(global_config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.set_authorization_policy(ACLAuthorizationPolicy())",
+        "    config.set_authentication_policy(policy)",
+        "    config.add_route('notes', '/notes')",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "views.py": [
+        "from pyramid.view import view_config",
+        "from pyramid.httpexceptions import HTTPForbidden",
+        "@view_config(route_name='notes', request_method='POST')",
+        "def add_note(request):",
+        "    if request.authenticated_userid is None:",
+        "        raise HTTPForbidden()",
+        "    request.db.add(Note(**request.json_body))",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Pyramid: Cornice service",
+    "want": "mixed",
+    "files": {
+      "app.py": [
+        "from pyramid.config import Configurator",
+        "def main(global_config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.set_authorization_policy(ACLAuthorizationPolicy())",
+        "    config.set_authentication_policy(policy)",
+        "    config.include('cornice')",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "views.py": [
+        "from cornice import Service",
+        "notes = Service(name='notes', path='/notes')",
+        "@notes.get()",
+        "def list_notes(request):",
+        "    return Note.all()",
+        "@notes.post(permission='write')",
+        "def add_note(request):",
+        "    return Note.add(request.json_body)"
+      ]
+    },
+    "result": [
+      "GET /notes unprotected",
+      "POST /notes protected"
+    ]
+  }
+]
