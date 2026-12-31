@@ -1946,7 +1946,7 @@ export function scanApiAuth(file, ctx = {}) {
       // Any other `and` (`and settings.STRICT`) can switch the check off, on either side.
       const owner = `(?:${ns})(?:\\s*\\.\\s*\\w+)+`;
       const staff = 'not\\s+request\\.user\\.(?:is_staff|is_superuser)';
-      const guard = asks && raw.match(new RegExp(`^\\s*if\\b\\s*\\(?\\s*(?:[^:()]*\\bor\\s+)?(?:${staff}\\s+and\\s+)*(?:${owner}\\s*(?:!=|is\\s+not)\\s*request\\.user\\b(?:\\s*\\.\\s*(?:id|pk))?|request\\.user\\s*(?:!=|is\\s+not)\\s*${owner})\\s*(?:and\\s+${staff}\\s*)*(?:\\bor\\b[^:]*)?\\)?\\s*:(.*)$`));
+      const guard = asks && raw.match(new RegExp(`^\\s*if\\b\\s*\\(?\\s*(?:[^:()]*\\bor\\s+)?(?:${staff}\\s+and\\s+)*(?:${owner}\\s*(?:!=|is\\s+not)\\s*request\\.user\\b(?:\\s*\\.\\s*(?:id|pk))?|request\\.user\\s*(?:!=|is\\s+not)\\s*${owner})\\s*(?:and\\s+${staff}\\s*)*(?:\\bor\\b(?:(?!\\band\\b)[^:()])*)?\\)?\\s*:(.*)$`));
       if (guard) {
         // The branch has to end in raise/return at its own level: a log line, a return after
         // the branch, or a raise under a nested `if` does not reject every other user.

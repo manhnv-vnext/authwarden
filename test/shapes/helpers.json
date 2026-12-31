@@ -1078,10 +1078,8 @@
       ]
     },
     "result": [
-      "ACTION addPost() unprotected",
-      "AUTH-004 HIGH MEDIUM"
-    ],
-    "known": true
+      "ACTION addPost() protected"
+    ]
   },
   {
     "name": "env bypass in helper",

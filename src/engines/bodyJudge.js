@@ -43,12 +43,14 @@ export function createBodyJudge(file, code, project, extraAuth, { follow = true 
       }
     }
     const write = helpers ? firstWrite(skel) : null;
+    // try { await requireUser(); await db.post.create(...) } catch (e) { log(e) }: the error skips the write as well
+    const swallowed = write ? swallowingTries(skel).filter(([o, c]) => !(o < write.start && write.start < c)) : null;
     // await db.post.create(...); await requireUser(): the row is there before anyone is turned away
-    if (write && !judge(skel.slice(0, write.end), { swallowed: swallowingTries(skel) })) {
+    if (write && !judge(skel.slice(0, write.end), { swallowed })) {
       verdict.late = lineAt(code, start + write.start);
       return verdict;
     }
-    const weak = helpers ? helpers.weakness(file, skel, text, { ...options, ...(write ? { swallowed: swallowingTries(skel) } : {}) }, write ? write.end : skel.length) : null;
+    const weak = helpers ? helpers.weakness(file, skel, text, { ...options, ...(write ? { swallowed } : {}) }, write ? write.end : skel.length) : null;
     const promised = !weak && helpers ? hollowGuards(project).promise(file, skel, start) : null;
     if (promised) return { ...verdict, doubt: `it tests the promise of ${promised}, which is not awaited` };
     if (!weak) return { ...verdict, checked: true, helper };
