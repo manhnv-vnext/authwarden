@@ -1,0 +1,208 @@
+[
+  {
+    "name": "review3: sf-yaml-merge-off",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}",
+        ""
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController {",
+        "  #[Route('/api/orders', methods: ['POST'])]",
+        "  public function create() { $this->em->persist($o); $this->em->flush(); return new Response(); }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "x-common: &common { pattern: ^/api, security: false }",
+        "security:",
+        "  firewalls:",
+        "    api:",
+        "      <<: *common",
+        "    main: { lazy: true, http_basic: true }",
+        "  access_control:",
+        "    - { path: ^/api, roles: ROLE_USER }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review3: sf-yaml-merge-on",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}",
+        ""
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController {",
+        "  #[Route('/api/orders', methods: ['POST'])]",
+        "  public function create() { $this->em->persist($o); $this->em->flush(); return new Response(); }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "x-common: &common { pattern: ^/api, stateless: true, http_basic: true }",
+        "security:",
+        "  firewalls:",
+        "    api:",
+        "      <<: *common",
+        "    main: { lazy: true, http_basic: true }",
+        "  access_control:",
+        "    - { path: ^/api, roles: ROLE_USER }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "review3: sf-yaml-merge-overridden",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}",
+        ""
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController {",
+        "  #[Route('/api/orders', methods: ['POST'])]",
+        "  public function create() { $this->em->persist($o); $this->em->flush(); return new Response(); }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "x-common: &common { pattern: ^/api, security: false }",
+        "security:",
+        "  firewalls:",
+        "    api:",
+        "      <<: *common",
+        "      security: true",
+        "      http_basic: true",
+        "    main: { lazy: true, http_basic: true }",
+        "  access_control:",
+        "    - { path: ^/api, roles: ROLE_USER }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "review3: sf-yaml-alias-public",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}",
+        ""
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController {",
+        "  #[Route('/api/orders', methods: ['POST'])]",
+        "  public function create() { $this->em->persist($o); $this->em->flush(); return new Response(); }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "parameters:",
+        "  who: &who PUBLIC_ACCESS",
+        "security:",
+        "  firewalls:",
+        "    main: { lazy: true, http_basic: true }",
+        "  access_control:",
+        "    - { path: ^/api, roles: *who }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review3: sf-yaml-alias-role",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}",
+        ""
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController {",
+        "  #[Route('/api/orders', methods: ['POST'])]",
+        "  public function create() { $this->em->persist($o); $this->em->flush(); return new Response(); }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "parameters:",
+        "  who: &who ROLE_USER",
+        "security:",
+        "  firewalls:",
+        "    main: { lazy: true, http_basic: true }",
+        "  access_control:",
+        "    - { path: ^/api, roles: *who }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "review3: sf-yaml-alias-unknown",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}",
+        ""
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController {",
+        "  #[Route('/api/orders', methods: ['POST'])]",
+        "  public function create() { $this->em->persist($o); $this->em->flush(); return new Response(); }",
+        "}",
+        ""
+      ],
+      "config/packages/security.yaml": [
+        "parameters:",
+        "  who: &who ROLE_USER",
+        "security:",
+        "  firewalls:",
+        "    main: { lazy: true, http_basic: true }",
+        "  access_control:",
+        "    - { path: ^/api, roles: *nobody }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  }
+]
