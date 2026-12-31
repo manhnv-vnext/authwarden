@@ -78,6 +78,24 @@ export function createOtherJudge({ deps, steps, memberOf, libBase, evaluate, ins
     return yes(`${short}`);
   };
 
+  /** auth_basic(check): the library asks, and check() answers */
+  const byName = (value, label) => {
+    const arg = /auth_basic$/.test(value.name) ? value.args[0] : null;
+    if (!arg) return yes(label);
+    const v = arg.value();
+    const text = getSkeleton(arg.scope.file).slice(arg.r[0], arg.r[0] + 200);
+    const open = /^lambda\b[^:]*:\s*True\s*[,)]/.test(text) || (v?.k === 'func' && v.node && (deps.saysYes(bodyOf(v)) || deps.answersAnything(v.file, v.name, v.node.at)));
+    return open ? maybe(`${label}, whose check says yes to everybody`) : yes(label);
+  };
+  /** def get_current_user(self): return self.get_cookie("user"): anybody can write that cookie */
+  const namesAnybody = (cls) => {
+    const fn = memberOf(cls, 'get_current_user');
+    if (fn?.k !== 'func' || !fn.node) return false;
+    const body = bodyOf(fn);
+    const calls = [...body.matchAll(/([A-Za-z_][\w.]*)\s*\(/g)].map(m => m[1].split('.').pop());
+    return deps.saysYes(body) || (calls.includes('get_cookie') && calls.every(c => /^(?:get_cookie|get_argument|str|int|decode|encode|strip|loads|json_decode|debug|info|if|return|get_current_user)$/.test(c)));
+  };
+
   /** One entry of r.steps, of middlewares=[...] or of guards=[...]. */
   const byValue = (value, lib, at) => {
     const { path, method, opts } = at;
@@ -97,7 +115,7 @@ export function createOtherJudge({ deps, steps, memberOf, libBase, evaluate, ins
         return inner?.k === 'class' ? byObject({ k: 'obj', cls: inner, attrs: new Map() }, lib, at, value.args) : byValue(inner, lib, at);
       }
       if (value.name.endsWith('.before')) return byValue(value.args[0]?.value(), 'falcon', { ...at, what: 'hook' });
-      if (KNOWN.test(value.name)) return yes(value.name.split('.').pop());
+      if (KNOWN.test(value.name)) return byName(value, value.name.split('.').pop());
       return byLibrary(value, path, opts);
     }
     if (value.k === 'lib') { const short = value.name.split('.').pop(); return NAMED.test(short.replace(/([a-z])([A-Z])/g, '$1_$2')) && !NOT_A_CHECK.test(short) ? maybe(`middleware ${short}`) : NONE; }
@@ -147,7 +165,7 @@ export function createOtherJudge({ deps, steps, memberOf, libBase, evaluate, ins
       if (!m || !/before|authenticated|protected|scoped|auth_basic|jwt_required|login_required|has_permission|\./.test(m[1])) continue;
       const v = evaluate({ ...thing.scope, depth: 1 }, d.at + 1, d.end);
       if (v?.k === 'lib' && KNOWN.test(v.name)) out.push(yes(`@${m[1]}`));
-      else if (v?.k === 'made' && KNOWN.test(v.name)) out.push(yes(`@${m[1]}`));
+      else if (v?.k === 'made' && KNOWN.test(v.name)) out.push(byName(v, `@${m[1]}`));
       else if (v?.k === 'made' && lib === 'falcon' && /\.before$/.test(v.name)) out.push(byValue(v, lib, at));
     }
     return first(out);
@@ -212,6 +230,7 @@ export function createOtherJudge({ deps, steps, memberOf, libBase, evaluate, ins
         out.push(/\b(?:if|return|try)\b/.test(lead) ? maybe('check_authorized()') : yes('check_authorized() in the view'));
       }
     }
+    if (lib === 'tornado' && view?.cls && namesAnybody(view.cls)) out.forEach((g, i) => { if (/authenticated$/.test(g.checked || '')) out[i] = maybe(`${g.checked}, but get_current_user() names somebody for everyone`); });
     if (entry.given?.k === 'made' && /\.before$/.test(entry.given.name)) out.push(byValue(entry.given, lib, at));
 
     /* arguments: guards=[...] of Litestar, apply=[...] of Bottle */
@@ -254,7 +273,8 @@ export function createOtherJudge({ deps, steps, memberOf, libBase, evaluate, ins
       }
       if (lib === 'aiohttp') {
         const list = r.attrs.get('middlewares');
-        for (const m of itemsOf(list)) out.push(byValue(m, lib, at));
+        // middlewares=[auth] if AUTH else []
+        for (const m of itemsOf(list)) { const g = byValue(m, lib, at); out.push(list.either && g.checked ? maybe(g.checked) : g); }
         const arg = r.options.get('middlewares');
         if (arg && (list?.lost || list?.items.includes(null)) && /auth|jwt|login|token/i.test(getSkeleton(arg.scope.file).slice(...arg.r))) out.push(maybe('middlewares of the application'));
       }

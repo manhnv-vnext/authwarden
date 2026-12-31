@@ -182,7 +182,7 @@ export function readPyApps(files) {
     if (/^[\d_]+$/.test(text)) return { k: 'const', v: text };
     // a if b else c
     const iff = topLevel(skel, from, to, /if\b/y);
-    if (iff > from) { const other = topLevel(skel, iff, to, /else\b/y); const a = evaluate(scope, from, iff, depth + 1); return a && !(a.k === 'const' && a.v === 'None') || other === -1 ? a : evaluate(scope, other + 4, to, depth + 1); }
+    if (iff > from) { const other = topLevel(skel, iff, to, /else\b/y); const a = evaluate(scope, from, iff, depth + 1); if (a?.k === 'list' && other !== -1) return { ...a, items: [...a.items], either: true }; return a && !(a.k === 'const' && a.v === 'None') || other === -1 ? a : evaluate(scope, other + 4, to, depth + 1); }
     const or = topLevel(skel, from, to, /or\b/y);
     if (or > from) return evaluate(scope, from, or, depth + 1) || evaluate(scope, or + 2, to, depth + 1);
     const plus = split(skel, from, to, '+');
@@ -434,10 +434,24 @@ export function readPyApps(files) {
       const routes = given(args, 'routes', name === 'starlette.applications.Starlette' ? 1 : name === 'starlette.routing.Router' ? 0 : -1)?.value();
       r.attrs.set('routes', routes?.k === 'list' ? routes : { k: 'list', items: [] }); // may grow until the application runs
       withRoutes.push(r);
+      // Starlette(middleware=[Middleware(AuthMiddleware, key=KEY)]): the first one runs first
+      const listed = given(args, 'middleware', name === 'starlette.applications.Starlette' ? 2 : -1);
+      const skel = listed && getSkeleton(listed.scope.file);
+      const inside = listed && /^[[(]/.test(skel.slice(...listed.r)) ? split(skel, listed.r[0] + 1, balancedRange(skel, listed.r[0])[1], ',') : [];
+      for (const range of inside.reverse()) {
+        const seg = /^(?:\w+\.)*Middleware\s*\(/.test(skel.slice(...range)) ? chainOf(skel, ...range)?.segs?.find(x => x.args) : null;
+        if (seg) addMiddleware(r, listed.scope, argumentsOf(listed.scope, seg, 0), range[0], 0);
+        else r.hooks.push({ cls: null, made: null, name: skel.slice(...range), middleware: true, order: order++ });
+      }
+      if (listed && !inside.length && !/^[[(]\s*[\])]$/.test(skel.slice(...listed.r))) r.hooks.push({ cls: null, made: null, name: skel.slice(...listed.r), middleware: true, order: order++ });
     }
     return r;
   };
   const withRoutes = [];
+  const addMiddleware = (r, scope, args, from, depth) => {
+    const v = args[0]?.value();
+    r.hooks.push({ cls: v?.k === 'class' ? v : null, made: v?.k === 'class' ? instance(scope, v, args.filter(a => a.name), from, depth) : null, name: args[0] ? getSkeleton(scope.file).slice(...args[0].r) : '', middleware: true, order: order++ });
+  };
   /** Starlette: [Route("/x", endpoint), Mount("/y", routes=[...])] */
   const addRoutes = (r, list, depth = 0) => {
     if (depth > 8) return;
@@ -511,7 +525,7 @@ export function readPyApps(files) {
       return args[0].value();
     }
     if (r.kind === 'fastapi' && name === 'middleware') return deco((fn) => { if (fn?.k === 'func') r.hooks.push({ fn, middleware: true, order: order++ }); });
-    if (r.kind === 'fastapi' && name === 'add_middleware') { const v = args[0]?.value(); r.hooks.push({ cls: v?.k === 'class' ? v : null, made: v?.k === 'class' ? instance(scope, v, args.filter(a => a.name), from, depth) : null, name: args[0] ? getSkeleton(scope.file).slice(...args[0].r) : '', middleware: true, order: order++ }); return r; }
+    if (r.kind === 'fastapi' && name === 'add_middleware') { addMiddleware(r, scope, args, from, depth); return r; }
     if (VERBS.has(name) || name === 'route' || name === 'api_route' || name === 'websocket' || name === 'websocket_route') {
       const paths = [given(args, r.kind === 'flask' ? 'rule' : 'path', 0)].filter(Boolean);
       const methods = /^websocket/.test(name) ? ['WS'] : VERBS.has(name) ? [name.toUpperCase()] : listed(given(args, 'methods', r.kind === 'flask' ? -1 : -1));
@@ -553,7 +567,7 @@ export function readPyApps(files) {
       return null;
     }
     if (v?.k === 'str') { const args = argumentsOf(scope, seg, depth); const t = textMethod(v.v, name, args[0]?.value()); return t === null ? null : str(t); }
-    if (v?.k === 'list' && /^(?:append|extend|insert)$/.test(name)) { const x = evaluate(scope, ...(seg.args[seg.args.length - 1] || [0, 0]), depth + 1); if (name === 'extend') v.items.push(...(x?.items || [])); else v.items.push(x); return { k: 'const', v: 'None' }; }
+    if (v?.k === 'list' && /^(?:append|extend|insert|add|update|clear|remove|pop|discard)$/.test(name)) { if (name === 'clear') { v.items.length = 0; v.either = false; return { k: 'const', v: 'None' }; } if (/^(?:remove|pop|discard)$/.test(name)) { v.either = true; return null; } const x = evaluate(scope, ...(seg.args[seg.args.length - 1] || [0, 0]), depth + 1); if (/^(?:extend|update)$/.test(name)) v.items.push(...(x?.items || [])); else v.items.push(x); return { k: 'const', v: 'None' }; }
     if (v?.k === 'dict') {
       if (name === 'items') return { k: 'list', items: [...v.items].map(([a, b]) => ({ k: 'list', items: [typeof a === 'string' ? str(a) : a, b] })) };
       if (name === 'values') return { k: 'list', items: [...v.items.values()] };
@@ -806,7 +820,7 @@ export function readPyApps(files) {
         return;
       }
       default: {
-        const more = topLevel(skel, s.at, s.end, /\+=/y);
+        const more = topLevel(skel, s.at, s.end, /[+|]=/y);
         if (more !== -1) {
           const name = skel.slice(s.at, more).trim();
           const [old, add] = [nameOf(scope, name), evaluate(scope, more + 2, s.end)];

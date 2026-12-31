@@ -1,5 +1,5 @@
 import path from 'path';
-import { getCode, getSkeleton, balancedRange } from '../utils/fileContext.js';
+import { getCode, getSkeleton, balancedRange, isTestPath, isTestSource } from '../utils/fileContext.js';
 import { createPyClasses, pyClasses } from './fastapiClasses.js';
 import { createPyScopes, laterBindings, splitTopLevel } from './fastapiScopes.js';
 import { createPyBodies, OTHER_TOKENS } from './fastapiBodies.js';
@@ -54,7 +54,7 @@ export function pyDependencyIsAuth(name) {
  */
 export function pyHasAuth(text, schemes = null, isOpenAlias = null) {
   for (const m of text.matchAll(/\b(Depends|Security)\(\s*([\w.]*)/g)) {
-    if (schemes?.has(m[2])) continue;
+    if (schemes?.has(m[2]) || /^(?:[\w.]+\.)?(?:HTTPBearer|OAuth2\w+Bearer|HTTPBasic|HTTPDigest|APIKey(?:Header|Cookie|Query))$/.test(m[2])) continue;
     if (m[1] === 'Security' && !/optional|or_none|anonymous/i.test(m[2])) return true;
     if (pyDependencyIsAuth(m[2])) return true;
   }
@@ -376,6 +376,27 @@ export function createPyDependencies(files, extraAuth = null) {
     return new Set([...local, ...names.filter(n => !local.has(n) && definitionsOf(file, n).some(d => d?.scheme || refusesNobody(d)))]);
   };
 
+  /** app.dependency_overrides[get_user] = lambda: None, outside of the tests */
+  let replaced = null;
+  const isReplaced = (name) => {
+    replaced = replaced || new Set([...byRel].filter(([r]) => !isTestPath(r) && !isTestSource(r)).flatMap(([, f]) => [...(getSkeleton(f) || '').matchAll(/\bdependency_overrides\s*\[\s*([\w.]+)\s*\]\s*=(?!=)/g)].map(m => m[1].split('.').pop())));
+    return replaced.has(name.split('.').pop());
+  };
+  /** if token is None: return None, in get_current_user() itself: its name says more than it does */
+  const lets = new Map();
+  const letsSomeIn = (file, name) => {
+    const key = `${relOf(file)}#${name}`;
+    if (!lets.has(key)) {
+      const defs = definitionsOf(file, name);
+      const fn = defs.length === 1 && defs[0]?.index !== undefined ? scopes.functionAt(defs[0].file, defs[0].index) : null;
+      const skeleton = fn && getSkeleton(defs[0].file);
+      const names = fn ? [...skeleton.slice(...fn.params).matchAll(/(\w+)\s*(?::[^,=]*(?:\[[^\]]*\])?[^,=]*)?=?\s*(?:Header|Cookie|Depends|Security)\s*\(/g)].map(m => m[1]) : [];
+      lets.set(key, names.some(n => new RegExp(`\\n[ \\t]+if\\s+(?:not\\s+${n}|${n}\\s+is\\s+None)\\s*:\\s*return[ \\t]+None[ \\t]*(?:\\n|$)`).test(skeleton.slice(fn.body[0] - 1, fn.body[1]))));
+    }
+    return lets.get(key);
+  };
+  const doubtful = (file, name) => DOTTED_NAME.test(name) && (isReplaced(name) || letsSomeIn(file, name));
+
   /** True when an alias such as TokenDep is known to accept anonymous callers, whatever its name says. */
   const isOpenAlias = (file, name) => {
     const defs = definitionsOf(file, name);
@@ -388,7 +409,13 @@ export function createPyDependencies(files, extraAuth = null) {
   };
 
   const scopes = createPyScopes(files, { definitionsOf, importsOf, modulesOf, isAuthName: (name) => pyDependencyIsAuth(name) || Boolean(extraAuth?.test(name)) });
-  const bodies = createPyBodies({ resolve: scopes.lookup, member: scopes.member, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide, extraAuth });
+  const bodies = createPyBodies({ resolve: scopes.lookup, member: scopes.member, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide, extraAuth, setLoosely: (name) => setLoosely(name) });
+  /** request.state.user = find(token) or ANONYMOUS: there is one for everybody */
+  let states = null;
+  const setLoosely = (name) => {
+    states = states || new Set(files.filter(f => f.ext === '.py').flatMap(f => [...(getSkeleton(f) || '').matchAll(/\.state\.(\w+)\s*=(?!=)\s*([^\n]+)/g)].filter(m => /\bor\s+(?!None\b)|\b\w*(?:guest|anonymous)\w*\b/i.test(m[2])).map(m => m[1])));
+    return states.has(name);
+  };
 
   /**
    * What a text asks for: { direct } when it names an auth dependency itself, and what to follow:
@@ -397,7 +424,8 @@ export function createPyDependencies(files, extraAuth = null) {
   const askedBy = (file, source, kind) => {
     const text = source.replace(CAST, '$1');
     const open = schemesIn(file, text);
-    if (pyHasAuth(text, open, (alias) => isOpenAlias(file, alias)) || (extraAuth && extraAuth.test(text))) return { direct: true, follow: [] };
+    const less = new Set([...open, ...[...text.matchAll(DEPENDS_ON)].map(m => m[1]).filter(n => doubtful(file, n))]);
+    if (pyHasAuth(text, less, (alias) => isOpenAlias(file, alias)) || (extraAuth && extraAuth.test(text))) return { direct: true, follow: [] };
     const called = new Set([...text.matchAll(DEPENDS_ON)].map(m => m[1]));
     const found = dependencyNames(text, kind);
     const names = new Set([...called, ...found.filter(n => typeof n === 'string')]);
@@ -444,6 +472,10 @@ export function createPyDependencies(files, extraAuth = null) {
           // unknown, only a scheme, a class, or an object: `page: Page = first_page` does not call it, Depends(gate) does
           if (!d || d.none || d.unknown || d.scheme || d.cls || (d.made && (!next.called || LETS_GUESTS_IN.test(d.made)))) return { direct: false, keys: [] };
           const asked = askedBy(d.file, d.made ?? d.value ?? d.params, d.params === undefined ? 'value' : 'params');
+          if (d.index !== undefined && next.called === false) return { direct: false, keys: [] }; // x=guard is not Depends(guard)
+          if (isReplaced(next.name)) { node.doubt = `${next.name}(), which dependency_overrides replaces`; return { direct: false, keys: [] }; }
+          const optional = d.made && (/\boptional\s*=\s*([A-Za-z_][\w.]*)/.exec(d.made) || [])[1]; // current_user(optional=OPTIONAL)
+          if (optional && optional !== 'False') { node.doubt = `${next.name}, which may be optional`; return { direct: false, keys: [] }; }
           if (asked.direct) return { direct: true, keys: [] };
           const places = asked.follow.map(n => placeOf(d.file, n, d.at ?? null, d.frame || null));
           todo.push(...places);
@@ -599,6 +631,7 @@ export function createPyDependencies(files, extraAuth = null) {
     decoratorGuard,
     namedGuard,
     saysYes: bodies.saysYes,
+    answersAnything: bodies.answersAnything,
     /** True when a name leads to a function or class of the project. */
     /** The functions a name leads to: [{ file, index }]. */
     functionsNamed: (file, name) => definitionsOf(file, name).filter(d => d?.index !== undefined),

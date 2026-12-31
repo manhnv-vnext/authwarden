@@ -4117,5 +4117,1770 @@
       "POST /orders unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
+  },
+  {
+    "name": "review 3 py: fastapi helper that measures the key",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "import hmac",
+        "import os",
+        "import re",
+        "",
+        "",
+        "def check_token(token):",
+        "    return token is not None and len(token) == 32",
+        "",
+        "def guard(authorization: str = Header(None)):",
+        "    if not check_token(authorization):",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi helper that compares the key",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "import hmac",
+        "import os",
+        "import re",
+        "",
+        "",
+        "def check_token(token):",
+        "    return token is not None and hmac.compare_digest(token, os.environ[\"API_KEY\"])",
+        "",
+        "def guard(authorization: str = Header(None)):",
+        "    if not check_token(authorization):",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi helper that looks at the form of the key",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "import hmac",
+        "import os",
+        "import re",
+        "",
+        "",
+        "def verify_api_key(token):",
+        "    return bool(token) and re.match(r\"^sk_[a-z]+$\", token) is not None",
+        "",
+        "def guard(authorization: str = Header(None)):",
+        "    if not verify_api_key(authorization):",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi helper that looks for the key in a list",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "import hmac",
+        "import os",
+        "import re",
+        "",
+        "",
+        "KEYS = os.environ[\"API_KEYS\"].split(\",\")",
+        "",
+        "def verify_api_key(token):",
+        "    return token in KEYS",
+        "",
+        "def guard(authorization: str = Header(None)):",
+        "    if not verify_api_key(authorization):",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi helper that is always content",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "import hmac",
+        "import os",
+        "import re",
+        "",
+        "",
+        "def verify_token(token):",
+        "    # TODO",
+        "    return True",
+        "",
+        "def guard(authorization: str = Header(None)):",
+        "    if not verify_token(authorization):",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi helper that answers for a broken token",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "import hmac",
+        "import os",
+        "import re",
+        "import jwt",
+        "",
+        "",
+        "def verify_token(token):",
+        "    try:",
+        "        return jwt.decode(token, os.environ[\"KEY\"], algorithms=[\"HS256\"])",
+        "    except jwt.PyJWTError:",
+        "        return {\"sub\": \"anonymous\"}",
+        "",
+        "def guard(authorization: str = Header(None)):",
+        "    if not verify_token(authorization):",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi helper that has nothing for a broken token",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "import hmac",
+        "import os",
+        "import re",
+        "import jwt",
+        "",
+        "",
+        "def verify_token(token):",
+        "    try:",
+        "        return jwt.decode(token, os.environ[\"KEY\"], algorithms=[\"HS256\"])",
+        "    except jwt.PyJWTError:",
+        "        return None",
+        "",
+        "def guard(authorization: str = Header(None)):",
+        "    if not verify_token(authorization):",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi session that is made for whoever has none",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "SESSIONS = {}",
+        "",
+        "class Session:",
+        "    pass",
+        "",
+        "",
+        "def get_session(sid):",
+        "    session = SESSIONS.get(sid)",
+        "    if session is None:",
+        "        session = Session()",
+        "        SESSIONS[sid] = session",
+        "    return session",
+        "",
+        "def guard(request: Request):",
+        "    session = get_session(request.cookies.get(\"sid\"))",
+        "    if session is None:",
+        "        raise HTTPException(status_code=401)",
+        "    return session",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi session with setdefault",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "SESSIONS = {}",
+        "",
+        "class Session:",
+        "    pass",
+        "",
+        "",
+        "def get_session(sid):",
+        "    return SESSIONS.setdefault(sid, Session())",
+        "",
+        "def guard(request: Request):",
+        "    session = get_session(request.cookies.get(\"sid\"))",
+        "    if session is None:",
+        "        raise HTTPException(status_code=401)",
+        "    return session",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi session that has to be there",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "SESSIONS = {}",
+        "",
+        "class Session:",
+        "    pass",
+        "",
+        "",
+        "def get_session(sid):",
+        "    session = SESSIONS.get(sid)",
+        "    if session is None:",
+        "        return None",
+        "    return session",
+        "",
+        "def guard(request: Request):",
+        "    session = get_session(request.cookies.get(\"sid\"))",
+        "    if session is None:",
+        "        raise HTTPException(status_code=401)",
+        "    return session",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi idempotency key that has to be known",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "KEYS = {}",
+        "",
+        "",
+        "def guard(request: Request):",
+        "    key = request.headers.get(\"Idempotency-Key\")",
+        "    if not KEYS.get(key):",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi api key that has to be known",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "KEYS = {}",
+        "",
+        "",
+        "def guard(request: Request):",
+        "    key = request.headers.get(\"X-Api-Key\")",
+        "    if not KEYS.get(key):",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi scheme that only asks for some key",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI, Security",
+        "from fastapi.security import APIKeyHeader",
+        "from db import orders",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, key: str = Security(APIKeyHeader(name=\"X-Key\"))):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi scheme whose key is compared",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "import os",
+        "from fastapi import FastAPI, HTTPException, Security",
+        "from fastapi.security import APIKeyHeader",
+        "from db import orders",
+        "app = FastAPI()",
+        "",
+        "def current_key(key: str = Security(APIKeyHeader(name=\"X-Key\"))):",
+        "    if key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(status_code=403)",
+        "    return key",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, key: str = Security(current_key)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi current user that may be nobody",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "",
+        "",
+        "def get_current_user(authorization: str = Header(None)):",
+        "    if authorization is None:",
+        "        return None",
+        "    user = find_user(authorization)",
+        "    if user is None:",
+        "        raise HTTPException(status_code=401)",
+        "    return user",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(get_current_user)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi current user that has to be somebody",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "",
+        "",
+        "def get_current_user(authorization: str = Header(None)):",
+        "    if authorization is None:",
+        "        raise HTTPException(status_code=401)",
+        "    user = find_user(authorization)",
+        "    if user is None:",
+        "        raise HTTPException(status_code=401)",
+        "    return user",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(get_current_user)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi dependency that is replaced",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException",
+        "from db import find_user, orders",
+        "",
+        "def get_current_user(authorization: str = Header(None)):",
+        "    user = find_user(authorization)",
+        "    if user is None:",
+        "        raise HTTPException(status_code=401)",
+        "    return user",
+        "",
+        "app = FastAPI()",
+        "app.dependency_overrides[get_current_user] = lambda: {\"id\": 1}",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(get_current_user)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi dependency that only the tests replace",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException",
+        "from db import find_user, orders",
+        "",
+        "def get_current_user(authorization: str = Header(None)):",
+        "    user = find_user(authorization)",
+        "    if user is None:",
+        "        raise HTTPException(status_code=401)",
+        "    return user",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(get_current_user)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "tests/test_main.py": [
+        "from main import app, get_current_user",
+        "",
+        "def test_create(client):",
+        "    app.dependency_overrides[get_current_user] = lambda: {\"id\": 1}",
+        "    assert client.post(\"/orders\").status_code == 200"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi dependency that is only a default value",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException",
+        "from db import find_user, orders",
+        "",
+        "def guard(authorization: str = Header(None)):",
+        "    if find_user(authorization) is None:",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "def limits(limit: int = 10, check=guard):",
+        "    return limit",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, limit=Depends(limits)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi token whose signature is not looked at, in a variable",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "import os",
+        "import jwt",
+        "OPTIONS = {\"verify_signature\": False}",
+        "",
+        "",
+        "def guard(authorization: str = Header(...)):",
+        "    try:",
+        "        return jwt.decode(authorization, os.environ[\"KEY\"], algorithms=[\"HS256\"], options=OPTIONS)",
+        "    except jwt.PyJWTError:",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi token with options in a variable",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "import os",
+        "import jwt",
+        "OPTIONS = {\"verify_aud\": False}",
+        "",
+        "",
+        "def guard(authorization: str = Header(...)):",
+        "    try:",
+        "        return jwt.decode(authorization, os.environ[\"KEY\"], algorithms=[\"HS256\"], options=OPTIONS)",
+        "    except jwt.PyJWTError:",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi token that may be signed with none",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "import os",
+        "import jwt",
+        "ALGORITHMS = [\"HS256\", \"none\"]",
+        "",
+        "",
+        "def guard(authorization: str = Header(...)):",
+        "    try:",
+        "        return jwt.decode(authorization, os.environ[\"KEY\"], algorithms=ALGORITHMS)",
+        "    except jwt.PyJWTError:",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi token with algorithms in a variable",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, Header, HTTPException, Request, Security",
+        "from db import find_user, orders",
+        "import os",
+        "import jwt",
+        "ALGORITHMS = [\"HS256\"]",
+        "",
+        "",
+        "def guard(authorization: str = Header(...)):",
+        "    try:",
+        "        return jwt.decode(authorization, os.environ[\"KEY\"], algorithms=ALGORITHMS)",
+        "    except jwt.PyJWTError:",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "app = FastAPI()",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi state user that is a guest at least",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, HTTPException, Request",
+        "from db import find_user, orders",
+        "app = FastAPI()",
+        "GUEST = {\"id\": 0}",
+        "",
+        "@app.middleware(\"http\")",
+        "async def load(request: Request, call_next):",
+        "    request.state.user = find_user(request.headers.get(\"Authorization\")) or GUEST",
+        "    return await call_next(request)",
+        "",
+        "def guard(request: Request):",
+        "    if not request.state.user:",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi state user that may be nobody",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import Depends, FastAPI, HTTPException, Request",
+        "from db import find_user, orders",
+        "app = FastAPI()",
+        "GUEST = {\"id\": 0}",
+        "",
+        "@app.middleware(\"http\")",
+        "async def load(request: Request, call_next):",
+        "    request.state.user = find_user(request.headers.get(\"Authorization\"))",
+        "    return await call_next(request)",
+        "",
+        "def guard(request: Request):",
+        "    if not request.state.user:",
+        "        raise HTTPException(status_code=401)",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str, user=Depends(guard)):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: starlette middleware argument",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from starlette.applications import Starlette",
+        "from starlette.routing import Route",
+        "from starlette.middleware import Middleware",
+        "from starlette.middleware.base import BaseHTTPMiddleware",
+        "from starlette.responses import JSONResponse",
+        "from db import find_user, orders",
+        "",
+        "OPEN = {\"/health\"}",
+        "",
+        "class GuardMiddleware(BaseHTTPMiddleware):",
+        "    async def dispatch(self, request, call_next):",
+        "        user = find_user(request.headers.get(\"Authorization\"))",
+        "        if user is None:",
+        "            return JSONResponse({}, status_code=401)",
+        "        return await call_next(request)",
+        "",
+        "async def create(request):",
+        "    orders.append(1)",
+        "    return JSONResponse({})",
+        "",
+        "app = Starlette(routes=[Route(\"/orders\", create, methods=[\"POST\"])], middleware=[Middleware(GuardMiddleware)])"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi middleware argument",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI",
+        "from starlette.middleware import Middleware",
+        "from starlette.middleware.base import BaseHTTPMiddleware",
+        "from starlette.responses import JSONResponse",
+        "from db import find_user, orders",
+        "",
+        "OPEN = {\"/health\"}",
+        "",
+        "class GuardMiddleware(BaseHTTPMiddleware):",
+        "    async def dispatch(self, request, call_next):",
+        "        user = find_user(request.headers.get(\"Authorization\"))",
+        "        if user is None:",
+        "            return JSONResponse({}, status_code=401)",
+        "        return await call_next(request)",
+        "",
+        "app = FastAPI(middleware=[Middleware(GuardMiddleware)])",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: starlette middleware argument that leaves the route open",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from starlette.applications import Starlette",
+        "from starlette.routing import Route",
+        "from starlette.middleware import Middleware",
+        "from starlette.middleware.base import BaseHTTPMiddleware",
+        "from starlette.responses import JSONResponse",
+        "from db import find_user, orders",
+        "",
+        "OPEN = {\"/health\"}",
+        "OPEN |= {\"/orders\"}",
+        "",
+        "class GuardMiddleware(BaseHTTPMiddleware):",
+        "    async def dispatch(self, request, call_next):",
+        "        user = find_user(request.headers.get(\"Authorization\"))",
+        "        if user is None and request.url.path not in OPEN:",
+        "            return JSONResponse({}, status_code=401)",
+        "        return await call_next(request)",
+        "",
+        "async def create(request):",
+        "    orders.append(1)",
+        "    return JSONResponse({})",
+        "",
+        "app = Starlette(routes=[Route(\"/orders\", create, methods=[\"POST\"])], middleware=[Middleware(GuardMiddleware)])"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: fastapi middleware argument with other open paths",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "from fastapi import FastAPI",
+        "from starlette.middleware import Middleware",
+        "from starlette.middleware.base import BaseHTTPMiddleware",
+        "from starlette.responses import JSONResponse",
+        "from db import find_user, orders",
+        "",
+        "OPEN = {\"/health\"}",
+        "OPEN |= {\"/ping\"}",
+        "",
+        "class GuardMiddleware(BaseHTTPMiddleware):",
+        "    async def dispatch(self, request, call_next):",
+        "        user = find_user(request.headers.get(\"Authorization\"))",
+        "        if user is None and request.url.path not in OPEN:",
+        "            return JSONResponse({}, status_code=401)",
+        "        return await call_next(request)",
+        "",
+        "app = FastAPI(middleware=[Middleware(GuardMiddleware)])",
+        "",
+        "@app.post(\"/orders\")",
+        "async def create(name: str):",
+        "    orders.append(name)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: starlette without the middleware",
+    "want": "unprotected",
+    "files": {
+      "main.py": [
+        "from starlette.applications import Starlette",
+        "from starlette.routing import Route",
+        "from starlette.middleware import Middleware",
+        "from starlette.middleware.base import BaseHTTPMiddleware",
+        "from starlette.responses import JSONResponse",
+        "from db import find_user, orders",
+        "",
+        "OPEN = {\"/health\"}",
+        "",
+        "class GuardMiddleware(BaseHTTPMiddleware):",
+        "    async def dispatch(self, request, call_next):",
+        "        user = find_user(request.headers.get(\"Authorization\"))",
+        "        if user is None:",
+        "            return JSONResponse({}, status_code=401)",
+        "        return await call_next(request)",
+        "",
+        "async def create(request):",
+        "    orders.append(1)",
+        "    return JSONResponse({})",
+        "",
+        "app = Starlette(routes=[Route(\"/orders\", create, methods=[\"POST\"])], middleware=[])"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: aiohttp middlewares",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import os",
+        "from aiohttp import web",
+        "from db import find_user, orders",
+        "KEYS = {}",
+        "",
+        "@web.middleware",
+        "async def guard(request, handler):",
+        "    if find_user(request.headers.get(\"Authorization\")) is None:",
+        "        raise web.HTTPUnauthorized()",
+        "    return await handler(request)",
+        "",
+        "async def create(request):",
+        "    orders.append(1)",
+        "    return web.json_response({})",
+        "",
+        "app = web.Application(middlewares=[guard])",
+        "app.router.add_post(\"/orders\", create)"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: aiohttp middlewares under a condition",
+    "want": "not protected",
+    "files": {
+      "app.py": [
+        "import os",
+        "from aiohttp import web",
+        "from db import find_user, orders",
+        "KEYS = {}",
+        "",
+        "@web.middleware",
+        "async def guard(request, handler):",
+        "    if find_user(request.headers.get(\"Authorization\")) is None:",
+        "        raise web.HTTPUnauthorized()",
+        "    return await handler(request)",
+        "",
+        "async def create(request):",
+        "    orders.append(1)",
+        "    return web.json_response({})",
+        "",
+        "app = web.Application(middlewares=[guard] if os.environ.get(\"AUTH\") else [])",
+        "app.router.add_post(\"/orders\", create)"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: aiohttp middlewares that are taken away again",
+    "want": "not protected",
+    "files": {
+      "app.py": [
+        "import os",
+        "from aiohttp import web",
+        "from db import find_user, orders",
+        "KEYS = {}",
+        "",
+        "@web.middleware",
+        "async def guard(request, handler):",
+        "    if find_user(request.headers.get(\"Authorization\")) is None:",
+        "        raise web.HTTPUnauthorized()",
+        "    return await handler(request)",
+        "",
+        "async def create(request):",
+        "    orders.append(1)",
+        "    return web.json_response({})",
+        "",
+        "app = web.Application(middlewares=[guard])",
+        "app.middlewares.clear()",
+        "app.router.add_post(\"/orders\", create)"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: aiohttp middleware that asks for an idempotency key",
+    "want": "not protected",
+    "files": {
+      "app.py": [
+        "import os",
+        "from aiohttp import web",
+        "from db import find_user, orders",
+        "KEYS = {}",
+        "",
+        "@web.middleware",
+        "async def guard(request, handler):",
+        "    if not KEYS.get(request.headers.get(\"Idempotency-Key\")):",
+        "        raise web.HTTPForbidden()",
+        "    return await handler(request)",
+        "",
+        "async def create(request):",
+        "    orders.append(1)",
+        "    return web.json_response({})",
+        "",
+        "app = web.Application(middlewares=[guard])",
+        "app.router.add_post(\"/orders\", create)"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: aiohttp middleware that asks for an api key",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import os",
+        "from aiohttp import web",
+        "from db import find_user, orders",
+        "KEYS = {}",
+        "",
+        "@web.middleware",
+        "async def guard(request, handler):",
+        "    if not KEYS.get(request.headers.get(\"X-Api-Key\")):",
+        "        raise web.HTTPForbidden()",
+        "    return await handler(request)",
+        "",
+        "async def create(request):",
+        "    orders.append(1)",
+        "    return web.json_response({})",
+        "",
+        "app = web.Application(middlewares=[guard])",
+        "app.router.add_post(\"/orders\", create)"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: tornado current user that is always there",
+    "want": "not protected",
+    "files": {
+      "app.py": [
+        "import tornado.web",
+        "from db import find_user, orders",
+        "",
+        "class Create(tornado.web.RequestHandler):",
+        "    def get_current_user(self):",
+        "        return {\"id\": 1}",
+        "",
+        "    @tornado.web.authenticated",
+        "    def post(self):",
+        "        orders.append(1)",
+        "        self.write(\"ok\")",
+        "",
+        "app = tornado.web.Application([(r\"/orders\", Create)])"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: tornado current user out of an unsigned cookie",
+    "want": "not protected",
+    "files": {
+      "app.py": [
+        "import tornado.web",
+        "from db import find_user, orders",
+        "",
+        "class Create(tornado.web.RequestHandler):",
+        "    def get_current_user(self):",
+        "        return self.get_cookie(\"user\")",
+        "",
+        "    @tornado.web.authenticated",
+        "    def post(self):",
+        "        orders.append(1)",
+        "        self.write(\"ok\")",
+        "",
+        "app = tornado.web.Application([(r\"/orders\", Create)])"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: tornado current user out of a signed cookie",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import tornado.web",
+        "from db import find_user, orders",
+        "",
+        "class Create(tornado.web.RequestHandler):",
+        "    def get_current_user(self):",
+        "        return self.get_secure_cookie(\"user\")",
+        "",
+        "    @tornado.web.authenticated",
+        "    def post(self):",
+        "        orders.append(1)",
+        "        self.write(\"ok\")",
+        "",
+        "app = tornado.web.Application([(r\"/orders\", Create)])"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: tornado current user that is looked up",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import tornado.web",
+        "from db import find_user, orders",
+        "",
+        "class Create(tornado.web.RequestHandler):",
+        "    def get_current_user(self):",
+        "        return find_user(self.get_cookie(\"session\"))",
+        "",
+        "    @tornado.web.authenticated",
+        "    def post(self):",
+        "        orders.append(1)",
+        "        self.write(\"ok\")",
+        "",
+        "app = tornado.web.Application([(r\"/orders\", Create)])"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: falcon middleware that only sets a status",
+    "want": "not protected",
+    "files": {
+      "app.py": [
+        "import falcon",
+        "from db import find_user, orders",
+        "",
+        "class Guard:",
+        "    def process_request(self, req, resp):",
+        "        if find_user(req.get_header(\"Authorization\")) is None:",
+        "            resp.status = falcon.HTTP_401",
+        "            return",
+        "",
+        "class Orders:",
+        "    def on_post(self, req, resp):",
+        "        orders.append(1)",
+        "",
+        "app = falcon.App(middleware=[Guard()])",
+        "app.add_route(\"/orders\", Orders())"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: falcon middleware that sets a status and completes the answer",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import falcon",
+        "from db import find_user, orders",
+        "",
+        "class Guard:",
+        "    def process_request(self, req, resp):",
+        "        if find_user(req.get_header(\"Authorization\")) is None:",
+        "            resp.status = falcon.HTTP_401",
+        "            resp.complete = True",
+        "            return",
+        "",
+        "class Orders:",
+        "    def on_post(self, req, resp):",
+        "        orders.append(1)",
+        "",
+        "app = falcon.App(middleware=[Guard()])",
+        "app.add_route(\"/orders\", Orders())"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: falcon middleware that raises",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import falcon",
+        "from db import find_user, orders",
+        "",
+        "class Guard:",
+        "    def process_request(self, req, resp):",
+        "        if find_user(req.get_header(\"Authorization\")) is None:",
+        "            raise falcon.HTTPUnauthorized()",
+        "",
+        "class Orders:",
+        "    def on_post(self, req, resp):",
+        "        orders.append(1)",
+        "",
+        "app = falcon.App(middleware=[Guard()])",
+        "app.add_route(\"/orders\", Orders())"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: bottle auth_basic that takes everybody",
+    "want": "not protected",
+    "files": {
+      "app.py": [
+        "import hmac",
+        "import os",
+        "from bottle import Bottle, auth_basic",
+        "from db import orders",
+        "app = Bottle()",
+        "",
+        "@app.post(\"/orders\")",
+        "@auth_basic(lambda user, password: True)",
+        "def create():",
+        "    orders.append(1)"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: bottle auth_basic with a check that takes everybody",
+    "want": "not protected",
+    "files": {
+      "app.py": [
+        "import hmac",
+        "import os",
+        "from bottle import Bottle, auth_basic",
+        "from db import orders",
+        "app = Bottle()",
+        "def check(user, password):",
+        "    return True",
+        "",
+        "@app.post(\"/orders\")",
+        "@auth_basic(check)",
+        "def create():",
+        "    orders.append(1)"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: bottle auth_basic with a check",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import hmac",
+        "import os",
+        "from bottle import Bottle, auth_basic",
+        "from db import orders",
+        "app = Bottle()",
+        "def check(user, password):",
+        "    return hmac.compare_digest(password, os.environ[\"PASSWORD\"])",
+        "",
+        "@app.post(\"/orders\")",
+        "@auth_basic(check)",
+        "def create():",
+        "    orders.append(1)"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: pyramid policy that permits everything",
+    "want": "not protected",
+    "files": {
+      "app.py": [
+        "from pyramid.config import Configurator",
+        "from pyramid.security import Allowed, Denied",
+        "from pyramid.view import view_config",
+        "from db import find_user, orders",
+        "",
+        "class Policy:",
+        "    def identity(self, request):",
+        "        return find_user(request.headers.get(\"Authorization\"))",
+        "",
+        "    def permits(self, request, context, permission):",
+        "        return Allowed(\"yes\")",
+        "",
+        "@view_config(route_name=\"orders\", request_method=\"POST\", permission=\"edit\")",
+        "def create(request):",
+        "    orders.append(1)",
+        "    return {}",
+        "",
+        "def main(config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.add_route(\"orders\", \"/orders\")",
+        "    config.set_security_policy(Policy())",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: pyramid policy that asks for the user",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from pyramid.config import Configurator",
+        "from pyramid.security import Allowed, Denied",
+        "from pyramid.view import view_config",
+        "from db import find_user, orders",
+        "",
+        "class Policy:",
+        "    def identity(self, request):",
+        "        return find_user(request.headers.get(\"Authorization\"))",
+        "",
+        "    def permits(self, request, context, permission):",
+        "        if self.identity(request) is None:",
+        "            return Denied(\"no\")",
+        "        return Allowed(\"yes\")",
+        "",
+        "@view_config(route_name=\"orders\", request_method=\"POST\", permission=\"edit\")",
+        "def create(request):",
+        "    orders.append(1)",
+        "    return {}",
+        "",
+        "def main(config, **settings):",
+        "    config = Configurator(settings=settings)",
+        "    config.add_route(\"orders\", \"/orders\")",
+        "    config.set_security_policy(Policy())",
+        "    config.scan()",
+        "    return config.make_wsgi_app()"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: flask permission of the signed-in user",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from flask import Flask, redirect, url_for",
+        "from flask_allows2 import Permission",
+        "from flask_login import current_user",
+        "from db import orders",
+        "from requirements import IsAdmin",
+        "app = Flask(__name__)",
+        "",
+        "@app.post(\"/orders\")",
+        "def create():",
+        "    if not Permission(IsAdmin, identity=current_user):",
+        "        return redirect(url_for(\"login\"))",
+        "    orders.append(1)",
+        "    return {}"
+      ],
+      "db.py": [
+        "orders = []",
+        "USERS = {}",
+        "",
+        "def find_user(token):",
+        "    return USERS.get(token)"
+      ],
+      "requirements.py": [
+        "class IsAdmin:",
+        "    def fulfill(self, user):",
+        "        return user.admin",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
   }
 ]
