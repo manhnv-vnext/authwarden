@@ -4153,5 +4153,49 @@
     "result": [
       "POST /orders unknown"
     ]
+  },
+  {
+    "name": "review 3: http4k: one of two filters",
+    "want": "unknown",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import org.http4k.core.*",
+        "import org.http4k.routing.*",
+        "val app = (if (enabled) ServerFilters.BearerAuth(\"s3cret\") else Filter.NoOp).then(routes(\"/orders\" bind Method.POST to { Response(Status.OK) }))"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3: ktor: a provider for development and a real one",
+    "want": "unknown",
+    "files": {
+      "build.gradle.kts": [
+        "//"
+      ],
+      "src/main/kotlin/App.kt": [
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.auth.*",
+        "import io.ktor.server.routing.*",
+        "fun Application.module() {",
+        "  install(Authentication) {",
+        "    if (dev) { basic(\"main\") { validate { c -> UserIdPrincipal(c.name) } } } else { basic(\"main\") { validate { c -> if (users.check(c.name, c.password)) UserIdPrincipal(c.name) else null } } }",
+        "  }",
+        "  routing {",
+        "    authenticate(\"main\") { post(\"/orders\") { repo.save(call.receive<Order>()) } }",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   }
 ]

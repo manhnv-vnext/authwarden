@@ -267,6 +267,8 @@ export function scanHttp4k(files, ctx) {
     let place = f;
     for (let i = 0; i < 4; i++) {
       if (/^\s*NoSecurity\b/.test(text)) return {};
+      // if (enabled) ServerFilters.BearerAuth(...) else Filter.NoOp
+      if (/^[\s(]*(?:if|when)\s*[({]/.test(text)) return /auth|secur|token|login/i.test(text) ? { doubt: true, label: 'one of two filters' } : {};
       const known = LIBRARY.exec(text);
       if (known) {
         const label = known[0].replace(/\s/g, '').replace(/^ServerFilters\./, '');

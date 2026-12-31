@@ -294,7 +294,10 @@ function readProviders(files) {
         }
       } else if (m[1] === 'jwt' && !/\bverifier\b/.test(body)) state = 'partly';
       if (state === 'checked' && /\bskipWhen\s*\{/.test(body)) state = 'partly';
-      out.set(name, { state, where: `${relOf(file)}:${lineAt(code, m.index)}` });
+      // The same name twice in a file: one of them for development
+      const twin = out.get(name);
+      if (twin?.file === file && twin.state !== state) state = 'partly';
+      out.set(name, { file, state, where: `${relOf(file)}:${lineAt(code, m.index)}` });
     }
   }
   return out;
