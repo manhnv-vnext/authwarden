@@ -404,6 +404,8 @@ export function bodyEnforces(source, codeText = source, extraAuth = null, option
   const credentialCompared = (condCode) => CREDENTIAL_REF.test(condCode) && /!==?|===?/.test(condCode) && !/===?\s*(?:null|undefined)\b/.test(condCode);
 
   const positive = new RegExp(subject);
+  // const { data, error } = await supabase.auth.getUser(token); if (error) return 401. getSession() has no error for nobody
+  const failed = [...skel.matchAll(/\b(?:const|let)\s*\{([^{}=]*(?:\{[^{}]*\}[^{}=]*)*)\}\s*=\s*await\s+[\w$.]*\bauth\s*\.\s*get(?:User|Claims)\s*\(/g)].map(m => (/(?<![\w$])error(?:\s*:\s*(\w+))?(?![\w$])/.exec(m[1]) || []).filter(Boolean).pop()?.replace(/^error\s*:\s*/, '')).filter(Boolean);
   const alone = new RegExp(`^\\s*(?:!!\\s*)?${subject}(?:\\s*\\??\\.\\s*[\\w$]+)*\\s*$`);
   const rejects = options.stops || STRONG_REJECTION;
   for (const m of skel.matchAll(/\bif\s*\(/g)) {
@@ -414,10 +416,11 @@ export function bodyEnforces(source, codeText = source, extraAuth = null, option
     while (/\s/.test(skel[k] || '')) k++;
     const braced = skel[k] === '{';
     const consEnd = braced ? balancedRange(skel, k)[1] + 1 : (() => { const r = skel.slice(k).search(/;|\n/); return r === -1 ? skel.length : k + r + 1; })();
-    if (!secretCompared(condCode) && !negative.test(condSkel) && !credentialCompared(condCode) && !positive.test(condSkel)) continue;
+    const unknownCaller = failed.includes(condSkel.slice(1, -1).trim());
+    if (!unknownCaller && !secretCompared(condCode) && !negative.test(condSkel) && !credentialCompared(condCode) && !positive.test(condSkel)) continue;
     const consequent = surely(skel.slice(k, consEnd), codeText.slice(k, consEnd));
     if (secretCompared(condCode) && !options.stops && TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\bunauthori[sz]ed\b/i.test(codeText.slice(k, consEnd)))) return true;
-    if (negative.test(condSkel) || credentialCompared(condCode)) {
+    if (unknownCaller || negative.test(condSkel) || credentialCompared(condCode)) {
       // if (!session) return 401 — the branch has to stop the handler, not just set a status
       if (options.stops ? options.stops.test(consequent) : TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\breturn\b/.test(consequent))) return true;
       continue;

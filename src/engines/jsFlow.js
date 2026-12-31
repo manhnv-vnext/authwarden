@@ -79,9 +79,9 @@ function join(a, b) {
     env = new Map(a.env);
     for (const [k, v] of b.env) env.set(k, weaker(env.get(k), v));
   }
-  return { known: a.known && b.known, fine: a.fine && b.fine, env };
+  return { known: a.known && b.known, fine: a.fine && b.fine, asked: a.asked || b.asked, env };
 }
-const knowing = (s, more) => (more && !s.known ? { ...s, known: true, fine: true } : s);
+const knowing = (s, more) => (more && !s.known ? { ...s, known: true, fine: true, asked: true } : s);
 const setting = (s, names, value) => {
   const env = new Map(s.env);
   for (const n of [].concat(names)) { for (const k of env.keys()) if (k.startsWith(`${n}.`)) env.delete(k); env.set(n, value); }
@@ -222,6 +222,9 @@ function follow(o) {
     if (/^(?:null|undefined|false|0|void\b.*|(['"`])\1)$/.test(said(a, b).trim())) return 'empty';
     if (/^(?:true|-?\d|['"`]|\[|new\b|\/)/.test(text)) {
       const list = text[0] === '[' ? [...text.matchAll(/(?<![\w$.])[A-Za-z_$][\w$.?]*/g)].map(m => value(a + m.index, a + m.index + m[0].length, st, depth + 1)) : [];
+      // ['/login', '/signup'].includes(req.path)
+      const listed = text[0] === '[' && /^\s*\.\s*includes\s*\(/.exec(skel.slice(closeOf(skel, a) + 1, b));
+      if (listed) return value(closeOf(skel, a) + 1 + listed[0].length, b - 1, st, depth + 1).replace('raw', 'other');
       // query('... WHERE hash = $1', [hash(req.get('x-api-key'))])
       if (text[0] === '[' && argsOf(skel, a).some(x => value(...x, st, depth + 1) === 'raw')) return 'raw';
       return list.includes('given') ? 'given' : 'always';
@@ -318,10 +321,11 @@ function follow(o) {
     if (callee === 'atob' || (callee === 'Buffer.from' && args.length === 2 && /base64/.test(said(...args[1])))) return 'raw'; // anybody can write that
     if (PASSES_ON.test(callee) && args.length) return value(...args[0], st, depth + 1);
     if (/decode/i.test(name) && !/verif/i.test(name)) return 'raw';
+    if (/^is[A-Z]\w*(?:Error|Exception)$/.test(name)) return 'other'; // isDirectusError(error) has no user in it
     if (/^(?:from_?(?:request|req|token|session|cookie|header)s?|validate)$/i.test(name) && CALLER_PART.test(segments.at(-2) || '')) return 'caller'; // users.fromRequest(req), auth.validate(id)
     const literal = args[0] && /^\s*['"`]([\w.:-]+)['"`]\s*$/.exec(said(...args[0]))?.[1];
     if (o.strict && /^(?:get|var|header|cookie|cookies)$/.test(name) && literal && NOT_AN_IDENTITY.test(literal)) return 'other';
-    if (o.strict && /^(?:header|cookie|cookies)$|^get$/.test(name) && literal && !CREDENTIAL_PART.test(literal) && !IDENTITY_PART.test(literal.replace(/-/g, '_'))) return 'other';
+    if (o.strict && /^(?:header|cookie|cookies)$|^get$/.test(name) && literal && ![CREDENTIAL_PART, IDENTITY_PART].some(x => x.test(literal.replace(/-/g, '_')))) return 'other';
     if (/^(?:get|var|header|cookie|cookies)$/.test(name) && literal) return !/^header|^cookie/.test(name) && !/header/i.test(receiver || callee.slice(0, -name.length)) && (o.optimistic || !/cookie/i.test(receiver || callee.slice(0, -name.length))) && CALLER_PART.test(literal.split(/[.:]/).pop().replace(/-/g, '_')) ? 'caller' : 'raw';
     let own = null;
     // (await auth()).userId
@@ -635,6 +639,8 @@ function follow(o) {
     if (o.trusted?.has(c.callee) || o.trusted?.has(name)) return !swallowed(c, a, b, calls);
     const kind = callKind(c.callee, c.at);
     if (kind === 'answers' || kind === 'hollow' || kind === 'raw' || kind === 'open') return false;
+    // await service.acceptInvite(body.token): it throws for a bad invitation, and says nothing about who is signed in
+    if (o.strict && kind === 'throws' && !ASKS.test(c.callee)) return false;
     const lead = skel.slice(a, c.at);
     const waits = returned || /\bawait\s*(?:\(\s*)?(?:[\w$.]+\s*\(\s*(?:\[[^\]]*)?)?$/.test(lead) || /\bawait\b/.test(lead);
     // requireUser().then(log); it goes on before that is known
@@ -818,7 +824,7 @@ function follow(o) {
   const ended = (a, b, st, depth) => {
     if (!st || inner()) return;
     if (goal === 'summary') result.ends.push({ known: st.known, fine: st.fine, value: a === null || a >= b ? 'empty' : value(a, b, st).replace('promise', 'caller'), text: a === null ? '' : said(a, b) });
-    if (goal === 'end') { result.reached++; if (!st.known && !st.fine && !(a !== null && a < b && SAYS_NO.test(said(a, b)))) leak(a ?? skel.length - 1, 'can be reached'); }
+    if (goal === 'end') { result.reached++; if (st.asked) result.knew = true; if (!st.known && !st.fine && !(a !== null && a < b && SAYS_NO.test(said(a, b)))) leak(a ?? skel.length - 1, 'can be reached'); }
     if (goal === 'yes' && a !== null && a < b && !st.known) {
       result.reached++;
       const text = said(...bare(a, b));
@@ -894,5 +900,6 @@ export function wayAround({ prove = false, ...options }) {
   if (r.tired) return null;
   if (r.leak || !r.reached || !prove) return r.leak;
   const strict = follow({ ...options, strict: true });
+  if (options.goal === 'end' && !strict.leak && !strict.knew) return null; // it answers everybody: no check, but a handler
   return strict.tired || !strict.reached ? null : strict.leak ? { unproven: strict.leak.at } : { proven: true };
 }

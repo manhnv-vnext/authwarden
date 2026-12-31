@@ -1037,6 +1037,7 @@ function buildTree(project, routedElsewhere) {
   return {
     /** What a middleware argument says about the caller: { state, why } as in jsGuards.js. */
     judge: (file, range) => judge(infoOf(file), range, null, true),
+    wraps: guards.wraps,
     /** The routes a file registers, with the places they are served at: [{ method, localPath, places: [{ path, auth, evidence }] }]. */
     sitesOf: (file) => (sites.get(file) || []).filter(isRoute),
     routerNames: (file) => mountedNames.get(file) || new Set()

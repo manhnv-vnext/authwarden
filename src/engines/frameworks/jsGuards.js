@@ -1033,5 +1033,27 @@ export function createJsGuards(project, { packages = () => null, identities = ca
   /** Judges fn as a middleware that is given (context, next), for the method of a class. */
   const asMiddleware = (file, fn, { more = [] } = {}) => middlewareFunction(file, fn, 0, more);
 
-  return { argument, handler, hook, asMiddleware, body, names, all, extraAuth, isAuthName };
+  /**
+   * withAccount(fn), of const withAccount = (fn) => async (req, res) => { ...; return fn(req, res); }: true when it calls
+   * the handler only for somebody it knows.
+   */
+  const wraps = (file, from) => {
+    const skel = getSkeleton(file);
+    const callee = /^\s*([A-Za-z_$][\w$.]*)\s*\(/.exec(skel.slice(from, from + 200));
+    const value = callee && names.valueOf(file, callee[1], from);
+    const there = value && getSkeleton(value.file);
+    const outer = value && (value.method ? methodAt : functionAt)(there, value.from);
+    if (!outer) return false;
+    const params = paramsOf(there, outer);
+    const at = argsOf(skel, from + callee[0].length - 1).findLastIndex(([a, b]) => functionAt(skel, a) || /^[\w$.]+$/.test(skel.slice(a, b).trim()));
+    const back = there[outer.from] === '{' ? /\breturn\s+(?=async\b|function\b|\()/.exec(there.slice(outer.from, outer.to)) : null;
+    const inner = functionAt(there, back ? outer.from + back.index + back[0].length : outer.from);
+    if (!inner || !/^[\w$]+$/.test(params[at] || '')) return false;
+    return Boolean(wayAround({
+      file: value.file, skel: there.slice(inner.from, inner.to + 1), code: getCode(value.file).slice(inner.from, inner.to + 1), base: inner.from, project,
+      goal: 'next', next: [params[at]], everyPath: true, prove: true
+    })?.proven);
+  };
+
+  return { argument, handler, hook, wraps, asMiddleware, body, names, all, extraAuth, isAuthName };
 }

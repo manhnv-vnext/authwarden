@@ -71,6 +71,8 @@ export function pathScope(skel, code, listOf = () => null) {
     for (const t of cond.matchAll(new RegExp(`(!\\s*\\(?\\s*)?${value}\\s*\\??\\.\\s*startsWith\\s*\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) add(t[1], 'prefix', t[2]);
     for (const t of cond.matchAll(new RegExp(`(!\\s*\\(?\\s*)?${value}\\s*\\??\\.\\s*endsWith\\s*\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) add(t[1], 'suffix', t[2]);
     for (const t of cond.matchAll(new RegExp(`${value}\\s*(===?|!==?)\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) add(t[1][0] === '!', 'exact', t[2]);
+    // ['/login', '/signup'].includes(req.path)
+    for (const t of cond.matchAll(new RegExp(`(!\\s*\\(?\\s*)?\\[((?:\\s*['"\`][^'"\`]*['"\`]\\s*,?)+)\\]\\s*\\.\\s*includes\\s*\\(\\s*${value}\\s*\\)`, 'g'))) for (const x of t[2].matchAll(/['"`]([^'"`]+)['"`]/g)) add(t[1], 'exact', x[1]);
     for (const [name, list] of arrays) {
       const some = cond.match(new RegExp(`(!\\s*\\(?\\s*)?\\b${name}\\s*\\.\\s*some\\s*\\([^)]*=>[\\s\\S]*?\\.\\s*startsWith`));
       if (some) list.forEach(v => add(some[1], 'prefix', v));
@@ -93,7 +95,7 @@ export function pathScope(skel, code, listOf = () => null) {
   }
   if (!gates.length && !exempts.length && !spared.length && !unsure.length && !unread && !byList) return null;
   const at = (t, { full, below }) => t.whole ? full : below;
-  const hits = (t, paths, path = at(t, paths)) => t.kind === 'suffix' ? path.endsWith(t.value) : t.kind === 'exact' ? path === t.value : prefixCovers(t.value, path) || (t.value.endsWith('/') && path.startsWith(t.value));
+  const hits = (t, paths, path = at(t, paths)) => t.kind === 'suffix' ? path.endsWith(t.value) : t.kind === 'exact' ? path === t.value : prefixCovers(t.value, path) || path.startsWith(t.value); // startsWith('/signup') is also /signup-stats
   const covers = (full, below = full) => {
     const path = { full, below };
     // endsWith('.json'): a caller who chooses the end of the path chooses the answer

@@ -1517,5 +1517,429 @@
     "result": [
       "GET /a protected"
     ]
+  },
+  {
+    "name": "js2: API key looked up with a query parameter",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "server.js": [
+        "const app = require('express')();",
+        "const { gate } = require('./lib/gate');",
+        "app.post('/cards', gate, (req, res) => res.status(201).json({}));"
+      ],
+      "lib/gate.js": [
+        "async function gate(req, res, next) {",
+        "  const row = await db.query('SELECT * FROM api_keys WHERE hash = $1', [sha256(req.get('x-api-key') || '')]);",
+        "  if (row.rows.length === 0) return res.status(401).json({ error: 'invalid api key' });",
+        "  req.apiKey = row.rows[0];",
+        "  return next();",
+        "}",
+        "module.exports = { gate };"
+      ]
+    },
+    "result": [
+      "POST /cards protected"
+    ]
+  },
+  {
+    "name": "js2: decorated Fastify hook by the name signedIn",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const fastify = require('fastify')();",
+        "fastify.register(require('@fastify/jwt'), { secret: process.env.S });",
+        "fastify.decorate('signedIn', async function (request, reply) { try { await request.jwtVerify(); } catch (err) { reply.send(err); } });",
+        "fastify.register(async (scope) => { scope.addHook('preHandler', fastify.signedIn); scope.put('/doc/:id', async () => ({ ok: 1 })); });"
+      ]
+    },
+    "result": [
+      "PUT /doc/:id protected"
+    ]
+  },
+  {
+    "name": "js2: router.use with a choice between next() and a redirect",
+    "want": "mixed",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const express = require('express'); const app = express(); const admin = express.Router();",
+        "app.get('/health', (req, res) => res.send('ok'));",
+        "admin.use((req, res, next) => (req.session && req.session.user && req.session.user.isAdmin ? next() : res.redirect('/login')));",
+        "admin.get('/stats', (req, res) => res.json({}));",
+        "app.use('/admin', admin);"
+      ]
+    },
+    "result": [
+      "GET /admin/stats protected",
+      "GET /health unprotected"
+    ]
+  },
+  {
+    "name": "js2: factory that looks up the account by a cookie",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "const allow = (...roles) => async (req, res, next) => {",
+        "  const account = await Account.findOne({ token: req.cookies.sid });",
+        "  if (!account) return res.status(401).end();",
+        "  if (!roles.includes(account.role)) return res.status(403).end();",
+        "  req.account = account; next();",
+        "};",
+        "app.post('/team', allow('owner', 'admin'), (req, res) => res.end());"
+      ]
+    },
+    "result": [
+      "POST /team protected"
+    ]
+  },
+  {
+    "name": "js2: wrapper that looks up the account by a cookie",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "const withAccount = (fn) => async (req, res, next) => { const account = await sessions.lookup(req.cookies.session); if (!account) { return res.status(401).json({ error: 'sign in' }); } req.account = account; return fn(req, res, next); };",
+        "app.get('/photos', withAccount(async (req, res) => { res.json([]); }));"
+      ]
+    },
+    "result": [
+      "GET /photos protected"
+    ]
+  },
+  {
+    "name": "js2: getAuth() of Clerk is always an object",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/api/pay/route.ts": [
+        "import { getAuth } from '@clerk/nextjs/server';",
+        "export async function POST(req) { const session = getAuth(req); if (!session) return new Response('Unauthorized', { status: 401 }); await db.payment.create({ data: {} }); return Response.json({}); }"
+      ]
+    },
+    "result": [
+      "POST /api/pay unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "js2: nonce cookie compared with a header in Fastify",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const fastify = require('fastify')();",
+        "fastify.addHook('preHandler', async (request, reply) => { if (request.headers['x-nonce'] !== request.cookies.nonce) return reply.code(401).send({ error: 'nonce' }); });",
+        "fastify.put('/doc', async () => ({ ok: 1 }));"
+      ]
+    },
+    "result": [
+      "PUT /doc unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "js2: loginCheck in Koa that only asks for a session object",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const Koa = require('koa'); const Router = require('@koa/router'); const app = new Koa(); const router = new Router();",
+        "const loginCheck = async (ctx, next) => { if (!ctx.session) { ctx.status = 401; return; } await next(); };",
+        "router.get('/files', loginCheck, async (ctx) => { ctx.body = []; }); app.use(router.routes());"
+      ]
+    },
+    "result": [
+      "GET /files unknown"
+    ]
+  },
+  {
+    "name": "js2: Server Action with auth() without await",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import { auth } from '@/auth';",
+        "export async function rename(id: string, name: string) { const session = auth(); if (!session) throw new Error('Not authenticated'); await db.folder.update({ where: { id }, data: { name } }); }"
+      ]
+    },
+    "result": [
+      "ACTION rename() unknown",
+      "AUTH-003 HIGH LOW",
+      "AUTH-004 HIGH LOW"
+    ]
+  },
+  {
+    "name": "js2: getUserSession() that is always there, with sendError",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "server/api/list.get.ts": [
+        "export default defineEventHandler(async (event) => { const s = await getUserSession(event); if (!s) { return sendError(event, createError({ statusCode: 401 })); } return db.select(); });"
+      ]
+    },
+    "result": [
+      "GET /api/list unknown"
+    ]
+  },
+  {
+    "name": "js2: passport.authenticate with a callback that always goes on",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')(); const passport = require('passport');",
+        "app.get('/reports', (req, res, next) => { passport.authenticate('jwt', (err, user) => { req.user = user || null; next(); })(req, res, next); }, (req, res) => res.json([]));"
+      ]
+    },
+    "result": [
+      "GET /reports unknown"
+    ]
+  },
+  {
+    "name": "js2: can(permission) that asks the user",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "function can(permission) { return async function (req, res, next) { if (!req.user || !(await req.user.can(permission))) { return next(new ForbiddenError(permission)); } return next(); }; }",
+        "app.put('/settings', can('settings:write'), (req, res) => res.end());"
+      ]
+    },
+    "result": [
+      "PUT /settings protected"
+    ]
+  },
+  {
+    "name": "js2: handler that refuses on the error of Supabase getUser()",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "app.get('/vault', async (req, res) => { const { data, error } = await supabase.auth.getUser(req.headers.authorization?.slice(7)); if (error) return res.status(401).json({ error: error.message }); res.json(await vault(data.user.id)); });"
+      ]
+    },
+    "result": [
+      "GET /vault protected"
+    ]
+  },
+  {
+    "name": "js2: paths left out by a list written in place",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "app.use((req, res, next) => { if (['/login', '/signup'].includes(req.path)) { return next(); } if (!req.session.userId) { return res.redirect('/login'); } next(); });",
+        "app.get('/feed', (req, res) => res.render('feed'));"
+      ]
+    },
+    "result": [
+      "GET /feed protected"
+    ]
+  },
+  {
+    "name": "js2: client version compared with a setting",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "app.use('/api', (req, res, next) => { if (req.headers['x-client-version'] !== process.env.CLIENT_VERSION) { return res.status(403).send('update your app'); } next(); });",
+        "app.get('/api/items', (req, res) => res.json([]));"
+      ]
+    },
+    "result": [
+      "GET /api/items unprotected"
+    ]
+  },
+  {
+    "name": "js2: getSession() without await compared with null",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/api/teams/route.ts": [
+        "import { auth } from '@/lib/auth';",
+        "export const GET = async (req) => { const session = auth.api.getSession({ headers: req.headers }); if (session === null) { return Response.json({ error: 'Unauthorized' }, { status: 401 }); } return Response.json(await db.team.findMany()); };"
+      ]
+    },
+    "result": [
+      "GET /api/teams unknown"
+    ]
+  },
+  {
+    "name": "js2: withSession() that never refuses",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/api/upload/route.ts": [
+        "import { withSession } from '@/lib/with-session';",
+        "export const POST = withSession(async (req) => { await db.file.create({ data: {} }); return Response.json({}); });"
+      ],
+      "lib/with-session.ts": [
+        "import { getServerSession } from 'next-auth';",
+        "export function withSession(handler) { return async (req, ctx) => { const session = await getServerSession(opts); return handler(req, ctx, session); }; }"
+      ]
+    },
+    "result": [
+      "POST /api/upload unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "js2: Nest TenantAccessGuard",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "c.ts": [
+        "import { Controller, Get, UseGuards, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';",
+        "export class TenantAccessGuard implements CanActivate { async canActivate(c: ExecutionContext) { const req = c.switchToHttp().getRequest(); const tenant = await this.tenants.findBySlug(req.headers['x-tenant']); if (!tenant) throw new ForbiddenException(); return true; } }",
+        "@UseGuards(TenantAccessGuard) @Controller('cats') export class CatsController { @Get() all() { return []; } }"
+      ]
+    },
+    "result": [
+      "GET /cats unknown"
+    ]
+  },
+  {
+    "name": "js2: data of Supabase getUser() in an Express handler",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "app.get('/vault', async (req, res) => { const { data } = await supabase.auth.getUser(req.cookies.t); if (!data) return res.status(401).end(); res.json(await vault()); });"
+      ]
+    },
+    "result": [
+      "GET /vault unknown"
+    ]
+  },
+  {
+    "name": "js2: startsWith(/signup) lets /signup-stats through",
+    "want": "mixed",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "app.use((req, res, next) => { if (req.path.startsWith('/signup')) return next(); if (!req.session.userId) { return res.redirect('/login'); } next(); });",
+        "app.get('/signup-stats', (req, res) => res.json({})); app.get('/feed', (req, res) => res.render('feed'));"
+      ]
+    },
+    "result": [
+      "GET /feed protected",
+      "GET /signup-stats unprotected"
+    ]
+  },
+  {
+    "name": "js2: passport.authenticate with a callback that refuses",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "app.get('/r', (req, res, next) => { passport.authenticate('jwt', (err, user) => { if (err || !user) return res.sendStatus(401); req.user = user; next(); })(req, res, next); }, (req, res) => res.json([]));"
+      ]
+    },
+    "result": [
+      "GET /r protected"
+    ]
+  },
+  {
+    "name": "js2: asyncHandler around a handler that starts a sign-in",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "import express from 'express'; import asyncHandler from './h.js'; const app = express();",
+        "app.get('/r', asyncHandler(async (req, res) => {",
+        "  const provider = getAuthProvider(name); const v = provider.generateCodeVerifier(); let redirect = req.query.redirect;",
+        "  try { redirect = resolveLoginRedirect(redirect); } catch (e) { throw new InvalidPayloadError({}); }",
+        "  try { return res.redirect(await provider.generateAuthUrl(v)); } catch { return res.redirect('/login'); }",
+        "}), respond);"
+      ],
+      "h.js": [
+        "const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);",
+        "export default asyncHandler;"
+      ]
+    },
+    "result": [
+      "GET /r unknown"
+    ]
+  },
+  {
+    "name": "js2: refusal that its own catch turns into next()",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "import express from 'express'; import asyncHandler from './h.js'; const app = express();",
+        "app.get('/r', asyncHandler(async (req, res, next) => {",
+        "  try { if (!req.accountability?.user) throw new ForbiddenError(); res.locals.payload = 1; }",
+        "  catch (error) { if (isDirectusError(error, 'FORBIDDEN')) { res.locals.payload = 0; return next(); } throw error; }",
+        "  return next();",
+        "}), respond);"
+      ],
+      "h.js": [
+        "const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);",
+        "export default asyncHandler;"
+      ]
+    },
+    "result": [
+      "GET /r unknown"
+    ]
   }
 ]
