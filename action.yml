@@ -15,7 +15,7 @@ inputs:
     required: false
     default: 'false'
   fail-on:
-    description: 'Threshold severity to fail action (critical, high, medium, low)'
+    description: 'Threshold severity to fail action (critical, high, medium, low, none)'
     required: false
     default: 'high'
   verify:

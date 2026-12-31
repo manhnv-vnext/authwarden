@@ -61,6 +61,17 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - The routes of Django REST Framework routers, one by one, with permission classes of the project and `get_permissions()`.
 
 ### Changed
+- A guard protects a route only when the code shows that its result decides. A check that only logs, forgets to `return`, is caught and ignored, runs after the change, looks only at the form or presence of a token, or is added under a switch gives `unknown` or `unprotected`. This holds in every framework, so some routes that were `protected` before are not any more.
+- A guard of the project is judged by its body. Its name counts only when the function cannot be found.
+- JavaScript: middleware added in a function that is never called, under a condition (also without braces), after the route or below another path no longer protects it. Next.js middleware, Fastify hooks and Nest guards are followed statement by statement.
+- Flask: the project's own `login_required` and `before_request` hooks are read. Django: a check after the view has run, and overrides that switch a check off, are seen. FastAPI: `check_...` and `verify_...` helpers are read.
+- Go: any raw header or session key is no longer a check, and callbacks of library guards are read. Rust: a verification counts only when its failure refuses the request.
+- PHP and Ruby: a database lookup counts only when nothing but the signed-in user or a secret finds the record; public uuids, `OR` and `NOT` do not. `catch` and `rescue` follow the class hierarchy.
+- Laravel: the options of `$this->middleware()` (`except`, `only`), policies that allow guests and `withoutMiddleware` are read. Symfony: production settings and paths without a firewall are respected.
+- Spring: filter chains are read one by one with order, conditions and methods, `@PreAuthorize` expressions are read, and interceptors count only when they check the caller. ASP.NET: policies that let everybody in no longer count.
+- `gate` also blocks when a guard no longer refuses anybody or a HIGH or CRITICAL custom rule finds something new. It stops with exit code 2 when a file with routes is hidden from the scanner or the right commit to compare with is not there.
+- `routes --diff` and `gate` take settings, `.gitignore` and custom rules from the base. A guarded route that becomes an open route for all methods counts as `auth-removed`.
+- `--diff` together with `--staged`, a misspelled `fail-on` in the action and a `gate` input that is neither true nor false are refused. `authwarden gate` and `authwarden mcp` are commands now: scan a directory of that name with `scan`.
 - Python: a router that is included twice is listed once for each place, each with the guards in front of that place. Decorators of the project that lead to a 401 or 403 give `unknown` instead of `unprotected`.
 - Faster: comments and strings are blanked five times as fast.
 - Express and Fastify: the paths of routers are followed through every file they are mounted in. A router that is mounted twice is listed once for each place, each with the guards in front of that place.
@@ -82,6 +93,18 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - Flask: `before_request` hooks that verify a token themselves are recognised. Hono: `(c, next) => jwt({ ... })(c, next)` is.
 - Django REST Framework: `CreateAPIView` and the other generic views are listed with the methods they answer.
 - `routes` refuses `--format html` and `--format sarif`, which it used to ignore.
+
+### Fixed
+- `gate --staged` passed a change that only deletes files.
+- A long line of data in a JavaScript file, such as an image in base64, hid all routes of the file.
+- YAML anchors, aliases and merge keys are read.
+- Patterns, router graphs and nesting in a scanned project can no longer make the scan hang, and long Go, Rust and Python route files are read much faster.
+- FastAPI and Starlette: `middleware=[Middleware(...)]` is read.
+
+### Security
+- Files in a repository that look like a git repository themselves could make `scan --staged` (also in 1.22.0 and before), `routes --diff`, `gate` and `mcp` run a program when a subdirectory was scanned, also with `--untrusted`. Git now runs only where a real `.git` is.
+- Settings of a repository can no longer name rules or configuration outside of it, and error messages do not quote such files.
+- File names and paths cannot start GitHub workflow commands or terminal sequences in the output.
 
 ## 1.22.0
 

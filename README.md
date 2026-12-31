@@ -62,7 +62,7 @@ Where a route names a role, permission, scope or policy, the list shows it: `ask
 npx authwarden-cli routes . --diff origin/main
 ```
 
-This compares the working tree with the commit where the branch began, or with a file saved by `routes --format json`. It exits with 1 when a route lost its check (`auth-removed`) or still has one but no longer asks for a role, permission, scope or policy (`access-widened`), also for a `GET` route that has no finding of its own. `--fail-on` takes a list to choose others:
+This compares the working tree with the commit where the branch began, or with a file saved by `routes --format json`. Settings are read from that commit. It exits with 1 when a route lost its check (`auth-removed`) or still has one but no longer asks for a role, permission, scope or policy (`access-widened`), also for a `GET` route that has no finding of its own. `--fail-on` takes a list to choose others:
 
 | Change | Meaning |
 |:---|:---|
@@ -97,17 +97,18 @@ AuthWarden gate: BLOCKED, 3 problems in this change
   Meant to be like this? Say so on that line: authwarden-ignore: <reason>
 ```
 
-One question, one answer: does this change make access worse? It has no levels to choose and no baseline to keep. It blocks (exit code 1) for three reasons:
+One question, one answer: does this change make access worse? It has no levels to choose and no baseline to keep. It blocks (exit code 1) for four reasons:
 
 1. a route lost its check, or no longer asks for a role, permission, scope or policy;
 2. a new route changes data or administers something, and nothing checks the caller;
-3. a new finding is grave and exact, such as a live key or switched-off TLS checks.
+3. a guard no longer refuses anybody, for example because its body was emptied;
+4. a new finding is grave and exact, such as a live key, switched-off TLS checks, or your own custom rule of level HIGH or CRITICAL.
 
 Vulnerable packages and most of what stands in tests are left to `scan`: going from one vulnerable version to a better one must not be stopped.
 
-What was there before never blocks. What could not be judged does not block either; the gate says how many routes that are. If it cannot compare, it stops with exit code 2 instead of passing.
+What was there before never blocks. What could not be judged does not block either; the gate says how many routes that are, and lists those that had a check before under `LOOK AT THIS`. If it cannot compare, it stops with exit code 2 instead of passing.
 
-It compares with the target branch of the pull request, otherwise with where the branch left `main`, and on `main` with what was there before the push; `--base <ref>` names another commit, and `--staged` checks what is about to be committed. Settings are read from the base, so a change cannot loosen its own gate. A route that is meant to be open gets a comment on its line, where a reviewer sees it: `// authwarden-ignore: public form`. For pull requests from forks, `--untrusted` ignores these comments and all settings.
+It compares with the target branch of the pull request, otherwise with where the branch left `main`, and on `main` with what was there before the push; `--base <ref>` names another commit, and `--staged` checks what is about to be committed. Settings and custom rules are read from the base, so a change cannot loosen its own gate. A route that is meant to be open gets a comment on its line, where a reviewer sees it: `// authwarden-ignore: public form`. For pull requests from forks, `--untrusted` ignores these comments and all settings.
 
 `scan` and `routes` are for the whole picture and write the reports.
 
