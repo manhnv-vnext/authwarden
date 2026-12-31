@@ -77,7 +77,9 @@ export function readSymfonyRoutes(files, php) {
     return [normal(text[0] === '/' ? text : `${dir}/${text}`)];
   };
 
+  const platform = []; // where the operations of API Platform are put
   const include = (resource, type, dir, root, context, exclude = [], depth = 0) => {
+    if (type === 'api_platform') platform.push(context);
     if (!resource || depth > 10 || /^(?:service|fos_js_routing|api_platform|crud|resource|sylius\.\w+)$/.test(type || '')) return;
     if (Array.isArray(resource)) { for (const r of resource) include(r, type, dir, root, context, exclude, depth); return; }
     for (const place of placesOf(fill(resource), dir, root)) {
@@ -328,6 +330,7 @@ export function readSymfonyRoutes(files, php) {
   return {
     routes,
     settings,
+    platform,
     locale: NONE.requirements,
     text: (value) => (typeof value === 'string' && value.includes('%') ? fill(value) : value),
     of(rel) {
@@ -345,11 +348,11 @@ export function readSymfonyRoutes(files, php) {
  */
 export function commentAttributes(text) {
   const out = new Map();
-  if (!/^\s*\*?\s*@(?:\w+\\)?(?:Route|Get|Post|Put|Patch|Delete|IsGranted|Security)\b/m.test(text)) return out;
+  if (!/^\s*\*?\s*@(?:\w+\\)?(?:Route|Get|Post|Put|Patch|Delete|IsGranted|Security|ApiResource)\b/m.test(text)) return out;
   for (const m of text.matchAll(/\/\*\*((?:(?!\*\/)[\s\S])*)\*\/\s*(?:#\[[^\n]*\]\s*)*(?:(?:public|protected|private|final|abstract|static|readonly)\s+)*(?:class|function)\s+&?(\w+)/g)) {
     const list = [];
     const body = m[1].replace(/^[ \t]*\*/gm, x => ' '.repeat(x.length));
-    for (const a of body.matchAll(/(?<![\w@])@((?:\w+\\)?(?:Route|Get|Post|Put|Patch|Delete|IsGranted|Security))\b\s*(?=\(|$|\s)/g)) {
+    for (const a of body.matchAll(/(?<![\w@])@((?:\w+\\)?(?:Route|Get|Post|Put|Patch|Delete|IsGranted|Security|ApiResource))\b\s*(?=\(|$|\s)/g)) {
       const from = a.index + a[0].length;
       list.push({ name: a[1], at: m.index + 3 + a.index, args: body[from] === '(' ? readArguments(body, from + 1) : [] });
     }

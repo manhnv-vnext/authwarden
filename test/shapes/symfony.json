@@ -1702,5 +1702,818 @@
       "GET /admin/brands/new protected",
       "POST /admin/brands/new protected"
     ]
+  },
+  {
+    "name": "api platform: a resource without security",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "GET /api/orders unprotected",
+      "GET /api/orders/{id} unprotected",
+      "PATCH /api/orders/{id} unprotected",
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "api platform: security on the resource",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(security: \"is_granted('ROLE_USER')\")]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected",
+      "GET /api/orders protected",
+      "GET /api/orders/{id} protected",
+      "PATCH /api/orders/{id} protected",
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "api platform: an operation opens what the resource closes",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(operations: [new Post(security: \"is_granted('PUBLIC_ACCESS')\")], security: \"is_granted('ROLE_USER')\")]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "api platform: security of another operation",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource]",
+        "#[Post]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "api platform: access_control covers the path",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    access_control:",
+        "        - { path: ^/api/orders, roles: ROLE_USER }"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected",
+      "GET /api/orders protected",
+      "GET /api/orders/{id} protected",
+      "PATCH /api/orders/{id} protected",
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "api platform: access_control lets everybody in",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    access_control:",
+        "        - { path: ^/api/orders, roles: PUBLIC_ACCESS }"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "GET /api/orders unprotected",
+      "GET /api/orders/{id} unprotected",
+      "PATCH /api/orders/{id} unprotected",
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "api platform: the owner, never null",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(operations: [new Delete(security: \"object.owner == user\")])]",
+        "class Order",
+        "{",
+        "    #[ORM\\ManyToOne]",
+        "    #[ORM\\JoinColumn(nullable: false)]",
+        "    public ?User $owner = null;",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "api platform: the owner may be null",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(operations: [new Delete(security: \"object.owner == user\")])]",
+        "class Order",
+        "{",
+        "    #[ORM\\ManyToOne]",
+        "    public ?User $owner = null;",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "api platform: a role or the owner",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(operations: [new Delete(security: \"is_granted('ROLE_ADMIN') or object.owner == user\")])]",
+        "class Order",
+        "{",
+        "    #[ORM\\ManyToOne]",
+        "    #[ORM\\JoinColumn(nullable: false)]",
+        "    public ?User $owner = null;",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "api platform: a role or anything else",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(operations: [new Delete(security: \"is_granted('ROLE_ADMIN') or object.public\")])]",
+        "class Order",
+        "{",
+        "    #[ORM\\ManyToOne]",
+        "    #[ORM\\JoinColumn(nullable: false)]",
+        "    public ?User $owner = null;",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "api platform: a role and more",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(operations: [new Delete(security: \"is_granted('ROLE_USER') and object.open\")])]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "api platform: not a role",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(operations: [new Delete(security: \"not is_granted('ROLE_USER')\")])]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "api platform: a voter that refuses visitors",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(operations: [new Delete(security: \"is_granted('EDIT', object)\")])]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ],
+      "src/Security/OrderVoter.php": [
+        "<?php",
+        "namespace App\\Security;",
+        "use Symfony\\Component\\Security\\Core\\Authorization\\Voter\\Voter;",
+        "class OrderVoter extends Voter",
+        "{",
+        "    protected function supports(string $attribute, mixed $subject): bool",
+        "    {",
+        "        return $attribute === 'EDIT';",
+        "    }",
+        "    protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token): bool",
+        "    {",
+        "        if (!$token->getUser() instanceof UserInterface) {",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "api platform: a voter that says yes first",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(operations: [new Delete(security: \"is_granted('EDIT', object)\")])]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ],
+      "src/Security/OrderVoter.php": [
+        "<?php",
+        "namespace App\\Security;",
+        "use Symfony\\Component\\Security\\Core\\Authorization\\Voter\\Voter;",
+        "class OrderVoter extends Voter",
+        "{",
+        "    protected function supports(string $attribute, mixed $subject): bool",
+        "    {",
+        "        return $attribute === 'EDIT';",
+        "    }",
+        "    protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token): bool",
+        "    {",
+        "        if ($subject->open) {",
+        "            return true;",
+        "        }",
+        "        if (!$token->getUser() instanceof UserInterface) {",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "api platform: the processor refuses",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(operations: [new Post(processor: \\App\\State\\OrderProcessor::class)])]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ],
+      "src/State/OrderProcessor.php": [
+        "<?php",
+        "namespace App\\State;",
+        "use Symfony\\Bundle\\SecurityBundle\\Security;",
+        "class OrderProcessor",
+        "{",
+        "    public function __construct(private Security $security, private $persist) {}",
+        "    public function process(mixed $data, Operation $operation, array $uriVariables = [], array $context = [])",
+        "    {",
+        "        if (!$this->security->getUser()) {",
+        "            throw new AccessDeniedHttpException();",
+        "        }",
+        "        return $this->persist->process($data, $operation, $uriVariables, $context);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "api platform: the processor does not ask",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource(operations: [new Post(processor: \\App\\State\\OrderProcessor::class)])]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ],
+      "src/State/OrderProcessor.php": [
+        "<?php",
+        "namespace App\\State;",
+        "use Symfony\\Bundle\\SecurityBundle\\Security;",
+        "class OrderProcessor",
+        "{",
+        "    public function __construct(private Security $security, private $persist) {}",
+        "    public function process(mixed $data, Operation $operation, array $uriVariables = [], array $context = [])",
+        "    {",
+        "        $data->createdAt = new \\DateTimeImmutable();",
+        "        return $this->persist->process($data, $operation, $uriVariables, $context);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "api platform: security for all in the defaults",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Metadata\\ApiResource;",
+        "use ApiPlatform\\Metadata\\Delete;",
+        "use ApiPlatform\\Metadata\\Get;",
+        "use ApiPlatform\\Metadata\\GetCollection;",
+        "use ApiPlatform\\Metadata\\Post;",
+        "use Doctrine\\ORM\\Mapping as ORM;",
+        "",
+        "#[ApiResource]",
+        "class Order",
+        "{",
+        "    #[ORM\\Id]",
+        "    public ?int $id = null;",
+        "}"
+      ],
+      "config/packages/api_platform.yaml": [
+        "api_platform:",
+        "    defaults:",
+        "        security: \"is_granted('ROLE_USER')\""
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected",
+      "GET /api/orders protected",
+      "GET /api/orders/{id} protected",
+      "PATCH /api/orders/{id} protected",
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "api platform 2: operations as arrays",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Core\\Annotation\\ApiResource;",
+        "#[ApiResource(collectionOperations: ['post' => ['security' => \"is_granted('ROLE_USER')\"]], itemOperations: [])]",
+        "class Order {}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "api platform 2: annotation with access_control",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "use ApiPlatform\\Core\\Annotation\\ApiResource;",
+        "/**",
+        " * @ApiResource(",
+        " *     attributes={\"access_control\"=\"is_granted('ROLE_USER')\"},",
+        " *     collectionOperations={\"get\", \"post\"},",
+        " *     itemOperations={\"get\"}",
+        " * )",
+        " */",
+        "class Order {}"
+      ]
+    },
+    "result": [
+      "GET /api/orders protected",
+      "GET /api/orders/{id} protected",
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "api platform: resources in YAML",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"api-platform/symfony\":\"^4.0\"}}"
+      ],
+      "config/routes/api_platform.yaml": [
+        "api_platform:",
+        "    resource: .",
+        "    type: api_platform",
+        "    prefix: /api"
+      ],
+      "src/Entity/Order.php": [
+        "<?php",
+        "namespace App\\Entity;",
+        "class Order {}"
+      ],
+      "config/api_platform/order.yaml": [
+        "resources:",
+        "    App\\Entity\\Order:",
+        "        operations:",
+        "            ApiPlatform\\Metadata\\Post:",
+        "                security: \"is_granted('ROLE_USER')\""
+      ],
+      "src/Kernel.php": [
+        "<?php",
+        "namespace App;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Kernel\\MicroKernelTrait;",
+        "use Symfony\\Component\\HttpKernel\\Kernel as BaseKernel;",
+        "class Kernel extends BaseKernel { use MicroKernelTrait; }"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
   }
 ]

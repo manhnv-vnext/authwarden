@@ -5,6 +5,7 @@
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
 ### Added
+- API Platform 2 to 4 (Symfony): the operations of `#[ApiResource]`, `#[Get]`, `#[Post]`, ... and of YAML resources are routes now. `security`, `securityPostDenormalize`, access_control, voters, processors and providers are read; `object.owner == user` counts when the owner cannot be null.
 - Laravel: route files loaded with `glob()`, `File::allFiles()` or from a list keep the middleware around the loop, and `Auth::routes()`, `Broadcast::routes()`, `Mcp::web()` and the health route are listed.
 - Symfony: routes in PHP files (configurators and arrays), nested imports with their prefixes, bundles, parameters and requirements, `@Route` annotations, FOSRest attributes, `enabled_locales`, Sylius resources, security rules in PHP (`App::config`, `->extension()`, `SecurityConfig`), `new Expression()` in `#[IsGranted]` and voters whose permissions come from a table. Routes that only exist in the environments dev and test are left out.
 - `requires` for Flask-RESTful resources and class-based views: the roles and permissions of each method's own decorators.

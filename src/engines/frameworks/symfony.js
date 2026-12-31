@@ -1,3 +1,4 @@
+import { expressionAnswer, readApiPlatform } from './apiPlatform.js';
 import { getCode, lineAt, readText, isTestPath } from '../../utils/fileContext.js';
 import { parseYaml } from '../../utils/miniYaml.js';
 import { createPhpCaller } from './phpCaller.js';
@@ -11,11 +12,11 @@ const PUBLIC = /^(?:PUBLIC_ACCESS|IS_AUTHENTICATED_ANONYMOUSLY|IS_ANONYMOUS)$/;
 const SIGNED_IN = /^(?:ROLE_\w+|IS_AUTHENTICATED|IS_AUTHENTICATED_FULLY|IS_AUTHENTICATED_REMEMBERED|IS_REMEMBERED|IS_IMPERSONATOR|IS_AUTHENTICATED_2FA_IN_PROGRESS)$/;
 
 /**
- * Symfony: routes in #[Route] attributes and in config/routes*.yaml, guarded by #[IsGranted], by the
+ * Symfony: routes in #[Route] attributes, of API Platform and in config/routes*.yaml, guarded by #[IsGranted], by the
  * access_control rules of security.yaml, or in the action itself.
  */
 export function scanSymfony(files, ctx) {
-  if (!files.some(f => f.ext === '.php' && /\bSymfony\\(?:Component|Bundle)\\[\w\\]*(?:Route|AbstractController|MicroKernelTrait|HttpKernel\\Kernel)\b/.test(readText(f) || ''))) return [];
+  if (!files.some(f => f.ext === '.php' && /\bSymfony\\(?:Component|Bundle)\\[\w\\]*(?:Route|AbstractController|MicroKernelTrait|HttpKernel\\Kernel)\b|\buse\s+ApiPlatform\\(?:Metadata|Core)\b/.test(readText(f) || ''))) return [];
   const php = phpProject(files.filter(f => !isTestPath(relOf(f))));
   const { route, findings } = createReporter(ctx);
   const config = readSymfonyRoutes(files, php);
@@ -48,9 +49,10 @@ export function scanSymfony(files, ctx) {
       if (short !== 'IsGranted' && short !== 'Security') continue;
       const e = argAt(a.args, 0, 'attribute') || argAt(a.args, 0, 'data');
       const expression = e?.k === 'new' && /(?:^|\\)Expression$/.test(e.cls?.v || '') ? e.args[0]?.e : null;
-      const names = expression ? (expression.k === 'str' ? inExpression(expression.v) : null) : e?.k === 'str' ? short === 'Security' ? inExpression(e.v) : [e.v] : e?.k === 'const' && e.name !== 'class' ? [constantOf(php, e, where.file)] : null;
-      const answers = names?.map(granted);
-      if (answers?.includes('no')) return { auth: 'protected', evidence: `#[${short}('${names[answers.indexOf('no')]}')]${where.cls ? ` on ${where.cls}` : ''}` };
+      const said = expression || (short === 'Security' ? e : null);
+      const names = said ? (said.k === 'str' ? inExpression(said.v) : null) : e?.k === 'str' ? [e.v] : e?.k === 'const' && e.name !== 'class' ? [constantOf(php, e, where.file)] : null;
+      const answers = names?.map(granted) || (said?.k === 'str' ? [expressionAnswer(said.v, granted)] : null);
+      if (answers?.includes('no')) return { auth: 'protected', evidence: `#[${short}('${names ? names[answers.indexOf('no')] : said.v.slice(0, 80)}')]${where.cls ? ` on ${where.cls}` : ''}` };
       if (answers?.length && answers.every(x => x === 'yes')) continue;
       doubt = doubt || { auth: 'unknown', evidence: `#[${short}] could not be shown to refuse callers who are not signed in` };
     }
@@ -74,7 +76,7 @@ export function scanSymfony(files, ctx) {
         else if (run.state === 'late') { answer = { auth: 'unprotected', evidence: `the check in ${method.name}() comes after the change on line ${run.line}` }; note = ` The check in ${method.name}() runs after it has already changed something (line ${run.line}).`; }
         else if (run.state === 'none') answer = answer || elsewhere(controller);
       }
-      if (!answer) answer = asks ? { auth: 'unknown', evidence: `${asks} may refuse the request` } : { auth: 'unprotected', evidence: 'no auth check found' };
+      if (!answer) answer = asks(path) ? { auth: 'unknown', evidence: `${asks(path)} may refuse the request` } : { auth: 'unprotected', evidence: 'no auth check found' };
       route({ file, line, framework: 'Symfony', method: verb, path, auth: answer.auth, evidence: answer.evidence, note, fix: FIX });
     }
   };
@@ -116,6 +118,37 @@ export function scanSymfony(files, ctx) {
     const cls = full ? php.classOf(full.replace(/^\\/, ''), null) : null;
     const found = cls ? php.methodOf(cls, name) : {};
     for (const path of w.paths) judge({ ...w, path, cls, method: found.method, found });
+  }
+
+  // ── API Platform ──
+  if (files.some(f => /\.(?:php|ya?ml)$/.test(f.name) && /\bApiPlatform\\/.test(readText(f) || ''))) for (const o of readApiPlatform(files, php, saidAt)) {
+    const line = o.line || lineAt(getCode(o.file), o.at);
+    /** public User $owner, or a column that must not be null */
+    const sure = (name) => { const m = new RegExp(`((?:#\\[(?:[^\\]]|\\](?!\\s))*\\]\\s*)*)(?:(?:public|protected|private|readonly|final)\\s+(?:\\(set\\)\\s+)?)+(\\??[\\w\\\\|]*)\\s*\\$${name}\\b`).exec(getCode(o.cls.file).slice(o.cls.at)); return Boolean(m) && (/JoinColumn\([^)]*nullable\s*:\s*false/.test(m[1]) || (m[2] !== '' && !/^\?|\bnull\b|^mixed$/i.test(m[2]))); };
+    let guard = null;
+    let doubt = null;
+    for (const s of o.security) {
+      const says = typeof s === 'string' ? expressionAnswer(s, granted, sure) : null;
+      const shown = typeof s === 'string' ? s.replace(/\s+/g, ' ').slice(0, 80) : '...';
+      if (says === 'no') guard = guard || { auth: 'protected', evidence: `security: ${shown}` };
+      else if (says === null) doubt = doubt || { auth: 'unknown', evidence: `security: ${shown} could not be shown to refuse callers who are not signed in` };
+    }
+    for (const { prefixes } of config.platform.length ? config.platform : [{ prefixes: [{ path: '/api' }] }]) for (const front of prefixes) {
+      const path = joinUrl(front.path, o.path);
+      let answer = guard || access.of(path, o.verb);
+      let note = '';
+      if (answer?.auth !== 'protected') for (const s of o.served) {
+        const cls = php.classOf(s.name.replace(/^\\/, ''), o.cls.file);
+        const found = cls ? php.methodOf(cls, s.method) : {};
+        if (!found.method) continue;
+        const run = caller.handler(found.cls.file, cls, found.method.params, php.bodyOf(found.cls.file, found.method), { method: o.verb, path, file: found.cls.file });
+        if (run.state === 'stop') { answer = { auth: 'protected', evidence: `${cls.name}::${s.method}() refuses callers who are not signed in` }; break; }
+        if (run.state === 'maybe') doubt = doubt || { auth: 'unknown', evidence: `${cls.name}::${s.method}(): ${run.why}` };
+        if (run.state === 'late') note = ` The check in ${cls.name}::${s.method}() runs after it has already changed something (line ${run.line}).`;
+      }
+      if (answer?.auth !== 'protected') answer = doubt || answer || (asks(path) ? { auth: 'unknown', evidence: `${asks(path)} may refuse the request` } : { auth: 'unprotected', evidence: 'no security option, and no access_control rule for its path' });
+      route({ file: o.file, line, framework: 'API Platform', method: o.verb, path, auth: answer.auth, evidence: answer.evidence, note, fix: "Add security: \"is_granted('ROLE_USER')\" to the operation or to #[ApiResource], or an access_control rule for the path in config/packages/security.yaml." });
+    }
   }
   return findings;
 }
@@ -166,7 +199,9 @@ function votersRefuse(php) {
     if (!/\bfunction\s+voteOnAttribute\s*\(|\bimplements\s[^{]*\bVoterInterface\b/.test(code)) continue;
     const body = code.slice(code.indexOf('voteOnAttribute'));
     const refuses = /^voteOnAttribute[^{]*\{\s*(?:\\?assert\([^;]*\);\s*)*(\$\w+)\s*=\s*\$\w+->getUser\(\);\s*if\s*\(\s*(?:!\s*\1(?:\s+instanceof\s+[\w\\]+)?|!\s*\(\1\s+instanceof\s+[\w\\]+\)|null\s*===\s*\1|\1\s*===\s*null)\s*(?:\|\|[^{;&]*)?\)\s*\{?\s*return\s+(?:false|self::ACCESS_DENIED)\s*;/.test(body);
-    voters.push({ code, refuses });
+    // if (!$token->getUser() instanceof UserInterface) { return false; }, after nothing that returns
+    const direct = /^voteOnAttribute[^{]*\{\s*(?:if\s*\([^{};]*\)\s*\{(?:(?!\breturn\b)[^{}])*\}\s*)*if\s*\(\s*!\s*\(?\s*\$\w+->getUser\(\)\s+instanceof\s+[\w\\]+\s*\)?\s*\)\s*\{?\s*return\s+(?:false|self::ACCESS_DENIED)\s*;/.test(body);
+    voters.push({ code, refuses: refuses || direct });
   }
   return (name) => {
     const naming = voters.filter(v => new RegExp(`['"]${name.replace(/\W/g, '\\$&')}['"]`).test(v.code));
@@ -177,11 +212,16 @@ function votersRefuse(php) {
 
 /** A listener on every request that has a refusal in it: what it lets through is not worked out. */
 function listenerThatRefuses(php) {
+  const all = [];
   for (const file of php.files) {
     const code = getCode(file);
-    if (/KernelEvents::(?:REQUEST|CONTROLLER)\b|\bkernel\.(?:request|controller)\b|AsEventListener[^\]]*(?:Request|Controller)Event/.test(code) && /AccessDenied|HTTP_(?:UNAUTHORIZED|FORBIDDEN)|\b40[13]\b|UnauthorizedHttp/.test(code)) return `the listener in ${relOf(file)}`;
+    if (!/KernelEvents::(?:REQUEST|CONTROLLER)\b|\bkernel\.(?:request|controller)\b|AsEventListener[^\]]*(?:Request|Controller)Event/.test(code) || !/AccessDenied|HTTP_(?:UNAUTHORIZED|FORBIDDEN)|\b40[13]\b|UnauthorizedHttp/.test(code)) continue;
+    // if (... || self::PATH !== $request->getPathInfo() || ...) { return; }: it is about that one path
+    const m = /\bif\s*\((?:[^{};&]*\|\|)?\s*(?:'([^']+)'|(?:self|static)::(\w+))\s*!==\s*\$\w+->getPathInfo\(\)\s*(?:\|\|[^{};&]*)?\)\s*\{?\s*return\s*;/.exec(code);
+    const only = m && (m[1] || new RegExp(`\\bconst\\s+(?:string\\s+)?${m[2]}\\s*=\\s*'([^']+)'`).exec(code)?.[1]);
+    all.push({ label: `the listener in ${relOf(file)}`, only: only && code.split(/\bAccessDenied\w*|HTTP_(?:UNAUTHORIZED|FORBIDDEN)/)[0].includes(m[0]) ? only : null });
   }
-  return null;
+  return (path) => all.find(l => !l.only || l.only === path)?.label || null;
 }
 
 const readable = (file) => { try { return parseYaml(readText(file) || ''); } catch { return null; } };
