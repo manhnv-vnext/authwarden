@@ -1171,7 +1171,7 @@ export function scanApiAuth(file, ctx = {}) {
     };
     /** A function of the project that was read and turns everybody unknown away. */
     const readChecked = (arg) => {
-      if (!/^\s*[A-Za-z_$](?:[\w$.\s]*$|[\w$]*\s*\()/.test(arg.text)) return false;
+      if (!/^\s*[A-Za-z_$][\w$.\s]*(?:$|\()/.test(arg.text)) return false;
       const v = tree.judge(file, [arg.start + arg.text.match(/^\s*/)[0].length, arg.start + arg.text.trimEnd().length]);
       return v?.state === 'checked' && !v.byName && v.where !== undefined && !v.unless && holdsHere(v);
     };

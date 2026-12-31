@@ -2210,5 +2210,131 @@
       "ACTION rename() unknown",
       "AUTH-004 HIGH LOW"
     ]
+  },
+  {
+    "name": "js2: list of middleware with a guard that its file does not name",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "src/mw.js": [
+        "const auth = require('./auth');",
+        "const cors = require('./cors');",
+        "module.exports.adminApi = [cors, auth.requireAuth];"
+      ],
+      "src/auth.js": [
+        "module.exports = {};"
+      ],
+      "src/cors.js": [
+        "module.exports = {};"
+      ],
+      "src/routes.js": [
+        "const express = require('express');",
+        "const mw = require('./mw');",
+        "const router = express.Router();",
+        "router.post(\"/orders\", mw.adminApi, create);",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "js2: guard made by a call as the only argument",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "lib/security.js": [
+        "exports.appendUserId = () => {",
+        "  return (req, res, next) => {",
+        "    try {",
+        "      req.body.UserId = sessions.tokenMap[jwtFrom(req)].data.id;",
+        "      next();",
+        "    } catch (error) {",
+        "      res.status(401).json({ status: 'error' });",
+        "    }",
+        "  };",
+        "};"
+      ],
+      "server.js": [
+        "const express = require('express');",
+        "const security = require('./lib/security');",
+        "const app = express();",
+        "app.post('/cards', security.appendUserId());"
+      ]
+    },
+    "result": [
+      "POST /cards protected"
+    ]
+  },
+  {
+    "name": "js2: mounted file that exports a router it does not declare",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')(); const requireAuth = require('./auth'); const admin = require('./admin');",
+        "app.use(requireAuth); app.use('/admin', admin);"
+      ],
+      "auth.js": [
+        "module.exports = (req,res,next) => req.user ? next() : res.sendStatus(401);"
+      ],
+      "admin.js": [
+        "router.delete('/users/:id', (req, res) => { db.del(req.params.id); res.end(); });",
+        "module.exports = router;"
+      ]
+    },
+    "result": [
+      "DELETE /admin/users/:id protected"
+    ]
+  },
+  {
+    "name": "js2: imported guard made by a function that could not be read",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "import { requireAuth } from './mw.js'; const app = require('express')();",
+        "app.get('/r', requireAuth, (req, res) => res.end());"
+      ],
+      "mw.js": [
+        "import { build } from './factory.js';",
+        "export const requireAuth = build(x => x.open);"
+      ],
+      "factory.js": [
+        "export const build = (f) => { const list = load(f); return list[0]; };"
+      ]
+    },
+    "result": [
+      "GET /r unknown"
+    ]
+  },
+  {
+    "name": "js2: guard of a file whose exports are made by a call",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')(); const auth = require('./auth');",
+        "app.get('/r', auth.requireAuth, (req, res) => res.end());"
+      ],
+      "auth.js": [
+        "function make() { return { requireAuth: (req, res, next) => next() }; }",
+        "module.exports = make();"
+      ]
+    },
+    "result": [
+      "GET /r unknown"
+    ]
   }
 ]

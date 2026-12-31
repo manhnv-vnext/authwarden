@@ -839,7 +839,10 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     if (NOT_AUTH_MIDDLEWARE.test(text)) return { state: 'open' };
     if (isAuthName(callee)) {
       // module.exports = makeAuth(): the project has it, and what it does could not be read
-      const home = names.bindingsOf(file).get(first);
+      // auth.requireAuth, of module.exports = {} without that name: the name is all there is
+      const bound = names.bindingsOf(file).get(first);
+      const asked = members.length ? callee : /^(?:\*|default)?$/.test(bound?.exported || '') ? null : first;
+      const home = bound && asked && !names.valueOf(file, asked, from) && /\bmodule\s*\.\s*exports\s*=\s*\{/.test(getSkeleton(bound.file)) ? null : bound;
       if (home) return { state: 'partly', doubted: true, where: relOf(home.file), unless: unlessPaths(own), why: `what ${callee} does could not be read in ${relOf(home.file)}` };
       return { state: 'checked', unless: unlessPaths(own), byName: true };
     }

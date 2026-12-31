@@ -495,7 +495,7 @@ function readNames(project) {
       if (spec) return declaration(resolver.resolveSpec(file, spec[1]), name, Infinity, depth + 1);
       // const mw = { requireAuth }; module.exports = mw;
       const id = skel.slice(from).match(/^([A-Za-z_$][\w$]*)[ \t]*(?:;|$|\r?\n(?!\s*[.?([]))/);
-      const kept = id && !/^(?:module|exports)$/.test(id[1]) ? findValue(file, `${id[1]}.${name}`, Infinity) : null;
+      const kept = id && id[1] !== name && !/^(?:module|exports)$/.test(id[1]) && new RegExp(`\\b(?:const|let|var)\\s+${escapeRe(id[1])}(?![\\w$])`).test(skel) ? findValue(file, `${id[1]}.${name}`, Infinity) : null;
       if (kept) return kept;
       const p = skel[from] === '{' ? property(skel, code, from, name) : null;
       if (p && !p.method) {
