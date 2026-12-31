@@ -1,13 +1,14 @@
 /**
  * What an expression of @PreAuthorize or .access("...") asks of a caller who is not signed in:
+ * beanSays(bean, method, args) tells it for @bean.method(...).
  * 'auth' when it refuses them, 'permit' when it lets them in, null when that cannot be said.
  */
-export function spelSays(text) {
+export function spelSays(text, beanSays = null) {
   const t = unwrapped(text);
   const either = parts(t, /^(?:\|\||or\b)/i);
-  if (either.length > 1) { const all = either.map(spelSays); return all.includes('permit') ? 'permit' : all.includes(null) ? null : 'auth'; }
+  if (either.length > 1) { const all = either.map(x => spelSays(x, beanSays)); return all.includes('permit') ? 'permit' : all.includes(null) ? null : 'auth'; }
   const both = parts(t, /^(?:&&|and\b)/i);
-  if (both.length > 1) { const all = both.map(spelSays); return all.includes('auth') ? 'auth' : all.includes(null) ? null : 'permit'; }
+  if (both.length > 1) { const all = both.map(x => spelSays(x, beanSays)); return all.includes('auth') ? 'auth' : all.includes(null) ? null : 'permit'; }
   const no = /^(?:!(?!=)|not\b)\s*/i.exec(t);
   if (no) {
     // Whoever is not signed in is not an administrator either
@@ -18,6 +19,8 @@ export function spelSays(text) {
   if (/^(?:denyAll\b|false$)/i.test(t)) return 'auth';
   if (/^has\w*\s*\(/.test(t) && /ANONYMOUS/.test(t)) return 'permit';
   if (/^hasIpAddress\b/.test(t)) return null;
+  const bean = beanSays && /^@(\w+)\s*\.\s*(\w+)\s*\(([\s\S]*)\)$/.exec(t);
+  if (bean) return beanSays(bean[1], bean[2], bean[3]);
   // hasRole('X'), isAuthenticated(), and calls that do the check: @perms.has('x'), #oauth2.hasScope('x')
   if (/^(?:is(?:Fully)?Authenticated|isRememberMe)\b|^(?:#oauth2\s*\.|@|(?:[a-z]\w*\s*\.\s*)*[a-z]\w*\s*\()/.test(t)) return 'auth';
   return /\b(?:authentication|principal)\b/.test(t) && !/\bnull\b/.test(t) ? 'auth' : null;

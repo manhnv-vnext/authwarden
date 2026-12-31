@@ -714,6 +714,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     if (!granted) return null;
     if (low === 'getuser') return NOBODY;
     if (low === 'createaccessdeniedexception') { st.asked = true; return THING; }
+    if (low === 'redirecttoroute' || low === 'redirect') return LATER;
+    if (low === 'json') return answer(statusOf(e.args[1]?.e) || 200);
     if (low !== 'isgranted' && low !== 'denyaccessunlessgranted') return null;
     const x = e.args[0]?.e;
     const says = granted(x?.k === 'str' ? x.v : x?.k === 'const' && /^(?:IS_|ROLE_|PUBLIC_)/.test(x.name) ? x.name : null);

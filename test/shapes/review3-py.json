@@ -4685,8 +4685,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {

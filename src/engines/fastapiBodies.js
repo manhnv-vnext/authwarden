@@ -14,7 +14,7 @@ import { splitTopLevel, splitWord, statementEnd, blockEnd, argumentFor, paramete
  * verification, or a comparison. Every way out before that check has to be for a caller already known.
  */
 
-const words = (name) => String(name || '').split('.').pop().replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/_+/).filter(Boolean);
+const words = (name) => String(name || '').split('.').pop().replace(/([a-z0-9])([A-Z])|([A-Z])(?=[A-Z][a-z])/g, (_, a, b, c) => (c ? `${c}_` : `${a}_${b}`)).toLowerCase().split(/_+/).filter(Boolean);
 const hasWord = (name, set) => words(name).some(w => set.has(w));
 const setOf = (text) => new Set(text.split(' '));
 
@@ -26,9 +26,11 @@ const PERSON = setOf('user identity principal account member admin claims caller
 export const OTHER_TOKENS = new Set(['page', 'cursor', 'continuation', 'csrf', 'xsrf', 'captcha', 'recaptcha', 'turnstile', 'upload', 'push', 'unsubscribe', 'invite', 'invitation']);
 // Idempotency-Key, X-CSRF-Token: written into the request by whoever sends it, and no proof of who that is
 const ELSEWISE = setOf('idempotency idempotent csrf xsrf captcha recaptcha turnstile cache sort partition');
+// X-User-Id: 7, X-Email: ...: says who somebody wants to be. Not X-Auth-User-Token
+const claimsToBe = (name) => (hasWord(name, SESSION_KEY) || /^user_?id$/i.test(name)) && !hasWord(name, CREDENTIAL);
 const isCredential = (name, set) => !hasWord(name, ELSEWISE) && hasWord(name, set) && !(words(name).includes('token') && words(name).some(w => OTHER_TOKENS.has(w)));
 const CALLER_TYPE = setOf('auth subject identity principal caller');
-const SESSION_KEY = setOf('user identity principal account member admin claims person staff uid userid username email sub');
+const SESSION_KEY = setOf('profile role roles user identity principal account member admin claims person staff uid userid username email sub');
 const CARRIER = setOf('bearer header scheme token cookie key');
 const UNVERIFIED = setOf('unverified insecure');
 const VERIFY = setOf('verify check valid validate validated authenticate authenticated authorize authorized decode introspect');
@@ -43,13 +45,15 @@ const FORM = setOf('len str int bool strip lstrip rstrip lower upper split rspli
 const RAISING = /^(?:[\w.]+\.)?(?:jwt\.decode|verify_oauth2_token|verify_id_token|verify_firebase_token|verify_session_cookie)$/;
 const SENT_DATA = /\brequest\s*\.\s*(?:json|args|form|values|data|files|get_json|get_data|view_args|query_params|path_params|query|body|match_info|rel_url|params|matchdict|json_body|POST|GET)\b/;
 const LIBRARY_CHECK = /^(?:[\w.]+\.)?verify_jwt_in_request$/;
-const REJECTS = /\b40[13]\b|\bHTTP_40[13]_|^raise\s+[\w.]*(?:auth|unauthor|forbidden|permission|credential|denied|login)|^raise\b[\s\S]*\.(?:UNAUTHORI[SZ]ED|UNAUTHENTICATED|FORBIDDEN|PERMISSION_DENIED|ACCESS_DENIED)\b/i;
+const REJECTS = /\b40[13]\b|\bstatus_code\s*=\s*(?:\w+\.)*(?:HTTP_)?30[237]|\bHTTP_40[13]_|^raise\s+[\w.]*(?:auth|unauthor|forbidden|permission|credential|denied|login)|^raise\b[\s\S]*\.(?:UNAUTHORI[SZ]ED|UNAUTHENTICATED|FORBIDDEN|PERMISSION_DENIED|ACCESS_DENIED)\b/i;
 const SAYS_401 = /^raise\b(?:[\s\S]*\b(?:HTTP_)?401(?:_|\b)|[\s\S]*\.(?:UNAUTHORI[SZ]ED|UNAUTHENTICATED)\b|\s+[\w.]*(?:unauthori[sz]ed|unauthenticated|notauthenticated|credential|login))/i;
 const GUEST = /\bdefault\s*=(?!=)(?!\s*None\b)|\b\w*(?:guest|anonymous)\w*\b/i;
 const EMPTY_DEFAULT = /\bor\b|\bget(?:env)?\s*\([^(),]*,(?!\s*None\b)/;
 const REQUEST_TYPE = /(?:^|[\s.[])(?:Request|HTTPConnection|WebSocket)\b/;
 // Flask: authed(), is_admin(), current_user.is_authenticated, get_current_user()
 const SIGNED_IN = /^(?:[\w.]+\.)?(?:(?:is_|user_is_|is_user_)?(?:user_)?(?:authed|authenticated|logged_?in|signed_?in|admin|superuser|staff|moderator)(?:_user)?|_*(?:get_|load_|fetch_|resolve_)?(?:current|logged_?in|session|authenticated)_(?:user|admin|account|member)|get_jwt_identity)\s*\(\s*(?:request|session|g\.user|current_user)?\s*\)$|^self\.current_user$|^(?:flask_login\.)?current_user\.(?:is_)?(?:authenticated|admin|superuser|staff|moderator)$|^(?:flask\.)?g\.(?:current_)?(?:user|account|member|admin|identity|user_id|uid)$/;
+// current_user.can(EDIT), g.user.role: false, or an error, for somebody who is not signed in
+const ASKS_USER = /^(?:flask_login\.|flask\.)?(?:current_user|g\.(?:current_)?user)\.(?!is_(?:anonymous|active)\b)\w+(?:\s*\([^()]*\))?$/;
 const FLASK_REFUSAL = /\b40[13]\b|\bHTTP_40[13]_|^raise\s+[\w.]*(?:PermissionDenied|NotAuthenticated|AuthenticationFailed)\b|\bredirect\s*\(|\bHTTP(?:Found|SeeOther|TemporaryRedirect)\b|\b(?:HTTP)?unauthori[sz]ed\b|\b(?:HTTP)?forbidden\b|^raise\s+[\w.]*NotAuthori[sz]ed\w*/i;
 const RETURNS_REFUSAL = /^return\b(?=[\s\S]*(?:\b40[13]\b|\bHTTP_40[13]_))/; // return JSONResponse(..., status_code=401)
 // Work done before the caller is checked: it happens for everybody
@@ -71,6 +75,9 @@ const FLASK_LEAVES = /^(?:return\b|raise\b|(?:flask\.)?abort\s*\()/;
 /** get_auth_manager().is_authorized_dag(...), security_manager.has_access("can_read", "Dag"): asked of what decides on access */
 const DECIDES = /^(?:not\s+)?(?:\w+(?:\s*\([^()]*\))?\s*\.\s*)*\w*(?:auth|security|access|permission)\w*(?:\s*\([^()]*\))?\s*\.\s*(?:is_(?:authorized|logged_in|authenticated)|has_(?:access|permission))\w*\s*\(/;
 const ABOUT_ACCESS = /(?:^|[._])(?:auth|authori[sz]\w*|authenticat\w*|access|permissions?|protect\w*|login|guard(?:s|ed)?|admission|admitted)(?:_|$)/;
+/** API_KEYS, settings.api_keys, SESSIONS, a list or a set: what a key can be in */
+const ROLE_OF = /(?:\.|_)(?:role|type|kind|level|rank)$/;
+const COLLECTION = /^(?:[A-Za-z_][\w.]*(?:s|_set|_list|_map|_dict|_db)|[[{(][\s\S]*)$/i;
 const MAX_DEPTH = 6;
 const MAX_BODY = 50_000;
 const MAX_STATEMENT = 5_000;
@@ -105,16 +112,17 @@ export function statements(skeleton, start, end) {
   return out;
 }
 
+const LOGGED_IN = /^(?:id|(?:is_?)?(?:log(?:ged)?_?in|sign(?:ed)?_?in|auth(?:enticated)?))$/i;
 /** True when all a function reads from the signed session cookie names a person: session["user_id"], not session["cart"]. */
 function keepsUser(code) {
-  const keys = [...code.matchAll(/\.session\s*(?:\.\s*get\s*\(|\[)\s*(?:['"]([^'"]*)['"]|([\w.]+))/g)].map(m => m[1] ?? m[2]);
-  return keys.length > 0 && keys.every(k => hasWord(k.replace(/-/g, '_'), SESSION_KEY));
+  const keys = [...code.matchAll(/\.session\s*(?:\.\s*get\s*\(|\[)\s*(?:['"]([^'"]*)['"]|([\w.]+))|['"]([^'"]*)['"]\s+(?:not\s+)?in\s+\w+\.session\b/g)].map(m => m[1] ?? m[2] ?? m[3]);
+  return keys.length > 0 && keys.every(k => LOGGED_IN.test(k) || hasWord(k.replace(/-/g, '_'), SESSION_KEY));
 }
 
 /** The same for Flask, also "user_id" in session. */
 function sessionNamesUser(code) {
   const keys = [...code.matchAll(/\bsession\s*(?:\.\s*get\s*\(|\[)\s*['"]([^'"]*)['"]|['"]([^'"]*)['"]\s+(?:not\s+)?in\s+(?:flask\.)?session\b/g)].map(m => m[1] ?? m[2]);
-  return keys.length > 0 && keys.every(k => /^(?:id|logged_?in|signed_?in|authenticated)$/i.test(k) || hasWord(k.replace(/-/g, '_'), SESSION_KEY));
+  return keys.length > 0 && keys.every(k => LOGGED_IN.test(k) || hasWord(k.replace(/-/g, '_'), SESSION_KEY));
 }
 
 const closes = (text, open) => {
@@ -144,7 +152,7 @@ const mentions = (text, names) => names.size > 0 && [...text.matchAll(/(?<![\w.]
  * to, inheritedBy(file, at, name) the method that super().name() calls there, decide(file, cond, at, from)
  * whether a condition on the options of a guard holds.
  */
-export function createPyBodies({ resolve, member, functionAt, functionsOf, inheritedBy, decide, extraAuth = null, setLoosely = () => false }) {
+export function createPyBodies({ resolve, member, functionAt, functionsOf, inheritedBy, decide, extraAuth = null, setLoosely = () => false, isAuthName = () => false, isSetValue = () => false, someAsync = () => true }) {
   const memo = new Map();
   const decorators = new WeakMap(); // function -> Map(way it is used -> verdict)
 
@@ -159,18 +167,30 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     const unknown = { checked: false, doubt: depth > 0 };
     if (depth > MAX_DEPTH) return unknown;
     memo.set(key, unknown); // functions that call each other prove nothing
-    const st = { file, depth, from, at: fn.index, cred: new Set(), id: new Set(), who: new Set(), req: new Set(), bad: new Set(), sessionUser: keepsUser(getCode(file).slice(...fn.body)), open: false, refuses: false, doubt: false, seen: false, optional: false };
+    const st = { file, depth, from, named: isAuthName(fn.name), at: fn.index, cred: new Set(), id: new Set(), who: new Set(), req: new Set(), bad: new Set(), sessionUser: keepsUser(getCode(file).slice(...fn.body)), users: new Set(), answers: new Map(), clients: new Set(), open: false, refuses: false, doubt: false, seen: false, optional: false };
     readParameters(file, fn, carried, st);
     st.options = new Set(parametersOf(skeleton, fn).map(p => p.name).filter(n => !st.cred.has(n) && !st.id.has(n) && !st.req.has(n)));
     if (fn.body[1] - fn.body[0] > MAX_BODY) return unknown;
     // def get_db(): raise NotImplementedError is a slot that the app fills in, not a refusal
-    const closed = run(statements(skeleton, ...fn.body), st);
+    const list = statements(skeleton, ...fn.body);
+    if (fn.name === '__init__') ownNames(list);
+    const closed = run(list, st);
     const checked = closed && !st.open && st.refuses;
     // some callers are let through first, the others are turned away
     const partly = closed && st.open && st.refuses && (st.cred.size + st.req.size + st.id.size + st.who.size > 0);
-    const result = { checked, doubt: !checked && (st.doubt || st.seen || partly || (closed && st.refuses && st.optional)) };
+    const result = { checked, doubt: !checked && (st.doubt || st.puzzled || st.seen || partly || (closed && st.refuses && st.optional)) };
     memo.set(key, result);
     return result;
+  };
+
+  /** def get_current_user(token): return decode(token): somebody else's code verifies it, and the name says what for */
+  const leavesIt = (file, fn) => {
+    const list = statements(getSkeleton(file), ...fn.body).filter(s => !/^['"]/.test(s.text));
+    const call = list.length === 1 && list[0].kw === '' && callsIn(list[0].text)[0];
+    const defs = call && /^return\s+(?:await\s+)?$/.test(list[0].text.slice(0, call.at)) ? resolve(file, call.callee, list[0].at) : [{}];
+    if (defs.some(Boolean) || !hasWord(call.callee, VERIFY) || hasWord(call.callee, UNVERIFIED) || hasWord(call.callee, UNRELATED)) return false;
+    const names = parametersOf(getSkeleton(file), fn).map(p => p.name).filter(n => isCredential(n, CREDENTIAL));
+    return mentions(call.args, new Set(names)) && !/verify_signature|\bverify\s*=\s*False/.test(getCode(file).slice(...fn.body));
   };
 
   /** True when all that a piece of code takes from request.META is what the caller proves himself with. */
@@ -403,7 +423,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     const before = skeleton.slice(fn.body[0], st.at);
     const early = CHANGES_DATA.test(before) || worksIn(before, file, fn.body[0]);
     const checked = closed && !st.open && st.refuses && st.asked && !early;
-    if (flask) return { checked, doubt: false };
+    if (flask) return { checked, doubt: !checked && !early && st.asked && st.doubt && st.refuses };
     return { checked, doubt: !checked && st.asked && (st.doubt || st.seen || st.refuses) };
   };
   /** True when a view may do its work in this code: it calls something that does not just read or compute. */
@@ -451,7 +471,8 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
         if (isCredential(name, CREDENTIAL) || words((text.match(/alias\s*=\s*['"]?([\w-]+)/) || [])[1]?.replace(/-/g, '_')).some(w => CREDENTIAL.has(w))) st.cred.add(name);
       } else if (/\b(?:Depends|Security)\s*\(/.test(rest)) {
         const on = (rest.match(/\b(?:Depends|Security)\s*\(\s*([\w.]*)/) || [])[1];
-        if (isCredential(name, PLAIN_CREDENTIAL) || /HTTPAuthorizationCredentials/.test(rest) || hasWord(on, CARRIER)) st.cred.add(name);
+        if (isCredential(name, PLAIN_CREDENTIAL) || /HTTP(?:Authorization|Basic)Credentials/.test(rest) || hasWord(on, CARRIER)) st.cred.add(name);
+        if (/HTTPBasicCredentials/.test(rest)) (st.basic ??= []).push(name);
         else if (hasWord(on, PERSON)) st.id.add(name);
       } else if (isCredential(name, PLAIN_CREDENTIAL)) st.cred.add(name);
     }
@@ -459,6 +480,13 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
 
   /** Runs the statements in order. True when a caller who is not signed in cannot get past them. */
   const run = (list, st) => {
+    const around = st.blocks || [];
+    st.blocks = [...around, list];
+    const closed = runAll(list, st);
+    st.blocks = around;
+    return closed;
+  };
+  const runAll = (list, st) => {
     for (let i = 0; i < list.length; i++) {
       const s = list[i];
       st.at = s.at;
@@ -493,6 +521,9 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
           bind(s.text, st); // for the code after a try that catches the failure
           return true;
         }
+        if (/^assert\b/.test(s.text) && missing(`not (${splitTopLevel(s.text.slice(6))[0]})`, st)) { st.refuses = true; return true; }
+        const reply = /^(\w+)\.raise_for_status\s*\(\s*\)$/.exec(s.text);
+        if (reply && st.answers?.get(reply[1]) === 'reply') { st.refuses = true; return true; }
         if (/^return\b|(?:^|=\s*)yield\b/.test(s.text)) { st.open = true; return false; }
         bind(s.text, st);
       } else if (st.view && !/^(?:def|class|if|else|try|except|finally)$/.test(s.kw) && st.view.test(s.text)) {
@@ -527,6 +558,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
         if (run(after, st)) return true;
       } else if (s.kw === 'with') {
         const names = s.head.match(/\bas\s+(\w+)/);
+        for (const c of s.head.matchAll(/([\w.]+)\s*\([^()]*(?:\([^()]*\)[^()]*)*\)\s+as\s+(\w+)/g)) if (/^httpx\.(?:Async)?Client$|ClientSession$|(?:^|\.)Session$|(?:^|_)client$/.test(c[1])) st.clients?.add(c[2]);
         if (names) bind(`${names[1]} = ${s.head.replace(/\s+as\s+\w+/, '')}`, st);
         const inside = run(s.block, st);
         if (inside) st.seen = true;
@@ -617,6 +649,9 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
         st.refuses = true;
         if (allClosed) return true;
       }
+      // 401 for a reason that is not understood: more than "there is no token"
+      const unread = refuses && !why && SAYS_401.test(b.block[b.block.length - 1].text) && !onlyPresence(cond, st) && !onlyForm(cond, st) && mentions(cond, new Set([...st.cred, ...st.bad, ...st.id]));
+      if (unread) st.puzzled = true;
       const { doubt, refuses: before } = st;
       st.at = b.at;
       const nobody = cond && !refuses ? missing(cond, st) : null;
@@ -631,12 +666,23 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     }
     return allClosed && branches[branches.length - 1].kw === 'else';
   };
+  /** self.user = find(token), if self.user is None: read like a name of the function */
+  const ownNames = (list) => list.forEach(s => {
+    for (const k of ['text', 'head']) if (s[k]) s[k] = s[k].replace(/\bself\.(?=\w+\b(?!\s*\())/g, 'self_');
+    if (s.block) ownNames(s.block);
+  });
   const textOf = (block) => block.map(s => s.text + (s.block ? textOf(s.block) : '')).join('\n');
   /** True when a condition only asks whether the request brings a credential at all. */
   const onlyPresence = (cond, st) => splitWord(bare(cond), 'or').every(alt => {
     const p = bare(bare(alt).replace(/^not\b/, '').replace(/\s*(?:\bis\s+None|==\s*None)$/, ''));
     return st.cred.has(p) || (headerOf(p, st) && callsIn(p).every(c => /\.get$/.test(c.callee)));
   });
+  /** if len(parts) != 2, if not token.startswith("Bearer "): how it is written */
+  const onlyForm = (cond, st) => {
+    const calls = callsIn(cond);
+    return (calls.length > 0 && calls.every(c => hasWord(c.callee, FORM))) || /^(?:\w+(?:\.\w+)*)\s*(?:==|!=)\s*(?:\d+|['"][^'"]*['"])$/.test(bare(cond)) ||
+      [...st.unverified || []].some(n => new RegExp(`(?<![\\w.])${n}\\b`).test(cond));
+  };
   const leaves = (block) => block.some(s => /^(?:return|yield)\b/.test(s.text) || (s.block && leaves(s.block)));
 
   /** (user := find(token)) is None: binds user and reads as `user is None`. */
@@ -656,11 +702,14 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
 
   const isId = (text, st) => {
     if (st.django) {
-      const u = text.match(/^(\w+(?:\.user)?)\.(?:is_authenticated|is_staff|is_superuser|pk|id)$/);
-      if (u && isDjangoUser(u[1], st)) return true;
+      const u = text.match(/^(\w+(?:\.user)?)\.(\w+)((?:\.\w+)*(?:\s*\([\s\S]*\))?)$/);
+      // groups, has_perm(): there for everybody, and empty for somebody who is not signed in. Anything else is an error for him
+      const nobody = u && (u[2] === 'groups' ? /^\.filter\s*\([\s\S]*\.(?:exists|count|first)\s*\(\s*\)$/.test(u[3]) : /^has_(?:perms?|module_perms)$/.test(u[2]) ? /\(\s*[^\s)]/.test(u[3]) : !/^(?:is_anonymous|user_permissions|get_\w+|_\w*)$/.test(u[2]) && !/\(/.test(u[3]));
+      if (nobody && isDjangoUser(u[1], st)) return true;
       if (/^\w+\.user\b/.test(text) || st.users.has(text.split('.')[0])) return false;
     }
     if (st.askers && (decides(text) || st.askers.has((text.match(/^(\w+)\s*\(\s*\)$/) || [])[1]))) return true;
+    if ((st.view || st.flask) && !st.django && ASKS_USER.test(text)) return true;
     if ((st.view || st.flask) && (SIGNED_IN.test(text) || (st.sessionUser && /^(?:flask\.)?session\s*(?:\[[^\]]*\]|\.get\s*\([^()]*\))$/.test(text)))) return true;
     const m = text.match(/^(\w+)((?:\.\w+|\[[^\]]*\]|\.get\s*\([^()]*\))*)$/);
     if (m && st.id.has(m[1]) && !st.bad.has(m[1])) return true;
@@ -678,6 +727,9 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     return Boolean(m && (st.django ? isDjangoUser(m[1], st) : isId(m[1], st)));
   };
 
+  /** credentials.username of HTTP Basic: anybody knows that name, only the password shows who is calling */
+  const withoutName = (text, st) => st.basic ? text.replace(new RegExp(`(?<![\\w.])(?:${st.basic.join('|')})\\.username\\b`, 'g'), '_') : text;
+
   /** 'lookup' for find_user(token), 'verify' for verify_key(token); null for anything else, also bearer(header). */
   const asks = (text, st) => {
     const t = bare(text).replace(/^await\s+/, '');
@@ -688,16 +740,19 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     if (!last) return null;
     const name = last.callee;
     if (/(?:^|\.)decode$/.test(name) && !mentions(last.args, st.cred) && !headerOf(last.args, st)) return null; // bytes to text
-    if (!/^await\b/.test(bare(text)) && isAsync(name, st)) return null; // a coroutine is always truthy
-    if (extraAuth?.test(name)) return 'verify';
+    const waits = /^await\b/.test(bare(text));
+    const verdict = (says) => !waits && isAsync(name, st) ? null : says; // a coroutine is always truthy
+    if (extraAuth?.test(name)) return verdict('verify');
     // flask_allows: Permission(CanBanUser, identity=current_user) is true when the signed-in user may
-    if ((st.view || st.flask) && PERMITS.test(`${name}(${last.args}`) && !resolve(st.file, name, st.at).some(d => d?.index !== undefined)) return 'verify';
+    if ((st.view || st.flask) && PERMITS.test(`${name}(${last.args}`) && !resolve(st.file, name, st.at).some(d => d?.index !== undefined)) return verdict('verify');
     if (hasWord(name, UNRELATED) || calls.some(c => hasWord(c.callee, UNVERIFIED))) return null;
-    const args = calls.map(c => c.args).join(' , ');
+    const args = withoutName(calls.map(c => c.args).join(' , '), st);
     if (GUEST.test(args)) return null; // get_user(request, default=GUEST) finds somebody for every caller
     // load_prefs(user) may well return something for no user; find_member(user) does not
     const person = (hasWord(name, PERSON) || hasWord(name, VERIFY)) && mentions(args, new Set([...st.id].filter(n => !st.bad.has(n))));
-    const carries = person || mentions(args, st.cred) || headerOf(args, st);
+    // db.get(User, payload["sub"]): somebody has to have the number that the token gives
+    const byClaim = hasWord(name, LOOKUP) && callsIn(t).some(c => /\b(?:User|Account|Member|Admin|users|accounts)\b/.test(c.args + c.callee)) && [...args.matchAll(/(?<![\w.])(\w+)\s*(?:\[|\.)/g)].some(m => st.id.has(m[1]) && !st.bad.has(m[1]));
+    const carries = person || byClaim || mentions(args, st.cred) || headerOf(args, st) || writesIn(t, st);
     const onlyRequest = !carries && mentions(args, st.req);
     if (!carries && !onlyRequest) return null;
     if (/(?:^|\.|_)compare_digest$/.test(name)) {
@@ -706,10 +761,12 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
       return null;
     }
     if (onlyRequest && !hasWord(name, IDENTITY)) return null;
+    if (!verdict(true)) return null;
     if (onlyRequest && SENT_DATA.test(args)) { st.doubt = true; return null; } // find_user(request.json["id"]): anybody can write that
     if (answersAnything(st.file, name, st.at)) { st.doubt = true; return null; }
     if (hasWord(name, VERIFY)) return 'verify';
     if (hasWord(name, RESOLVE) && words(name).filter(w => EXTRACT.has(w)).every(w => w === 'token')) return 'lookup';
+    if (/(?:^|[._])by_(?:\w+_)?(?:token|key|session|cookie)(?:_\w+)?$/.test(name)) return 'lookup';
     if (hasWord(name, EXTRACT)) return null;
     return hasWord(name, LOOKUP) || hasWord(name, IDENTITY) ? 'lookup' : null;
   };
@@ -733,6 +790,12 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     if (saysYes(getCode(file).slice(...fn.body))) return true;
     const list = statements(skeleton, ...fn.body);
     const returned = returnsOf(list);
+    // return username != "" and password != "": it only looks whether there is something
+    const given = parametersOf(skeleton, fn).map(p => p.name);
+    if (returned.length && list.every(s => /^(?:return\b|['"])/.test(s.text)) && returned.every(r => splitWord(bare(r.text), 'or').every(o => splitWord(bare(o), 'and').every(p => {
+      const m = /^(?:bool\s*\(\s*(\w+)\s*\)|(\w+)(?:\s*(?:!=|\bis\s+not)\s*(?:None|(['"])\3))?)$/.exec(bare(p));
+      return m && given.includes(m[1] || m[2]);
+    })))) return true;
     const inside = (block, test) => block.some(s => test(s) || (s.block && inside(s.block, test)));
     // except Exception: return {"sub": "anonymous"}
     if (inside(list, s => s.kw === 'except' && returnsOf(s.block).some(r => /^(?:True$|[rbf]?['"]|\{\s*[^\s}]|\w*(?:guest|anonymous)|[A-Z]\w*\s*\()/i.test(r.text) && !NOTHING.test(r.text)))) return true;
@@ -749,16 +812,19 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     if (/(?<![\w.])(?:self|cls|request|g|session)\s*\.|\[|\bin\b(?!\s*['"(])|\byield\b/.test(text.replace(/\bfor\b[^:\n]*/g, ''))) return false;
     return !text.split(/\band\b|\bor\b|\n|:/).some(p => /[^=!<>]==[^=]|!=/.test(p) && !/\blen\s*\(|(?:==|!=)\s*(?:\d|['"]|None|True|False)|\.\s*count\s*\(/.test(p));
   };
-  const isAsync = (callee, st) => callee !== ')' && resolve(st.file, callee, st.at).some(d => d?.index !== undefined && functionAt(d.file, d.index)?.async);
+  const isAsync = (callee, st) => callee !== ')' && someAsync(callee.split('.').pop()) && (member(st.file, callee, st.at) || resolve(st.file, callee, st.at)).some(d => d?.index !== undefined && functionAt(d.file, d.index)?.async);
   /** request.headers.get("Idempotency-Key"): the names stand in the code, not in the skeleton */
   const otherHeader = (st) => {
+    const keys = headerNames(st);
+    return keys.length > 0 && keys.every(k => hasWord(k, ELSEWISE) || claimsToBe(k));
+  };
+  const headerNames = (st) => {
     const code = getCode(st.file);
     const end = code.indexOf('\n', st.at);
-    const keys = [...code.slice(st.at, end === -1 ? code.length : end).matchAll(/\.\s*(?:headers|cookies|COOKIES)\s*(?:\.\s*get\s*\(|\[)\s*['"]([^'"]*)['"]/g)].map(m => m[1].replace(/-/g, '_'));
-    return keys.length > 0 && keys.every(k => hasWord(k, ELSEWISE));
+    return [...code.slice(st.at, end === -1 ? code.length : end).matchAll(/\.\s*(?:headers|cookies|COOKIES)\s*(?:\.\s*get\s*\(|\[)\s*['"]([^'"]*)['"]/g)].map(m => m[1].replace(/-/g, '_'));
   };
-  const headerOf = (text, st) => /headers|cookies|COOKIES|META/.test(text) && bringsHeader(text, st) && !otherHeader(st);
-  const bringsHeader = (text, st) => [...st.req].some(r => new RegExp(`(?<![\\w.])${r}\\s*\\.\\s*(?:headers|cookies${st.django ? '|COOKIES' : ''}${st.meta ? '|META' : ''})\\b`).test(text));
+  const headerOf = (text, st) => /headers|cookies|COOKIES|META|authorization/.test(text) && bringsHeader(text, st) && !otherHeader(st);
+  const bringsHeader = (text, st) => [...st.req].some(r => new RegExp(`(?<![\\w.])${r}\\s*\\.\\s*(?:headers|cookies|authorization${st.django ? '|COOKIES' : ''}${st.meta ? '|META' : ''})\\b`).test(text));
 
   /**
    * What a service that was sent the caller's credential has answered: 'yes' for a condition that holds
@@ -766,11 +832,13 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
    */
   const answered = (text, st) => {
     if (!st.answers?.size) return null;
-    const ok = text.match(/^(not\s+)?(\w+)\.ok$/);
-    if (ok) return st.answers.get(ok[2]) === 'reply' ? (ok[1] ? 'no' : 'yes') : null;
-    const m = text.match(new RegExp(`^(\\w+)(\\.status_code)?\\s*(==|!=)\\s*${OK_STATUS}$`));
+    const ok = text.match(/^(not\s+)?(\w+)\.(ok|is_success|is_error)$/);
+    if (ok) return st.answers.get(ok[2]) === 'reply' ? (Boolean(ok[1]) === (ok[3] !== 'is_error') ? 'no' : 'yes') : null;
+    const m = text.match(new RegExp(`^(\\w+)(\\.status(?:_code)?)?\\s*(==|!=)\\s*${OK_STATUS}$`));
     return m && st.answers.get(m[1]) === (m[2] ? 'reply' : 'status') ? (m[3] === '==' ? 'yes' : 'no') : null;
   };
+
+  const asksRemote = (callee, st) => ASKS_REMOTE.test(callee) || (st.clients?.has(callee.split('.')[0]) && /^\w+\.(?:get|post|put|request)$/.test(callee));
 
   /** Notes that a handler looks at who is calling. */
   const asked = (st, verdict) => {
@@ -785,7 +853,13 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     if (answered(p, st)) return answered(p, st) === 'yes';
     if (/^not\b/.test(p)) return isAnonymous(p.slice(3), st);
     if (isAnonymous(p, st)) return false;
-    if (st.view && st.sessionUser && /^(['"])\s*\1\s+in\s+(?:flask\.)?session$/.test(p)) return true;
+    if (st.view && st.sessionUser && /^(['"])\s*\1\s+in\s+(?:\w+\.)?session$/.test(p)) return true;
+    const same = /^([\s\S]+?)\s*(==|\bin\b)\s*([\s\S]+)$/.exec(p);
+    if (same && [same[1], same[3]].some(x => isSent(x, st))) {
+      const [sent, secret] = isSent(same[1], st) ? [bare(same[1]), bare(same[3])] : [bare(same[3]), bare(same[1])];
+      if (same[2] === 'in' ? sent === bare(same[1]) && COLLECTION.test(secret) : !/^(?:None|(['"])\s*\1)$/.test(secret) && (isSet(secret, st) || st.filled?.has(sent) || splitWord(alt, 'and').some(o => bare(o) === sent))) return true;
+    }
+    if (same && same[2] === '==' && !/^None$/.test(bare(same[3])) && ROLE_OF.test(bare(same[1])) && isId(bare(same[1]), st)) return true;
     return isId(p.replace(/\s+is\s+not\s+None$/, ''), st) || Boolean(asks(p, st));
   }));
 
@@ -800,7 +874,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
       const p = bare(alt);
       if (isAnonymous(p, st)) return 'found';
       if (answered(p, st) === 'no') return 'checked';
-      if (st.view && st.sessionUser && /^(['"])\s*\1\s+not\s+in\s+(?:flask\.)?session$/.test(p)) return 'found';
+      if (st.view && st.sessionUser && /^(['"])\s*\1\s+not\s+in\s+(?:\w+\.)?session$/.test(p)) return 'found';
       if (/^not\b/.test(p)) {
         const inner = bare(p.slice(3));
         const asked = asks(inner, st);
@@ -816,15 +890,32 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
       const differs = p.match(/^([\s\S]+?)\s*(?:!=|\bnot\s+in\b|\bis\s+not\b(?!\s*None))\s*([\s\S]+)$/);
       if (!differs) continue;
       if (isId(bare(differs[1]), st)) return 'found';
-      if (st.cred.has(bare(differs[1])) || st.cred.has(bare(differs[2]))) {
+      if (isSent(differs[1], st) || isSent(differs[2], st)) {
         if (/^(?:['"]\s+['"]|['"]{2,}\s*['"]*)$/.test(bare(differs[2])) && bare(differs[2]).length > 2) return 'checked';
         // not key or key != SECRET: an empty key is out already
-        const sent = st.cred.has(bare(differs[1])) ? bare(differs[1]) : bare(differs[2]);
-        if (st.filled?.has(sent) || splitWord(bare(cond), 'or').some(o => bare(o).replace(/^not\s+/, '') === sent && /^not\b/.test(bare(o)))) return 'checked';
+        const sent = isSent(differs[1], st) ? bare(differs[1]) : bare(differs[2]);
+        const secret = isSent(differs[1], st) ? bare(differs[2]) : bare(differs[1]);
+        if (isSet(secret, st) || (/\bnot\s+in\b/.test(p) && COLLECTION.test(secret))) return 'checked';
+        if (st.filled?.has(sent) || st.filled?.has(sent.split('.')[0]) || splitWord(bare(cond), 'or').some(o => /^not\b/.test(bare(o)) && [sent, sent.split('.')[0]].includes(bare(bare(o).replace(/^not\s+/, ''))))) return 'checked';
         st.doubt = true; // equal to a secret that may not be set
       }
     }
     return null;
+  };
+
+  /** token, auth.password, request.headers.get("X-Api-Key"): what the caller proves himself with, as it was sent */
+  const isSent = (text, st) => {
+    const t = bare(text);
+    if (st.cred.has(t)) return true;
+    const part = /^(\w+)\.(?:password|credentials|token|key)$/.exec(t);
+    return part ? st.cred.has(part[1]) : /^\w+\.(?:headers|cookies|COOKIES|META)\s*(?:\.\s*get\s*\([^()]*\)|\[[^[\]]*\])$/.test(t) && headerOf(t, st) && headerNames(st).every(k => hasWord(k, CREDENTIAL) || /pass(?:word|code)|apikey/i.test(k));
+  };
+  /** os.environ["API_KEY"], or a name for that or for a text that is written out: there is something to compare with */
+  const isSet = (text, st) => {
+    if (/^(?:os\.)?environ\s*\[[^\]]*\]$/.test(text)) return true;
+    if (/^(?:\w+\.)*config\s*\[[^\]]*\]$/.test(text)) return !/\bconfig\s*\[[^\]]*\]\s*=(?!=)[^\n]*(?:environ\s*\.\s*get|getenv)\s*\(/.test(getSkeleton(st.file));
+    const name = /^(?:(?:\w+\.)*(?:settings|config|conf|Settings|Config)\.)?([A-Za-z]\w*)$/.exec(text);
+    return Boolean(name && (text !== name[1] || /^[A-Z][A-Z0-9_]*$/.test(text)) && isSetValue(name[1]));
   };
 
   /** True when a statement calls something that raises for a wrong or absent credential. */
@@ -911,7 +1002,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
 
   /** The verdict on a project function that is called with the credential or the request. */
   const calledCheck = (call, s, st, inherited = null) => {
-    const defs = inherited ? [inherited] : resolve(st.file, call.callee, s.at);
+    const defs = inherited ? [inherited] : member(st.file, call.callee, s.at) || resolve(st.file, call.callee, s.at);
     if (!defs.length || defs.some(d => !d || d.index === undefined)) return null;
     const waits = inherited ? functionAt(inherited.file, inherited.index)?.async : isAsync(call.callee, st);
     if (waits && !/\bawait\s+(?:super\(\s*\))?$/.test(s.text.slice(0, call.at))) return { checked: false, doubt: true }; // it may never run
@@ -949,12 +1040,35 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
       [...body.matchAll(/(?<![\w.])([A-Za-z_]\w*)\s*\(\s*(?:request\s*)?\)/g)].some(m => isCredential(m[1], CREDENTIAL) && readsHeaders(defs[0].file, m[1], fn.body[0], depth + 1)));
   };
 
+  /** find(token) if token else None, find(token) or None: there is somebody only when find() found him */
+  const withoutNone = (text) => {
+    const choice = /^([\s\S]+?)\s+if\s+[\s\S]+?\s+else\s+([\s\S]+)$/.exec(bare(text));
+    if (choice && choice[2] === 'None') return bare(choice[1]);
+    if (choice && choice[1] === 'None') return bare(choice[2]);
+    const either = splitWord(bare(text), 'or');
+    return either.length === 2 && bare(either[1]) === 'None' ? bare(either[0]) : bare(text);
+  };
+  /** SESSIONS[token] */
+  const picks = (value, st) => {
+    const m = /^[A-Za-z_][\w.]*\s*\[([^[\]]*)\]$/.exec(value);
+    return Boolean(m && st.cred.has(m[1].trim()));
+  };
+  /** f"Bearer {token}": the skeleton does not show what stands in a string */
+  const writesIn = (text, st) => /\bf['"]/.test(text) &&
+    [...getCode(st.file).slice(st.at, st.at + text.length + 40).matchAll(/\{\s*(\w+)[^{}'"]*\}/g)].some(m => st.cred.has(m[1]));
+  /** request.state.token, getattr(request.state, "tunnel", None): a middleware left it for this request */
+  const leftForIt = (text, st) => {
+    const m = st.named && /\b(\w+)\s*\.\s*state\b\s*(?:\.\s*(\w+)|,\s*['"])/.exec(text);
+    return Boolean(m && st.req.has(m[1]) && !(m[2] && setLoosely(m[2])));
+  };
+
   /** Follows an assignment: what was looked up is `id`, what was cut out of the request is `cred`. */
   const bind = (text, st) => {
     const m = text.match(/^\(?([\w*]+(?:\s*,\s*[\w*]+)*)\s*,?\)?\s*(?::[^=]*)?=(?!=)\s*([\s\S]+)$/);
     if (!m) return;
     const names = m[1].split(',').map(n => n.replace(/\*/g, '').trim()).filter(Boolean);
-    const value = bare(m[2]).replace(/^await\s+/, '');
+    const given = withoutNone(m[2]);
+    const value = withoutName(given.replace(/^await\s+/, ''), st);
     const mixed = splitWord(value, 'or').length > 1 || splitWord(value, 'if').length > 1;
     names.forEach(n => st.filled?.delete(n));
     if (/^None$/.test(value)) return;
@@ -965,18 +1079,19 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     }
     if (st.answers && names.length === 1 && !mixed) {
       const call = callsIn(value)[0];
-      const status = value.match(/^(\w+)\.status_code$/);
-      if (call?.at === 0 && call.end === value.length - 1 && ASKS_REMOTE.test(call.callee) && (mentions(call.args, st.cred) || headerOf(call.args, st))) st.answers.set(names[0], 'reply');
+      const status = value.match(/^(\w+)\.status(?:_code)?$/);
+      if (call?.at === 0 && call.end === value.length - 1 && asksRemote(call.callee, st) && (mentions(call.args, st.cred) || headerOf(call.args, st) || writesIn(text, st))) st.answers.set(names[0], 'reply');
       else if (status && st.answers.get(status[1]) === 'reply') st.answers.set(names[0], 'status');
     }
     if (st.unsafe === st.at) { names.forEach(n => st.bad.add(n)); return; }
-    if (!mixed && (asks(m[2], st) || isId(value, st))) names.forEach(n => st.id.add(n));
-    else if ((headerOf(value, st) || mentions(value, st.cred) || cutsOut(value, st)) && !(mixed && asks(splitWord(value, 'or')[0], st))) names.forEach(n => st.cred.add(n));
+    const fresh = (n) => { if (st.spoilt?.get(n)?.includes(st.blocks[st.blocks.length - 1])) st.bad.delete(n); }; // bound anew for every way that leads here
+    if (!mixed && (asks(given, st) || isId(value, st) || picks(value, st))) names.forEach(n => { fresh(n); st.id.add(n); });
+    else if ((headerOf(value, st) || mentions(value, st.cred) || cutsOut(value, st) || (mentions(value, st.req) && /^super\s*\([^()]*\)\s*\.__call__\s*\(/.test(value)) || writesIn(text, st) || leftForIt(text, st)) && !(mixed && asks(splitWord(value, 'or')[0], st))) names.forEach(n => { fresh(n); st.cred.add(n); });
     else names.forEach(n => {
       st.cred.delete(n);
       // caller = Caller(Anonymous()): nobody, but is_anonymous(caller) can still be asked
       if (st.who.has(n) && /^\w+\s*\(\s*(?:Anonymous|Guest)\w*\s*\(/.test(value)) st.id.delete(n);
-      else st.bad.add(n);
+      else { st.bad.add(n); (st.spoilt ??= new Map()).set(n, st.blocks || []); }
     });
   };
 
@@ -1007,5 +1122,5 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     return given.length > 0 && !/\b(?:raise|abort)\b/.test(skeleton) && given.every(v => /^(?:True|[1-9]\d*|[rbfu]*(['"]).*\1|\{\s*['"].*\})(?:\s*,\s*(?:None|True|['"]\s*['"]))*$/.test(v));
   };
 
-  return { judge, judgeDefinition, withBody, judgeView, judgeStep, saysYes, answersAnything, isLoose };
+  return { judge, leavesIt, judgeDefinition, withBody, judgeView, judgeStep, saysYes, answersAnything, isLoose };
 }

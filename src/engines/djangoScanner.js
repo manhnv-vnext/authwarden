@@ -320,6 +320,8 @@ export function scanDjango(files, ctx = {}) {
     if (restricting) return { auth: 'protected', evidence: `${restricting.replace(/^\w+:/, '')} in ${source}` };
     const partial = names.find(n => PARTIAL.has(n) || n.startsWith('reads:'));
     if (partial) return { auth: 'partial', evidence: `${partial.replace(/^\w+:/, '')} in ${source} allows anonymous reads` };
+    const joins = names.find(n => n.startsWith('posts:'));
+    if (joins) return { auth: 'partial', open: 'POST', evidence: `${joins.slice(6)} in ${source} allows anonymous POST requests` };
     if (names.every(n => n === 'AllowAny' || n.startsWith('open:'))) return { auth: 'unprotected', evidence: `${names[0].replace(/^\w+:/, '')} in ${source}` };
     return { auth: 'unknown', evidence: `custom permission class ${names.map(n => n.replace(/^open:/, '')).join(', ')} in ${source} is not recognised` };
   };
@@ -327,6 +329,11 @@ export function scanDjango(files, ctx = {}) {
   /** A partial verdict covers mutating methods only; reads stay unknown. */
   const settlePartial = (verdict, methods) => {
     if (verdict.auth !== 'partial') return verdict;
+    if (verdict.open) {
+      const each = (m) => ({ auth: m === verdict.open ? 'unprotected' : 'protected', evidence: verdict.evidence });
+      if (methods.length === 1) return each(methods[0]);
+      return { auth: 'unknown', evidence: verdict.evidence, perMethod: Object.fromEntries(methods.map(m => [m, each(m)])) };
+    }
     const mutating = methods.filter(m => MUTATING_METHODS.has(m));
     if (methods.length && mutating.length === methods.length) {
       return { auth: 'protected', evidence: verdict.evidence.replace(' allows anonymous reads', ' requires auth for writes') };
@@ -367,7 +374,8 @@ export function scanDjango(files, ctx = {}) {
           // [IsAdmin | IsOwner]: one of them is enough, so each has to turn the caller away
           const all = either.map(x => permissionName(x.split('.'), info));
           return all.every(n => RESTRICTING.has(n) || n.startsWith('closed:')) ? all[0]
-            : all.some(n => n === 'AllowAny' || n.startsWith('open:')) ? 'AllowAny' : `project:${either.join(' | ')}`;
+            : all.some(n => n === 'AllowAny' || n.startsWith('open:')) ? 'AllowAny'
+            : all.every(n => RESTRICTING.has(n) || PARTIAL.has(n) || /^(?:closed|reads):/.test(n)) ? `reads:${either.join(' | ')}` : `project:${either.join(' | ')}`;
         }
         return /^[\w.]+$/.test(t) ? permissionName(t.split('.'), info) : null;
       });
@@ -384,7 +392,18 @@ export function scanDjango(files, ctx = {}) {
     return last;
   };
   /** closed:IsOwner when its has_permission() turns away who is not signed in, project:IsOwner when that cannot be shown. */
-  const projectPermission = (cls) => `${drf.judgePermission(cls) || 'project'}:${cls.name}`;
+  const projectPermission = (cls) => `${drf.judgePermission(cls) || byMethod(cls) || 'project'}:${cls.name}`;
+  /** The same, asked for each method: `if request.method == "POST": return True` is for signing up */
+  const answers = new Map();
+  const byMethod = (cls) => {
+    if (classMethodIndex(cls, 'has_permission') === -1) return null;
+    const key = `${cls.rel}#${cls.name}`;
+    if (!answers.has(key)) {
+      const [reads, ...writes] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].map(m => callers.permits(cls, m));
+      answers.set(key, writes.some(w => w !== false) ? (reads === false && writes[0] === true && writes.slice(1).every(w => w === false) ? 'posts' : null) : reads === false ? 'closed' : reads === true ? 'reads' : null);
+    }
+    return answers.get(key);
+  };
 
   /**
    * True when a function body turns anonymous callers away. The check must be
@@ -672,10 +691,28 @@ export function scanDjango(files, ctx = {}) {
     return found.length && found.every(f => f.def === found[0].def) ? found[0] : null;
   };
 
+  /** permission_required = "polls.view" in the body of a class, or as an argument, is no other value for the name of the module */
+  const ofClassOrFunction = (skeleton, at, indent) => {
+    for (let end = at - 1; end > 0;) {
+      const start = skeleton.lastIndexOf('\n', end - 1) + 1;
+      const line = skeleton.slice(start, end);
+      const depth = line.search(/\S/);
+      if (depth !== -1 && depth < indent && !/^\s*[)\]}]/.test(line)) {
+        if (/^\s*(?:class|(?:async\s+)?def)\b|[(,[{]\s*$/.test(line)) return true;
+        if (depth === 0) return false;
+        indent = depth;
+      }
+      end = start - 1;
+    }
+    return false;
+  };
   /** login_required = lambda view: view, also under an `if` */
   const isRebound = (info, name) => {
     info.rebound ??= new Map();
-    if (!info.rebound.has(name)) info.rebound.set(name, new RegExp(`^(?:if\\b.*:|else:|try:|except\\b.*:)?[ \\t]*${name}[ \\t]*=(?!=)`, 'm').test(info.skeleton));
+    if (!info.rebound.has(name)) {
+      const set = new RegExp(`^(?:if\\b.*:|else:|try:|except\\b.*:)?([ \\t]*)${name}[ \\t]*=(?!=)`, 'gm');
+      info.rebound.set(name, [...info.skeleton.matchAll(set)].some(m => !m[1] || /^\w/.test(m[0]) || !ofClassOrFunction(info.skeleton, m.index, m[1].length)));
+    }
     return info.rebound.get(name);
   };
 
@@ -774,10 +811,34 @@ export function scanDjango(files, ctx = {}) {
       name = inner[1];
       call = inner[2] || '';
     }
+    const tested = testedGuard(name, info);
+    if (tested !== undefined) return tested;
     if (resolveChain(name.split('.'), info).kind !== 'function') return null;
     const key = `${info.rel}:${name}${call}`;
     if (!projectGuards.has(key)) projectGuards.set(key, ctx.project.pyDependencies.decoratorGuard(file, `@${name}${call}`, true)?.checked || null);
     return projectGuards.get(key);
+  };
+
+  /**
+   * is_editor = user_passes_test(lambda u: ...), or a function that hands such a decorator back or puts it around the view:
+   * the name when the test turns away who is not signed in, null when that is not certain, undefined for anything else.
+   */
+  const testedGuard = (name, info, depth = 0) => {
+    if (!/^\w+$/.test(name) || depth > 4) return undefined;
+    const imp = info.imports.get(name);
+    if (imp) return imp.orig && imp.moduleRel ? testedGuard(imp.orig, infoOf(imp.moduleRel), depth + 1) : undefined;
+    const fn = info.functions.get(name);
+    const text = fn ? fn.bodySkel : info.skeleton;
+    const sets = [...text.matchAll(fn ? /^[ \t]+(\w+)[ \t]*=[ \t]*((?:\w+\.)*user_passes_test)[ \t]*\(/gm : new RegExp(`^(${name})[ \\t]*=[ \\t]*((?:\\w+\\.)*user_passes_test)[ \\t]*\\(`, 'gm'))];
+    if (sets.length !== 1 || resolveChain(sets[0][2].split('.'), info).kind !== 'external') return undefined;
+    const [m] = sets;
+    if (!fn && isRebound(info, name) && [...text.matchAll(new RegExp(`^[ \\t]*${name}[ \\t]*=(?!=)`, 'gm'))].length > 1) return null;
+    if (fn) {
+      const returned = [...text.matchAll(/^[ \t]*return\b[ \t]*(.*)$/gm)].map(x => x[1].trim());
+      if (/\bdef\b/.test(text) || !returned.length || !returned.every(x => x === m[1] || new RegExp(`^${m[1]}\\(\\w+\\)$`).test(x))) return undefined;
+    }
+    const open = m.index + m[0].length - 1;
+    return testPasses(text.slice(open + 1, balancedRange(text, open, text.length)[1]), info) === false ? name : null;
   };
 
   /** login_required, permission_required or staff_member_required of Django in the text, not a function of that name in the project */
@@ -1381,7 +1442,7 @@ export function scanDjango(files, ctx = {}) {
   };
 
   const urls = createUrls({ pyRels, infoOf, resolveChain });
-  const callers = createCallers({ infoOf, resolveChain, classHierarchy, classMethodIndex, classAttr, urls });
+  const callers = createCallers({ infoOf, resolveChain, classHierarchy, classMethodIndex, classAttr, urls, isSetValue: (name) => Boolean(ctx.project?.pyDependencies?.isSetValue(name)) });
   /** Middleware of the project itself; `sure` when every settings file has it */
   const middlewares = [...new Set(settings.loginMiddleware.flatMap(s => s.entries))].map(dotted => {
     const parts = dotted.split('.');

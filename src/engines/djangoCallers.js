@@ -23,7 +23,7 @@ const MAX_STEPS = 400;
 
 const strip = (x, part) => { let y = x; while (y.skel[0] === '(' && balancedRange(y.skel, 0, y.skel.length)[1] === y.skel.length - 1 && splitAt(y.skel, /,/y, 1, y.skel.length - 1).length === 1) y = part(y, 1, y.skel.length - 1); return y; };
 
-export function createCallers({ infoOf, resolveChain, classHierarchy, classMethodIndex, classAttr, urls }) {
+export function createCallers({ infoOf, resolveChain, classHierarchy, classMethodIndex, classAttr, urls, isSetValue = () => false }) {
   const { part, split, callOf, textOf, elements } = urls;
 
   /** The body of a function or method: { list, x } where x(s) gives the text of a statement */
@@ -69,10 +69,13 @@ export function createCallers({ infoOf, resolveChain, classHierarchy, classMetho
     // order.owner == request.user: nothing belongs to somebody who is not signed in
     const same = /^([\w.]+(?:\(\s*\)[\w.]*)*)\s*(==|!=)\s*([\w.]+(?:\(\s*\)[\w.]*)*)$/.exec(skel);
     if (same && isUser(same[1], st) !== isUser(same[3], st)) return asks(same[2] === '!=');
+    const key = aboutKey(x, st);
+    if (key !== undefined) return key === null ? asks(null) : asks(key);
     if (/^(?:self\.)?request\.auth\b/.test(skel) && /^[\w.]+$/.test(skel)) return asks(false);
     if (/^(?:self\.)?request\.auth\s+is\s+None$/.test(skel)) return asks(true);
     if (/^isinstance\s*\(\s*(?:self\.)?request\.auth\s*,/.test(skel)) return asks(false);
     if (/^isinstance\s*\(\s*(?:self\.)?request\.user\s*,\s*AnonymousUser\s*\)$/.test(skel)) return asks(true);
+    if (st.route?.method && /^(?:self\.)?request\.method\s+in\s+(?:\w+\.)*SAFE_METHODS$/.test(skel)) return /^(?:GET|HEAD|OPTIONS)$/.test(st.route.method);
     const known = aboutRoute(x, st);
     if (known !== undefined) return known;
     if (/^[a-z_]\w*$/i.test(skel)) { const v = st.vars.get(skel); return v ? truth(v, st) : null; }
@@ -103,6 +106,33 @@ export function createCallers({ infoOf, resolveChain, classHierarchy, classMetho
     if (/^(?:self\.)?request\.user$/.test(name)) return true;
     const v = st.vars.get(name);
     return Boolean(v && depth < 4 && (/^(?:self\.)?request\.user$/.test(v.skel) || (/^\w+$/.test(v.skel) && v.skel !== name && isUser(v.skel, st, depth + 1))));
+  };
+  /** request.headers.get("X-Api-Key"), also under a name: what a caller without a key cannot bring */
+  const isKey = (x, st, depth = 0) => {
+    const named = /^\w+$/.test(x.skel) ? st.vars.get(x.skel) : null;
+    if (named) return depth < 4 && isKey(strip(named, part), st, depth + 1);
+    const m = /^(?:self\.)?request\.(?:headers|META)\s*(?:\.get\s*\(|\[)\s*['"]([\w-]+)['"][^()[\]]*[)\]]$/.exec(x.code.trim());
+    return Boolean(m && /authorization|token|key|secret|signature/i.test(m[1]) && !/csrf|xsrf|idempotency/i.test(m[1]));
+  };
+  /** Does what the request brings equal the secret, or stand in the table of keys? undefined when that is not asked */
+  const aboutKey = (x, st) => {
+    const { skel } = x;
+    const same = /^([\s\S]+?)\s*(==|!=)\s*([\s\S]+)$/.exec(skel);
+    const digest = /^(?:[\w.]+\.)?(?:compare_digest|constant_time_compare)\s*\(/.test(skel) && callOf(x)?.args;
+    const sides = digest ? digest.slice(0, 2) : same && [part(x, 0, same[1].length), part(x, skel.length - same[3].length, skel.length)];
+    if (sides?.length === 2) {
+      const [a, b] = sides.map(v => strip(v, part));
+      if (isKey(a, st) === isKey(b, st)) return undefined;
+      const secret = (isKey(a, st) ? b : a).skel.trim();
+      const name = /^(?:(?:\w+\.)*(?:settings|conf|config)\.)?([A-Za-z]\w*)$/.exec(secret);
+      // compare_digest(None, ...) is an error
+      return digest || (name && isSetValue(name[1])) ? Boolean(same && same[2] === '!=') : null;
+    }
+    const row = /^[\w.]+\.objects\.filter\s*\(/.test(skel) && /\)\.(?:exists|first|count)\s*\(\s*\)$/.test(skel) && !/[^\w.]or\s/.test(skel);
+    if (!row) return undefined;
+    const open = skel.indexOf('(');
+    const args = split(part(x, open + 1, balancedRange(skel, open, skel.length)[1]), /,/y);
+    return args.some(a => { const eq = /^\s*\w+\s*=(?!=)\s*/.exec(a.skel); return eq && isKey(strip(part(a, eq[0].length, a.skel.length), part), st); }) ? false : undefined;
   };
   /** A condition on the path or the name of the route; undefined when it is none */
   const aboutRoute = (x, st) => {
@@ -259,6 +289,12 @@ export function createCallers({ infoOf, resolveChain, classHierarchy, classMetho
     return truth(part(test, lambda[0].length, test.skel.length), st);
   };
 
+  /** What has_permission() of a DRF permission class answers to a caller who is not signed in: like passesTest() */
+  const permits = (cls, method) => {
+    const call = 'self.has_permission(request, view)';
+    return truth({ skel: call, code: call, info: infoOf(cls.rel), index: 0, vars: null }, { ...start(cls, { path: '<dynamic>', name: '', method }), raises: true });
+  };
+
   /** Middleware of the project, a class or a function, for a route { path, name, method } */
   const middleware = (def, route) => {
     const VIEWS = /\bget_response\s*\(/;
@@ -286,5 +322,5 @@ export function createCallers({ infoOf, resolveChain, classHierarchy, classMetho
     harmless.set(key, ok);
     return ok;
   };
-  return { dispatch, middleware, passesTest, isHarmless };
+  return { dispatch, middleware, passesTest, permits, isHarmless };
 }
