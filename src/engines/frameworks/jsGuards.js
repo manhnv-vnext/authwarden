@@ -21,6 +21,12 @@ const CALLER = /jwt|token|session|\buser\b|\brole|\bauth|bearer|api[-_]?key|cook
 const CALLER_NAME = /^(?:(?:current|auth|jwt|logged_?in|session|token|verified|decoded)_?)?(?:user|session|account|payload|claims|decoded|member|principal|viewer|identity|auth|token(?:data|payload)?|api_?key(?:data|record)?|result|valid|ok)$/i;
 /** !req.user, !req.loggedIn, !req.isAuthenticated() and nothing else */
 const SIGNED_IN = /^\s*!\s*(?:req|request)\s*\??\.\s*(?:(?:session\s*\??\.\s*)?(?:user|userId|currentUser|account|loggedIn|isLoggedIn|signedIn|authenticated|isAuthenticated(?:\s*\(\s*\))?)|auth)\s*$/;
+/** An async hook of Fastify that answers nothing itself: it sets headers and cookies, or hands the request to another server. */
+function leavesReplyAlone(skel, reply) {
+  if (!/^[\w$]+$/.test(reply || '')) return false;
+  const body = skel.slice(skel.indexOf('{') + 1);
+  return [...body.matchAll(new RegExp(`(?<![\\w$.])${escapeRe(reply)}(?![\\w$])(\\s*\\.\\s*(?:clearCookie|setCookie|cookie|headers?|removeHeader|from)\\s*\\()?`, 'g'))].every(m => m[1]);
+}
 /** The `if`s at the top of a function body: [{ index, test, branch }]. */
 function guestBranches(skel) {
   const out = [];
@@ -567,7 +573,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     let said = text;
     for (const m of skel.slice(from, to).matchAll(LOGGED)) said = said.slice(0, m.index) + blanked(m[0]) + said.slice(m.index + m[0].length);
     // It hands the request to something else, or answers it
-    if (last === -1 && paramsOf(skel, fn).length > 1) return { state: 'other' };
+    if (last === -1 && paramsOf(skel, fn).length > 1 && !(inHook && fn.async && leavesReplyAlone(skel.slice(from, to), paramsOf(skel, fn)[1]))) return { state: 'other' };
     // if (ctx.user && ctx.user.blocked) { ctx.status = 403; return; }: a guest never gets in there
     const guest = withoutSignedIn(skel.slice(from, to));
     if (guest !== skel.slice(from, to)) said = said.split('').map((c, i) => (guest[i] === skel[from + i] ? c : guest[i])).join('');
@@ -828,7 +834,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     if (list) return { ...verdict, doubt: `${list} is run by the handler itself, and whether it is run for every caller could not be read` };
     // return worker.fetch(request): another service answers, and only that one can say who is calling
     if (!verdict.doubt && !verdict.late && FORWARDS.test(own)) return { ...verdict, doubt: 'the request is handed on to another service, and whether that one checks the caller is not visible here' };
-    return verdict;
+    return verdict.demands && !verdict.doubt && !verdict.late ? { ...verdict, doubt: verdict.demands } : verdict;
   };
 
   /**

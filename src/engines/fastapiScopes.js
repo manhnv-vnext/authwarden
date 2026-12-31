@@ -256,6 +256,22 @@ export function createPyScopes(files, { definitionsOf, importsOf, modulesOf, isA
     return cls ? methodOf(file, cls.index, name, null, true) : null;
   };
 
+  /** The method that `self.name`, or `router.name` for `router = AuthRouter()`, stands for: a list like that of lookup(), or null. */
+  const member = (file, dotted, at) => {
+    const m = /^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$/.exec(dotted);
+    if (!m) return null;
+    let owner = null;
+    if (m[1] === 'self' || m[1] === 'cls') owner = { file, index: classesOf(file).filter(c => c.body[0] <= at && at < c.body[1]).pop()?.index };
+    else {
+      const [made, ...more] = lookup(file, m[1], at);
+      const name = !more.length && /^Depends\(([A-Za-z_][\w.]*)\s*\(/.exec(made?.made || '');
+      const [found, ...others] = name ? lookup(made.file, name[1], made.at ?? null) : [];
+      if (found?.cls && !others.length) owner = { file: found.file, index: found.cls.index };
+    }
+    const method = owner?.index === undefined || !owner ? null : methodOf(owner.file, owner.index, m[2], null);
+    return method && [method];
+  };
+
   /** What an expression stands for when it is used as a dependency. [null] when that is not known. */
   const evaluate = (file, text, at, frame) => {
     if (nested === 0) steps = 0;
@@ -485,7 +501,7 @@ export function createPyScopes(files, { definitionsOf, importsOf, modulesOf, isA
   /** The body of the innermost function around an offset, or the whole file. */
   const scopeAt = (file, at) => around(file, at)[0]?.body || [0, Infinity];
 
-  return { lookup, returnedBy, returnsDepends, functionAt, methodOf, inheritedBy, functionsOf, callsOf, around, inBrackets, keyOf, scopeKey, scopeAt };
+  return { lookup, returnedBy, returnsDepends, functionAt, methodOf, inheritedBy, member, functionsOf, callsOf, around, inBrackets, keyOf, scopeKey, scopeAt };
 }
 
 /** True for a name inside an import statement, also one in brackets over several lines. */

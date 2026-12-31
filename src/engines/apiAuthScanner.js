@@ -5,7 +5,7 @@ import { scanAspnet } from './frameworks/aspnet.js';
 import { scanSpring } from './frameworks/spring.js';
 import { expressTree } from './expressTree.js';
 import { propertiesOf } from './frameworks/jsSource.js';
-import { helperAuth, firstWrite } from './helperAuth.js';
+import { helperAuth, expressionEnd, firstWrite } from './helperAuth.js';
 import {
   findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, guardCovers, pyHookGuard, pyFunctionBody, importedPyRouter, pyHookGuards,
   AUTH_IDENT, askingNames, NON_ENFORCING, bodyEnforces, guardArgEnforces, unlessPaths
@@ -45,6 +45,9 @@ export const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const PUBLIC_ROUTE_SUBSTRING = /login|register|signup|forgot|webhook|callback|health/i;
 const PUBLIC_ROUTE_SEGMENT = /(?:^|[/_.-])(?:auth|logout|signin|sign-in|sign-up|reset\w*|recover\w*|refresh\w*|verify\w*|confirm\w*|oauth\d?|sso|saml|ping|contact|subscribe|unsubscribe|csp-report)(?:[/_.-]|$)/i;
 export const isPublicByDesign = (routePath) => PUBLIC_ROUTE_SUBSTRING.test(routePath) || PUBLIC_ROUTE_SEGMENT.test(routePath);
+
+/** (req, res) => res.status(410).send({ ... }): all the handler does is say that there is nothing here (any more). */
+const answersOnlyGone = (text) => /=>\s*(?:\{\s*(?:return\s+)?)?(?:res|reply|response)\s*\.\s*(?:status|code|sendStatus)\s*\(\s*(?:404|405|410|501)\s*\)\s*(?:\.\s*(?:send|json|end)\s*\((?:[^()]|\([^()]*\))*\)\s*)?;?\s*\}?\s*[,})\s]*$/.test(text);
 
 /** Paths where passwords or tokens are guessed: they need a rate limit. */
 export const isLoginPath = (routePath) => /(?:^|\/)(?:auth\/)?(?:login|signin|token|authenticate|password\/reset)(?:\/|$)/i.test(routePath) && !/crawl|operator|live-login/i.test(routePath);
@@ -524,10 +527,11 @@ export function scanApiAuth(file, ctx = {}) {
     skel = withoutShadowed(skel, start);
     const verdict = judgeBody(skel, text, start, routePath ? { routePath } : {});
     ({ helper: viaHelper, late: lateCheck, doubt, floating } = verdict);
+    if (!verdict.checked && !lateCheck && !floating) doubt = doubt || verdict.demands || null;
     return verdict.checked;
   };
   const noAuthEvidence = () => floating ? `${floating}() is not awaited: the handler goes on before it rejects` : lateCheck ? `auth check runs after the database write on line ${lateCheck}` : 'no auth check found';
-  const lateNote = () => doubt ? ` It does contain an auth check, but ${doubt}.` : floating ? ` It does call ${floating}(), but without await, so the handler goes on before the call rejects.` : lateCheck ? ` It does contain an auth check, but the check runs after the database write on line ${lateCheck}.` : '';
+  const lateNote = () => doubt ? /could not be read$/.test(doubt) ? ` As for the handler: ${doubt}.` : ` It does contain an auth check, but ${doubt}.` : floating ? ` It does call ${floating}(), but without await, so the handler goes on before the call rejects.` : lateCheck ? ` It does contain an auth check, but the check runs after the database write on line ${lateCheck}.` : '';
 
   /** Range of the function body that follows a parameter list opening at parenIdx. */
   const bodyAfterParams = (parenIdx) => {
@@ -1201,10 +1205,16 @@ export function scanApiAuth(file, ctx = {}) {
       let inBody = false;
       forget();
       if (!inChain && !guard && site.options) {
-        const h = /\bhandler\s*(?::\s*(?:async\s*)?(?:function\b[^{]*|\([^)]*\)\s*=>\s*|[\w$]+\s*=>\s*)|\([^)]*\)\s*)\{/.exec(skeleton.slice(open, close));
-        if (h) {
-          const [s, e] = balancedRange(skeleton, open + h.index + h[0].length - 1);
+        const from = skeleton.slice(open, close);
+        const h = /\bhandler\s*(?::\s*(?:async\s*)?(?:function\b[^{]*|\([^)]*\)\s*=>\s*|[\w$]+\s*=>\s*)|\([^)]*\)\s*)\{/.exec(from);
+        const short = h ? null : /\bhandler\s*:\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>\s*(?=[^\s{])/.exec(from); // handler: async (req) => list(tokenOf(req))
+        const block = h || (short ? null : /\bwsHandler\s*:\s*(?:async\s*)?\([^)]*\)\s*=>\s*\{/.exec(from));
+        if (block) {
+          const [s, e] = balancedRange(skeleton, open + block.index + block[0].length - 1);
           inBody = bodyHasAuth(s, e, routePath);
+        } else if (short) {
+          const s = open + short.index + short[0].length;
+          inBody = bodyHasAuth(s, expressionEnd(skeleton, s) - 1, routePath);
         }
       }
       if (!inChain && !guard && handlerIsInline) {
@@ -1265,7 +1275,7 @@ export function scanApiAuth(file, ctx = {}) {
         });
       }
 
-      if (!isAdmin && !hasAuth && !clientSide && MUTATING_METHODS.has(method) && !isPublicByDesign(routePath) && !reportedMutation.has(routeKey)) {
+      if (!isAdmin && !hasAuth && !clientSide && MUTATING_METHODS.has(method) && !isPublicByDesign(routePath) && !reportedMutation.has(routeKey) && !answersOnlyGone(code.slice(open, close))) {
         reportedMutation.add(routeKey);
         const fw = site.kind === 'fastify' ? 'Fastify' : 'Express';
         const signup = looksLikeRegistration(method, routePath);

@@ -370,7 +370,7 @@ export function createPyDependencies(files, extraAuth = null) {
   };
 
   const scopes = createPyScopes(files, { definitionsOf, importsOf, modulesOf, isAuthName: (name) => pyDependencyIsAuth(name) || Boolean(extraAuth?.test(name)) });
-  const bodies = createPyBodies({ resolve: scopes.lookup, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide });
+  const bodies = createPyBodies({ resolve: scopes.lookup, member: scopes.member, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide });
 
   /**
    * What a text asks for: { direct } when it names an auth dependency itself, and what to follow:
@@ -499,7 +499,7 @@ export function createPyDependencies(files, extraAuth = null) {
   const decoratorGuard = (file, text, django = false) => {
     let doubt = null;
     for (const m of text.matchAll(/^[ \t]*@([A-Za-z_][\w.]*)[ \t]*(\()?/gm)) {
-      const defs = bodies.withBody(definitionsOf(file, m[1]));
+      const defs = bodies.withBody(scopes.member(file, m[1], null) || definitionsOf(file, m[1]));
       if (!defs.length || defs.some(d => d?.index === undefined && !d?.made)) continue;
       const verdicts = defs.map(d => bodies.judgeDefinition(d, Boolean(m[2]), django));
       if (verdicts.every(v => v.checked)) return { checked: m[1] };

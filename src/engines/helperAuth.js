@@ -1061,6 +1061,26 @@ function createResolver(project, extraAuth) {
   };
 
   /**
+   * const token = req.headers.authorization; if (!token) throw new Unauthorized(): nobody gets on without a
+   * credential, but whether a made-up one is refused is decided somewhere else. Says so, or null.
+   */
+  const demands = (file, body, code) => {
+    const skel = unconditional(withoutDeferred(body, { work: true }));
+    const own = demandedHeader(skel, code);
+    if (own) return `it asks for a credential (${own}), and whether that is verified could not be read`;
+    for (const m of skel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(\s*(?:req|request)\s*\)/g)) {
+      const fn = NOT_A_CALLEE.test(m[1]) ? null : locate(file, m[1]);
+      if (!fn || !demandedHeader(getSkeleton(fn.file).slice(fn.from, fn.to + 1), getCode(fn.file).slice(fn.from, fn.to + 1), true)) continue;
+      return `${m[1]}() asks for a credential, and whether that is verified could not be read`;
+    }
+    // Fastify: reply.hijack(); service.handle({ raw: req.raw, rawResponse: reply.raw })
+    if (/\.\s*hijack\s*\(\s*\)/.test(skel) && /\b(?:req|request)\s*\.\s*raw\b/.test(skel)) return 'the raw request is handed on, and whether the caller is checked there could not be read';
+    // if (!ticket) { socket.close(4001, 'Invalid ticket'); return; }: 1008 and 4401 are what 401 is to a WebSocket
+    if (/\.\s*close\s*\(\s*(?:1008|4001|4003|4401|4403)\b/.test(code)) return 'it closes the socket of some callers, and for whom could not be read';
+    return null;
+  };
+
+  /**
    * The helper whose check protects a body: "currentUserId()" or "currentUserId() (lib/user.ts)".
    * null when the body calls none, or calls one and ignores its answer.
    */
@@ -1388,7 +1408,30 @@ function createResolver(project, extraAuth) {
     return parent && parent.state !== 'open' ? parent : { state, file };
   };
 
-  return { check, wrapper, handler, weakness, maybe, locate, importsOf, resolveSpec, isInstalled: aliases.isInstalled };
+  return { check, wrapper, handler, weakness, maybe, demands, locate, importsOf, resolveSpec, isInstalled: aliases.isInstalled };
+}
+
+const CREDENTIAL_HEADER = /(?:\bheaders?\s*(?:\??\.\s*(?:get\s*\(\s*)?|\?\.\s*\[\s*|\[\s*|\(\s*))['"`]?((?:proxy-)?authorization|[\w-]*(?:token|api[_-]?key|secret|signature)[\w-]*)\b/i;
+/** The header that a body reads a credential from and refuses to go on without, or null. */
+function demandedHeader(skel, code, throws = false) {
+  for (const m of skel.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=(?![=>])\s*/g)) {
+    const from = m.index + m[0].length;
+    const header = code.slice(from, expressionEnd(skel, from)).match(CREDENTIAL_HEADER)?.[1];
+    if (!header || /csrf|xsrf|captcha/i.test(header)) continue;
+    const name = esc(m[1]);
+    for (const i of skel.matchAll(/\bif\s*\(/g)) {
+      if (i.index < from) continue;
+      const cond = rangeOf(skel, i.index + i[0].length - 1);
+      const test = skel.slice(cond[0] + 1, cond[1]);
+      // if (!token), if (!parsed.success), if (typeof token !== 'string' || !token)
+      if (/&&/.test(test) || !new RegExp(`(?:^|\\|\\|)\\s*!\\s*${name}(?:\\s*\\??\\.\\s*(?:success|length|startsWith\\s*\\([^()]*\\)))?\\s*(?:$|\\|\\|)`).test(test)) continue;
+      let k = cond[1] + 1;
+      while (/\s/.test(skel[k] || '')) k++;
+      const branch = code.slice(k, skel[k] === '{' ? rangeOf(skel, k)[1] : expressionEnd(skel, k));
+      if (throws ? /\bthrow\b/.test(branch) : /\bthrow\b[^;]*(?:\b40[13]\b|unauthori[sz]ed|unauthenticated|forbidden|authentication)|\breturn\b[^;]*\b40[13]\b|\b40[13]\b[\s\S]*\breturn\b/i.test(branch)) return header;
+    }
+  }
+  return null;
 }
 
 // Options that switch a wrapper's check off for one route

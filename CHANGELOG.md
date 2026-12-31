@@ -112,6 +112,9 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- Express and Fastify: no `AUTH-002` for a route that only answers 404, 405, 410 or 501.
+- Flask: decorators that are methods of an object of the project (`@router.guard(...)`), and wrappers that hand the view on with `partial()`, are followed.
+- Fastify: hooks that only set cookies or headers no longer make every route `unknown`. Handlers written as `async (req) => finish(tokenOf(req))` and WebSocket handlers are read. A handler that asks for a token which another service verifies is `unknown` and says so.
 - CakePHP, Yii, CodeIgniter and Slim: an open route for any method is reported when its action changes data; before, only its label in `routes` said so.
 - Rust: guards written by `macro_rules!`, and a token that the handler itself decodes. Ktor: an `intercept` that checks an API key. PHP: `validateAuthenticatedRequest()` of league/oauth2-server.
 - Next.js: helpers in an exported object or a static method (`authService.requireUser()`), `let user; user = await me()`, a mutation inside `if (user) { ... }` and an action wrapped in one `try` are followed.

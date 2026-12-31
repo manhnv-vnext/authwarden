@@ -14,6 +14,7 @@ import { helperAuth, firstWrite } from './helperAuth.js';
  *   late      the body has a check, but only after a database write; line of that write
  *   doubt     why the check does not cover every anonymous caller (route state 'unknown')
  *   floating  a check that is called without await
+ *   demands   it asks for a credential that somebody else has to verify: a doubt, when nothing better is found
  * `follow: false` leaves out the functions the body calls (languages other than JavaScript).
  */
 export function createBodyJudge(file, code, project, extraAuth, { follow = true } = {}) {
@@ -30,6 +31,7 @@ export function createBodyJudge(file, code, project, extraAuth, { follow = true 
     if (!judge(skel)) {
       const some = helpers ? helpers.maybe(file, skel, text) : null;
       if (some) verdict.doubt = `${some} checks the caller, but not provably on every path; if it does, list its name under "authIdentifiers"`;
+      else if (helpers) verdict.demands = helpers.demands(file, skel, text);
       return verdict;
     }
     if (helpers) {

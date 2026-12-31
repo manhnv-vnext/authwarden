@@ -1,0 +1,450 @@
+[
+  {
+    "name": "hook that only clears a cookie",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "  server.addHook('onRequest', async (req, reply) => {",
+        "    try {",
+        "      req.privileges = await verifyPrivileges(req.cookies.privileges);",
+        "    } catch (error) {",
+        "      void reply.clearCookie('privileges');",
+        "    }",
+        "  });",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req) => {",
+        "    await db.jobs.update(req.body);",
+        "    return { ok: true };",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "hook that hands writes to the primary server",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "  server.addHook('onRequest', async (req, reply) => {",
+        "    if (req.method !== 'GET') {",
+        "      return reply.from(req.url);",
+        "    }",
+        "  });",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req) => {",
+        "    await db.jobs.update(req.body);",
+        "    return { ok: true };",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "hook that hands the reply to a function",
+    "want": "unknown",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "  server.addHook('onRequest', async (req, reply) => {",
+        "    await inspect(req, reply);",
+        "  });",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req) => {",
+        "    await db.jobs.update(req.body);",
+        "    return { ok: true };",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "hook that answers 401 to who has no token",
+    "want": "not unprotected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "  server.addHook('onRequest', async (req, reply) => {",
+        "    if (!req.headers.authorization) {",
+        "      return reply.code(401).send({ error: 'Log in first' });",
+        "    }",
+        "  });",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req) => {",
+        "    await db.jobs.update(req.body);",
+        "    return { ok: true };",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-005 MEDIUM MEDIUM"
+    ],
+    "known": true
+  },
+  {
+    "name": "handler asks for a token that a service reads",
+    "want": "unknown",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req) => {",
+        "    const token = req.headers.authorization;",
+        "    if (!token) throw new UnauthorizedError('Send a token');",
+        "    return jobs.finish({ token, result: req.body });",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "short handler, a function takes the token out",
+    "want": "unknown",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const jobToken = (req) => {",
+        "  const token = req.headers['x-job-token'];",
+        "  if (typeof token !== 'string' || !token) throw new Error('Missing job token');",
+        "  return token;",
+        "};",
+        "const plugin = fp(async (server) => {",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req) => jobs.finish(jobToken(req), req.body)",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "handler asks for a header that is no credential",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req) => {",
+        "    const token = req.headers['x-csrf-token'];",
+        "    if (!token) throw new ForbiddenError('Reload the page');",
+        "    return jobs.finish(req.body);",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "handler notes the token and goes on",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req) => {",
+        "    const token = req.headers.authorization;",
+        "    if (!token) req.log.info('no token');",
+        "    return jobs.finish(req.body);",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "short handler without a check",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req) => jobs.finish(req.body)",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "handler gives the raw request away",
+    "want": "unknown",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req, reply) => {",
+        "    reply.hijack();",
+        "    await gateway.handle({ raw: req.raw, rawReply: reply.raw });",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "socket closed for a bad ticket",
+    "want": "unknown",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'GET',",
+        "  url: '/console',",
+        "  wsHandler: async (socket, req) => {",
+        "    const record = await tickets.consume(req.query.ticket);",
+        "    if (!record) {",
+        "      socket.close(4001, 'Invalid ticket');",
+        "      return;",
+        "    }",
+        "    openConsole(socket, record);",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "GET /console unknown"
+    ]
+  },
+  {
+    "name": "handler only says that it is gone",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req, res) => {",
+        "    return res.status(410).send({ error: 'Gone', message: `Removed (${req.id})` });",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unprotected"
+    ]
+  },
+  {
+    "name": "handler deletes and then says that it is gone",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req, res) => {",
+        "    await db.jobs.remove(req.body.id);",
+        "    return res.status(410).send({ error: 'Gone' });",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "handler says gone for some",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "import fp from 'fastify-plugin';",
+        "const plugin = fp(async (server) => {",
+        "});",
+        "const app = Fastify();",
+        "app.register(plugin);",
+        "app.route({",
+        "  method: 'POST',",
+        "  url: '/jobs/result',",
+        "  handler: async (req, res) => {",
+        "    if (req.body.old) return res.status(410).send({ error: 'Gone' });",
+        "    return jobs.finish(req.body);",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /jobs/result unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

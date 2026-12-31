@@ -132,7 +132,7 @@ const mentions = (text, names) => names.size > 0 && [...text.matchAll(/(?<![\w.]
  * to, inheritedBy(file, at, name) the method that super().name() calls there, decide(file, cond, at, from)
  * whether a condition on the options of a guard holds.
  */
-export function createPyBodies({ resolve, functionAt, functionsOf, inheritedBy, decide }) {
+export function createPyBodies({ resolve, member, functionAt, functionsOf, inheritedBy, decide }) {
   const memo = new Map();
   const decorators = new WeakMap(); // function -> Map(way it is used -> verdict)
 
@@ -227,7 +227,7 @@ export function createPyBodies({ resolve, functionAt, functionsOf, inheritedBy, 
       // update_wrapper(wrapper, view), cast(T, wrapper): the function that was written here, not the view it copies the name of
       const { v: inner } = held.find(x => local.has(x.p)) || held.find(x => x.p !== own) || held[0];
       if (LIBRARY_GUARD.test(m[1])) return { checked: true, doubt: false };
-      const defs = local.has(m[1]) ? [{ file, index: local.get(m[1]).index }] : withBody(resolve(file, m[1], at));
+      const defs = local.has(m[1]) ? [{ file, index: local.get(m[1]).index }] : withBody(member(file, m[1], at) || resolve(file, m[1], at));
       if (defs.length !== 1 || !defs[0] || (defs[0].index === undefined && !defs[0].made)) return either(inner, { checked: false, doubt: ABOUT_ACCESS.test(m[1]) });
       return either(inner, judgeDefinition(defs[0], Boolean(more), django, depth + 1));
     };
@@ -334,10 +334,11 @@ export function createPyBodies({ resolve, functionAt, functionsOf, inheritedBy, 
     if (!st.hands || st.depth > 2) return null;
     for (const c of callsIn(s.text)) {
       const parts = splitTopLevel(c.args);
-      const at = parts.findIndex(p => p.replace(/^\w+\s*=(?!=)\s*/, '').trim() === st.hands);
+      // self._execute(spec, partial(view, *args, **kwargs))
+      const at = parts.findIndex(p => p.replace(/^\w+\s*=(?!=)\s*/, '').replace(/^\s*(?:functools\s*\.\s*)?partial\s*\(\s*(\w+)\s*(?:,[\s\S]*)?\)\s*$/, '$1').trim() === st.hands);
       if (at === -1 || c.callee === ')') continue;
       const doubt = { checked: false, doubt: ABOUT_ACCESS.test(c.callee) };
-      const defs = resolve(st.file, c.callee, s.at);
+      const defs = member(st.file, c.callee, s.at) || resolve(st.file, c.callee, s.at);
       if (defs.length !== 1 || defs[0]?.index === undefined) return doubt;
       const { file } = defs[0];
       const fn = functionAt(file, defs[0].index);
@@ -526,7 +527,8 @@ export function createPyBodies({ resolve, functionAt, functionsOf, inheritedBy, 
    */
   const tellsFailure = (block, list, i, st) => {
     if (st.view || block.length !== 1 || block[0].kw !== '' || !st.flask) return false;
-    const value = block[0].text.replace(/^(?:return\s+|\w+\s*(?::[^=]*)?=(?!=)\s*)/, '');
+    const value = block[0].text.replace(/^(?:return\s+|\w+\s*(?::[^=]*)?=(?!=)\s*)/, '')
+      .replace(/^(\w+)\[[^[\]]*\](?=\s*\()/, '$1'); // AUTHENTICATORS[kind](token)
     const call = callsIn(value).find(c => /^\s*(?:\.\w+)*\s*$/.test(value.slice(c.end + 1)));
     const proves = call && hasWord(call.callee, VERIFY) && !hasWord(call.callee, UNRELATED) && !hasWord(call.callee, UNVERIFIED) && mentions(call.args, st.req);
     const brings = call && !hasWord(call.callee, UNVERIFIED) && !hasWord(call.callee, UNRELATED) && (mentions(call.args, st.cred) || headerOf(call.args, st));
@@ -840,7 +842,7 @@ export function createPyBodies({ resolve, functionAt, functionsOf, inheritedBy, 
 
   /** Flask: token = extract_bearer_token(), a function of the project that takes it out of the headers itself */
   const cutsOut = (value, st) => {
-    const m = (st.view || st.flask) && !st.django && /^([A-Za-z_]\w*)\s*\(\s*\)$/.exec(value);
+    const m = (st.view || st.flask) && !st.django && /^([A-Za-z_]\w*)\s*\(\s*(?:request\s*)?\)$/.exec(value);
     if (!m || !isCredential(m[1], PLAIN_CREDENTIAL)) return false;
     return readsHeaders(st.file, m[1], st.at);
   };
