@@ -214,6 +214,7 @@ export function createPyScopes(files, { definitionsOf, importsOf, modulesOf, isA
   const found = new Map();
   const sites = new Map();
   const active = new Set();
+  const looking = new Set();
   let nested = 0;
   let steps = 0;
 
@@ -456,6 +457,11 @@ export function createPyScopes(files, { definitionsOf, importsOf, modulesOf, isA
     if (!enclosing.length) return definitionsOf(file, name);
     const key = `${relOf(file)}#${name}@${enclosing[0].index}<${frame?.id || ''}`;
     if (found.has(key)) return found.get(key);
+    if (looking.has(key)) return [null]; // view = wrap(view)
+    looking.add(key);
+    try { return lookAround(file, name, enclosing, frame, key); } finally { looking.delete(key); }
+  };
+  const lookAround = (file, name, enclosing, frame, key) => {
     const head = name.split('.')[0];
     let defs = null;
     for (const fn of enclosing) {

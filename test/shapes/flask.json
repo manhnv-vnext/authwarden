@@ -377,5 +377,386 @@
       "POST /orders/<order_id> unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
+  },
+  {
+    "name": "Flask: abort(404) for a wrong key, passed on by another decorator",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from guards import inner_only",
+        "app = Flask(__name__)",
+        "",
+        "@app.route('/notes', methods=['POST'])",
+        "@inner_only",
+        "def create():",
+        "    db.session.add(Note(**request.json))",
+        "    return {}, 201"
+      ],
+      "guards.py": [
+        "from functools import wraps",
+        "from flask import request, abort",
+        "from config import settings",
+        "",
+        "def key_only(view):",
+        "    @wraps(view)",
+        "    def decorated(*args, **kwargs):",
+        "        key = request.headers.get('X-Api-Key')",
+        "        if not key or key != settings.API_KEY:",
+        "            abort(404)",
+        "        return view(*args, **kwargs)",
+        "    return decorated",
+        "",
+        "def inner_only(view):",
+        "    return key_only(view)"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Flask: decorators put around each other in steps",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from guards import admission",
+        "app = Flask(__name__)",
+        "",
+        "@app.route('/notes', methods=['POST'])",
+        "@admission()",
+        "def create():",
+        "    db.session.add(Note(**request.json))",
+        "    return {}, 201"
+      ],
+      "guards.py": [
+        "from functools import wraps",
+        "from flask import request, abort",
+        "from config import settings",
+        "",
+        "def key_only(view):",
+        "    @wraps(view)",
+        "    def decorated(*args, **kwargs):",
+        "        key = request.headers.get('X-Api-Key')",
+        "        if not key or key != settings.API_KEY:",
+        "            abort(404)",
+        "        return view(*args, **kwargs)",
+        "    return decorated",
+        "",
+        "def admission(*, editions=None):",
+        "    def decorator(view):",
+        "        @wraps(view)",
+        "        def inject(*args, **kwargs):",
+        "            return view(make_context(), *args, **kwargs)",
+        "        admitted = inject",
+        "        if editions is not None:",
+        "            admitted = editions_only(admitted)",
+        "        admitted = key_only(admitted)",
+        "        return admitted",
+        "    return decorator"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Flask: the same when the guard is only added for some",
+    "want": "not protected",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from guards import admission",
+        "app = Flask(__name__)",
+        "",
+        "@app.route('/notes', methods=['POST'])",
+        "@admission()",
+        "def create():",
+        "    db.session.add(Note(**request.json))",
+        "    return {}, 201"
+      ],
+      "guards.py": [
+        "from functools import wraps",
+        "from flask import request, abort",
+        "from config import settings",
+        "",
+        "def key_only(view):",
+        "    @wraps(view)",
+        "    def decorated(*args, **kwargs):",
+        "        key = request.headers.get('X-Api-Key')",
+        "        if not key or key != settings.API_KEY:",
+        "            abort(404)",
+        "        return view(*args, **kwargs)",
+        "    return decorated",
+        "",
+        "def admission(*, editions=None):",
+        "    def decorator(view):",
+        "        @wraps(view)",
+        "        def inject(*args, **kwargs):",
+        "            return view(make_context(), *args, **kwargs)",
+        "        admitted = inject",
+        "        if editions is not None:",
+        "            admitted = editions_only(admitted)",
+        "        if editions:",
+        "            admitted = key_only(admitted)",
+        "        return admitted",
+        "    return decorator"
+      ]
+    },
+    "result": [
+      "POST /notes unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Flask: the same without a guard",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from guards import admission",
+        "app = Flask(__name__)",
+        "",
+        "@app.route('/notes', methods=['POST'])",
+        "@admission()",
+        "def create():",
+        "    db.session.add(Note(**request.json))",
+        "    return {}, 201"
+      ],
+      "guards.py": [
+        "from functools import wraps",
+        "from flask import request, abort",
+        "from config import settings",
+        "",
+        "def key_only(view):",
+        "    @wraps(view)",
+        "    def decorated(*args, **kwargs):",
+        "        key = request.headers.get('X-Api-Key')",
+        "        if not key or key != settings.API_KEY:",
+        "            abort(404)",
+        "        return view(*args, **kwargs)",
+        "    return decorated",
+        "",
+        "def admission(*, editions=None):",
+        "    def decorator(view):",
+        "        @wraps(view)",
+        "        def inject(*args, **kwargs):",
+        "            return view(make_context(), *args, **kwargs)",
+        "        admitted = inject",
+        "        if editions is not None:",
+        "            admitted = editions_only(admitted)",
+        "        return admitted",
+        "    return decorator"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Flask: decorator kept in a variable",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from guards import can_write",
+        "app = Flask(__name__)",
+        "",
+        "@app.route('/notes', methods=['POST'])",
+        "@can_write",
+        "def create():",
+        "    db.session.add(Note(**request.json))",
+        "    return {}, 201"
+      ],
+      "guards.py": [
+        "from functools import wraps",
+        "from flask import request, abort",
+        "from config import settings",
+        "",
+        "def key_only(view):",
+        "    @wraps(view)",
+        "    def decorated(*args, **kwargs):",
+        "        key = request.headers.get('X-Api-Key')",
+        "        if not key or key != settings.API_KEY:",
+        "            abort(404)",
+        "        return view(*args, **kwargs)",
+        "    return decorated",
+        "",
+        "def admission(*, editions=None):",
+        "    def decorator(view):",
+        "        @wraps(view)",
+        "        def inject(*args, **kwargs):",
+        "            return view(make_context(), *args, **kwargs)",
+        "        admitted = inject",
+        "        if editions is not None:",
+        "            admitted = editions_only(admitted)",
+        "        admitted = key_only(admitted)",
+        "        return admitted",
+        "    return decorator",
+        "",
+        "can_write = admission(editions=None)"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Flask: decorator used with and without brackets",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from guards import signed",
+        "app = Flask(__name__)",
+        "",
+        "@app.route('/notes', methods=['POST'])",
+        "@signed",
+        "def create():",
+        "    db.session.add(Note(**request.json))",
+        "    return {}, 201"
+      ],
+      "guards.py": [
+        "from functools import wraps",
+        "from flask import request, abort",
+        "from config import settings",
+        "",
+        "def key_only(view):",
+        "    @wraps(view)",
+        "    def decorated(*args, **kwargs):",
+        "        key = request.headers.get('X-Api-Key')",
+        "        if not key or key != settings.API_KEY:",
+        "            abort(404)",
+        "        return view(*args, **kwargs)",
+        "    return decorated",
+        "",
+        "def signed(view=None):",
+        "    def decorator(view):",
+        "        @wraps(view)",
+        "        def inner(*a, **k):",
+        "            if not request.headers.get('X-Api-Key') == settings.API_KEY:",
+        "                abort(401)",
+        "            if current_user_id() is None:",
+        "                abort(401)",
+        "            return view(*a, **k)",
+        "        return key_only(inner)",
+        "    if view:",
+        "        return decorator(view)",
+        "    return decorator"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Flask: errors of the view that are answered with 403 are no check",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from guards import errors",
+        "app = Flask(__name__)",
+        "",
+        "@app.route('/notes', methods=['POST'])",
+        "@errors",
+        "def create():",
+        "    db.session.add(Note(**request.json))",
+        "    return {}, 201"
+      ],
+      "guards.py": [
+        "from functools import wraps",
+        "",
+        "def errors(view):",
+        "    @wraps(view)",
+        "    def wrapped(*args, **kwargs):",
+        "        try:",
+        "            return view(*args, **kwargs)",
+        "        except AccessDeniedError as exc:",
+        "            raise Forbidden(str(exc)) from exc",
+        "    return wrapped"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Flask: function without arguments that reads the global request and raises",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from account import account_context",
+        "app = Flask(__name__)",
+        "",
+        "@app.route('/notes', methods=['POST'])",
+        "def create():",
+        "    context = account_context()",
+        "    db.session.add(Note(context, **request.json))",
+        "    return {}, 201"
+      ],
+      "account.py": [
+        "from flask import request",
+        "from werkzeug.exceptions import Unauthorized",
+        "",
+        "def account_context():",
+        "    try:",
+        "        identity = account_identity()",
+        "    except Unauthorized as error:",
+        "        raise Unauthorized('Sign in') from error",
+        "    return Context(identity)",
+        "",
+        "def account_identity():",
+        "    try:",
+        "        return services().accounts.authenticate(cookie_token(request))",
+        "    except InvalidIdentity:",
+        "        raise Unauthorized('Sign in') from None"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Flask: the same when nobody is let through as a guest",
+    "want": "not protected",
+    "files": {
+      "app.py": [
+        "from flask import Flask",
+        "from account import account_context",
+        "app = Flask(__name__)",
+        "",
+        "@app.route('/notes', methods=['POST'])",
+        "def create():",
+        "    context = account_context()",
+        "    db.session.add(Note(context, **request.json))",
+        "    return {}, 201"
+      ],
+      "account.py": [
+        "from flask import request",
+        "from werkzeug.exceptions import Unauthorized",
+        "",
+        "def account_context():",
+        "    try:",
+        "        identity = account_identity()",
+        "    except Unauthorized as error:",
+        "        raise Unauthorized('Sign in') from error",
+        "    return Context(identity)",
+        "",
+        "def account_identity():",
+        "    try:",
+        "        return services().accounts.authenticate(cookie_token(request))",
+        "    except InvalidIdentity:",
+        "        return None"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
   }
 ]

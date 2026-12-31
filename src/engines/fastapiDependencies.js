@@ -499,9 +499,9 @@ export function createPyDependencies(files, extraAuth = null) {
   const decoratorGuard = (file, text, django = false) => {
     let doubt = null;
     for (const m of text.matchAll(/^[ \t]*@([A-Za-z_][\w.]*)[ \t]*(\()?/gm)) {
-      const defs = definitionsOf(file, m[1]);
-      if (!defs.length || defs.some(d => d?.index === undefined)) continue;
-      const verdicts = defs.map(d => bodies.judgeDecorator(d.file, scopes.functionAt(d.file, d.index), Boolean(m[2]), scopes.functionsOf(d.file), django));
+      const defs = bodies.withBody(definitionsOf(file, m[1]));
+      if (!defs.length || defs.some(d => d?.index === undefined && !d?.made)) continue;
+      const verdicts = defs.map(d => bodies.judgeDefinition(d, Boolean(m[2]), django));
       if (verdicts.every(v => v.checked)) return { checked: m[1] };
       if (verdicts.some(v => v.checked || v.doubt)) doubt = doubt || m[1];
     }

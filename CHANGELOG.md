@@ -95,6 +95,8 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- FastAPI and Flask: a name that is bound to a call with itself (`view = wrap(view)`) could end the scan of the Python routes.
+- Flask: decorators that are put together from others (`admitted = login_required(admitted)`, `return key_only(view)`), kept in a variable, or used with and without brackets are read; so are functions without arguments that read the global request and raise. In Dify 1038 routes without a verdict became 223, and 1065 more are shown to be protected.
 - Flask: a decorator that hands the view to another function of the project (`return _has_access(is_authorized=..., func=view)`, Apache Airflow) is followed into that function; such routes were listed as unprotected.
 - Large projects scan up to 40% faster: names are looked up in an index of words, and expressions are compiled once.
 - Spring functional routers: a router in a method, a variable or another class gets the prefixes put around it where it is used, parameters and loops over written lists give their values, and `POST(handler)` has the path of its group. Halo's `CustomEndpoint` routes are listed under `/apis/<group>/<version>`. Classes with a controller annotation out of a library are read.
