@@ -104,6 +104,11 @@ export function walkDirectory(targetDir, options = {}) {
     throw new Error(`Target path does not exist: ${targetDir}`);
   }
 
+  // Files that were named one by one, wherever they are
+  if (options.exactly) {
+    return options.exactly.map(rel => ({ path: path.join(root, rel), relative: path.normalize(rel), name: path.basename(rel), ext: path.extname(rel).toLowerCase(), size: 1 }));
+  }
+
   const ignorePatterns = (options.ignorePaths || []).map(p => p.trim()).filter(Boolean);
   const isIgnored = (relPath) => ignorePatterns.some(p => matchesPathPattern(relPath, p));
 

@@ -64,8 +64,14 @@ const sameApp = (a, b) => {
   return a.framework === b.framework && top(a) === top(b);
 };
 
-/** Compares two inventories: [{ change, method, path, file, line, before, after, lost }], the gravest first. */
-export function diffRoutes(before, after) {
+const stemOf = (file) => file.split('/').pop().split('.')[0];
+const sameAccess = (a, b) => a.auth === b.auth && String(a.requires || '') === String(b.requires || '');
+
+/**
+ * Compares two inventories: [{ change, method, path, file, line, before, after, lost }], the gravest first.
+ * renamed: old path of a file -> new path, where that is known.
+ */
+export function diffRoutes(before, after, { renamed = new Map() } = {}) {
   const old = group(before);
   const now = group(after);
   const out = [];
@@ -81,12 +87,19 @@ export function diffRoutes(before, after) {
     // The same method and path may be declared more than once: file by file first, then in order
     const rest = [...was];
     const pairs = [];
-    const left = [];
-    for (const r of list) {
-      const i = rest.findIndex(x => x.file === r.file);
-      if (i === -1) left.push(r); else pairs.push([rest.splice(i, 1)[0], r]);
-    }
-    for (const r of left) pairs.push([rest.shift() || null, r]);
+    const pairUp = (routes, fits) => routes.filter(r => {
+      const i = rest.findIndex(x => fits(x, r));
+      if (i !== -1) pairs.push([rest.splice(i, 1)[0], r]);
+      return i === -1;
+    });
+    let left = pairUp(list, (x, r) => x.file === r.file);
+    left = pairUp(left, (x, r) => renamed.get(x.file) === r.file);
+    left = pairUp(left, (x, r) => stemOf(x.file) === stemOf(r.file) && sameAccess(x, r));
+    // '/' in a router whose place is not known is the path of many routes: another file is another route
+    const same = (x, r) => r.path !== '/' || stemOf(x.file) === stemOf(r.file);
+    left = pairUp(left, (x, r) => same(x, r) && sameAccess(x, r));
+    left = pairUp(left, same);
+    for (const r of left) pairs.push([null, r]);
     for (const [a, b] of pairs) {
       if (!a) {
         // Declared once more in the same application: whoever comes first answers. '/' is often a path whose prefix is not known
@@ -101,10 +114,11 @@ export function diffRoutes(before, after) {
     gone.push(...rest);
   }
   for (const [key, list] of old) if (!now.has(key)) gone.push(...list);
-  // router.post('/x', auth, h) that became router.all('/x', h), or the other way round, is the same route
+  // router.post('/x', auth, h) that became router.all('/x', h), or the other way round, is the same route, and so is
+  // '/X': most servers do not tell them apart
   const replaced = new Set();
   for (const b of fresh) {
-    const a = gone.find(x => (x.method === 'ANY' || b.method === 'ANY') && shapeOf(x.path) === shapeOf(b.path) && x.auth === 'protected' && compare(x, b));
+    const a = gone.find(x => !replaced.has(x) && (x.method === b.method ? x.path !== b.path : x.method === 'ANY' || b.method === 'ANY') && shapeOf(x.path).toLowerCase() === shapeOf(b.path).toLowerCase() && x.auth === 'protected' && compare(x, b));
     if (!a) { entry(b.auth === 'protected' ? 'added' : 'added-open', null, b); continue; }
     const found = compare(a, b);
     replaced.add(a);
