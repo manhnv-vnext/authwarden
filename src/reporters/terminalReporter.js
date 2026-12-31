@@ -3,8 +3,9 @@ import { VERSION } from '../utils/version.js';
 
 // Finding text comes from the scanned files. Raw control characters (ESC, CSI, BEL...) would let a
 // hostile repository rewrite the terminal, hide findings or set the window title, so they are
-// printed as visible \xNN escapes instead. Tab is harmless and kept.
-const safe = (v) => String(v ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, c => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+// printed as visible \xNN escapes instead. So are line breaks: GitHub takes a line that starts with "::"
+// for a command. Tab is harmless and kept.
+const safe = (v) => String(v ?? '').replace(/[\x00-\x08\x0a-\x1f\x7f-\x9f]/g, c => '\\x' + c.charCodeAt(0).toString(16).padStart(2, '0'));
 
 // LOW confidence AUTH-003 is a reading list (the owner check may sit where a static scan cannot see it).
 // Printed in full it buries the other findings, so more than this many become one line.

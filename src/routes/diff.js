@@ -1,3 +1,5 @@
+import { plain } from '../utils/colors.js';
+
 /**
  * What a change does to who may call which route.
  *
@@ -56,21 +58,26 @@ function compare(old, now) {
   return lost.length ? { change: 'access-widened', lost } : null;
 }
 
+/** src/pub.js and src/app.js, but not apps/shop/index.js and apps/admin/index.js, which are served apart */
+const sameApp = (a, b) => {
+  const top = ({ file }) => (/^(?:(?:apps|packages|services|cmd|libs|modules|plugins|examples?)\/[^/]+|[^/]+(?=\/))/.exec(file) || [''])[0];
+  return a.framework === b.framework && top(a) === top(b);
+};
+
 /** Compares two inventories: [{ change, method, path, file, line, before, after, lost }], the gravest first. */
 export function diffRoutes(before, after) {
   const old = group(before);
   const now = group(after);
   const out = [];
+  const gone = [];
+  const fresh = [];
   const entry = (change, a, b, more = {}) => {
     const r = b || a;
     out.push({ change, method: r.method, path: r.path, framework: r.framework, file: r.file, line: r.line, before: a ? pick(a) : null, after: b ? pick(b) : null, ...more });
   };
   for (const [key, list] of now) {
     const was = old.get(key);
-    if (!was) {
-      for (const r of list) entry(r.auth === 'protected' ? 'added' : 'added-open', null, r);
-      continue;
-    }
+    if (!was) { fresh.push(...list); continue; }
     // The same method and path may be declared more than once: file by file first, then in order
     const rest = [...was];
     const pairs = [];
@@ -81,13 +88,29 @@ export function diffRoutes(before, after) {
     }
     for (const r of left) pairs.push([rest.shift() || null, r]);
     for (const [a, b] of pairs) {
-      if (!a) { entry(b.auth === 'protected' ? 'added' : 'added-open', null, b); continue; }
+      if (!a) {
+        // Declared once more in the same application: whoever comes first answers
+        const late = list.some(x => x.file === b.file && x.line < b.line && x.auth === 'protected');
+        const guarded = !late && b.auth !== 'protected' && was.find(x => sameApp(x, b) && x.auth === 'protected');
+        if (guarded) entry(compare(guarded, b).change, guarded, b); else fresh.push(b);
+        continue;
+      }
       const found = compare(a, b);
       if (found) entry(found.change, a, b, found.lost ? { lost: found.lost } : {});
     }
-    for (const a of rest) entry('removed', a, null);
+    gone.push(...rest);
   }
-  for (const [key, list] of old) if (!now.has(key)) for (const a of list) entry('removed', a, null);
+  for (const [key, list] of old) if (!now.has(key)) gone.push(...list);
+  // router.post('/x', auth, h) that became router.all('/x', h), or the other way round, is the same route
+  const replaced = new Set();
+  for (const b of fresh) {
+    const a = gone.find(x => (x.method === 'ANY' || b.method === 'ANY') && shapeOf(x.path) === shapeOf(b.path) && x.auth === 'protected' && compare(x, b));
+    if (!a) { entry(b.auth === 'protected' ? 'added' : 'added-open', null, b); continue; }
+    const found = compare(a, b);
+    replaced.add(a);
+    entry(found.change, a, b, found.lost ? { lost: found.lost } : {});
+  }
+  for (const a of gone) if (!replaced.has(a)) entry('removed', a, null);
   return out.sort((a, b) => CHANGES.indexOf(a.change) - CHANGES.indexOf(b.change) || a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
 }
 
@@ -108,7 +131,7 @@ export const describe = (d) => d.change === 'access-widened' ? `no longer asks f
     : d.after ? `${d.after.auth}: ${d.after.evidence}` : `was ${d.before.auth}`;
 
 /** Text from the scanned code in a Markdown table cell: no pipes, no line breaks, no way out of the code span. */
-const cell = (text) => '`' + String(text).replace(/[\r\n]+/g, ' ').replace(/`/g, "'").replace(/\|/g, '\\|') + '`';
+export const cell = (text) => '`' + plain(text).replace(/`/g, "'").replace(/\|/g, '\\|') + '`';
 
 export function diffMarkdown(changes, base) {
   const out = ['## AuthWarden: who may call what', ''];

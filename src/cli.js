@@ -6,10 +6,11 @@ import { runScan } from './index.js';
 import { printTerminalReport } from './reporters/terminalReporter.js';
 import { generateSarif, generateMarkdown, generateJson } from './reporters/sarifReporter.js';
 import { generateHtml } from './reporters/htmlReporter.js';
-import { colors } from './utils/colors.js';
-import { CHANGES, DEFAULT_FAIL, TITLES, describe, diffMarkdown, diffRoutes } from './routes/diff.js';
+import { colors, plain } from './utils/colors.js';
+import { CHANGES, DEFAULT_FAIL, TITLES, cell, describe, diffMarkdown, diffRoutes } from './routes/diff.js';
 import { toOpenApi } from './routes/openapi.js';
-import { createRefSnapshot, createStagedSnapshot, gitHooksDir } from './utils/git.js';
+import { compareWithRef } from './routes/compare.js';
+import { createStagedSnapshot, gitHooksDir } from './utils/git.js';
 import { watchTree, isRelevantChange, coalesceRuns } from './utils/watcher.js';
 import { loadConfig } from './utils/config.js';
 import { saveBaseline, applyBaseline } from './utils/baseline.js';
@@ -17,6 +18,8 @@ import { VERSION } from './utils/version.js';
 import { serveMcp } from './mcpServer.js';
 import { runGate } from './gate.js';
 import { getCategories } from './rules/catalog.js';
+
+const SEVERITIES = ['critical', 'high', 'medium', 'low'];
 
 export async function cli(args = []) {
   if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
@@ -50,7 +53,13 @@ export async function cli(args = []) {
     return 0;
   }
 
-  if (command === 'gate' || (!command && process.env.INPUT_GATE === 'true')) return gateCommand(args.slice(1));
+  if (command === 'gate') return gateCommand(args.slice(1));
+  const asked = String(process.env.INPUT_GATE || 'false').trim().toLowerCase();
+  if (!command && asked !== 'false') {
+    if (asked === 'true') return gateCommand(process.env.INPUT_STAGED === 'true' ? ['--staged'] : []);
+    console.error(colors.red(`The input "gate" is "${plain(process.env.INPUT_GATE)}": it has to be true or false.`));
+    return 2;
+  }
 
   // The GitHub Action has no commands: its `diff` input asks for the comparison of routes
   const diffBase = getArgValue(args, '--diff') || process.env.INPUT_DIFF || null;
@@ -94,10 +103,21 @@ export async function cli(args = []) {
     positionals.push(arg);
   }
 
+  const isStaged = args.includes('--staged') || process.env.INPUT_STAGED === 'true';
+  if (diffBase && isStaged) {
+    console.error(colors.red('--diff compares the working tree. For what is staged: authwarden gate --staged.'));
+    return 2;
+  }
+
   let targetDir = positionals[0] || process.env.INPUT_PATH || '.';
   let tempZipDir = null;
 
   if (targetDir.toLowerCase().endsWith('.zip') && fs.existsSync(targetDir)) {
+    // The history in an archive is as strange as its files, and its settings can name programs for git to run
+    if (diffBase || isStaged) {
+      console.error(colors.red('--diff and --staged need a checked out repository, not an archive.'));
+      return 2;
+    }
     try {
       tempZipDir = fs.mkdtempSync(path.join(os.tmpdir(), 'authwarden-unzip-'));
       execFileSync('unzip', ['-q', path.resolve(targetDir), '-d', tempZipDir]);
@@ -136,12 +156,11 @@ export async function cli(args = []) {
       console.error(colors.yellow(`[AuthWarden] Ignoring ${refused.map(k => '"' + k + '"').join(', ')} from ${loaded.configPath}: these options are only accepted on the command line or via --config.`));
     }
     const tuned = ['ignoreRules', 'ignorePaths', 'allowSecrets', 'authIdentifiers', 'baseline'].filter(k => Array.isArray(config[k]) ? config[k].length : config[k]);
-    if (tuned.length) {
+    if (tuned.length && !(diffBase && !isInventory(diffBase))) {
       console.error(colors.gray(`[AuthWarden] ${loaded.configPath} sets ${tuned.join(', ')}. Use --untrusted to ignore repository configuration.`));
     }
   }
 
-  const isStaged = args.includes('--staged') || process.env.INPUT_STAGED === 'true';
   const isWatch = !routesOnly && (args.includes('--watch') || config.watch === true);
 
   const options = {
@@ -163,6 +182,8 @@ export async function cli(args = []) {
     ignoreRules: config.ignoreRules || [],
     ignorePaths: config.ignorePaths || [],
     rulesDir: config.rulesDir || null,
+    // The configuration of a repository names rules of that repository only
+    rulesWithin: !customConfigPath && config.rulesDir ? path.dirname(loaded.configPath) : null,
     showAll: args.includes('--show-all'),
     untrusted
   };
@@ -175,16 +196,17 @@ export async function cli(args = []) {
   }
   options.format = String(options.format).toLowerCase();
   if (diffBase) {
-    // `fail-on` of the action and of a config file is a severity: here only names of changes count
-    const asked = getArgValue(args, '--fail-on') || [process.env['INPUT_FAIL-ON'], process.env.INPUT_FAIL_ON].find(v => v && v.split(',').every(c => CHANGES.includes(c.trim())));
-    const failOn = asked === 'none' ? [] : asked ? asked.split(',').map(s => s.trim()).filter(Boolean) : DEFAULT_FAIL;
+    // `fail-on` of the action has a severity as its default, and one in a config file is meant for scan
+    const input = [process.env['INPUT_FAIL-ON'], process.env.INPUT_FAIL_ON].find(v => v && !SEVERITIES.includes(v.trim().toLowerCase()));
+    const asked = (getArgValue(args, '--fail-on') || input || '').trim();
+    const failOn = asked === 'none' ? [] : asked ? asked.split(',').map(s => s.trim()) : DEFAULT_FAIL;
     const wrong = failOn.find(c => !CHANGES.includes(c));
     if (wrong) {
       console.error(colors.red(`Unknown --fail-on "${wrong}". With --diff use: ${CHANGES.join(', ')}, or none.`));
       return 2;
     }
     try {
-      return await runDiff(targetDir, diffBase, failOn, options);
+      return await runDiff(targetDir, diffBase, failOn, options, customConfigPath ? { config } : null);
     } catch (err) {
       console.error(colors.red(`Error during scan: ${err.message}`));
       return 2;
@@ -192,8 +214,7 @@ export async function cli(args = []) {
       if (tempZipDir) fs.rmSync(tempZipDir, { recursive: true, force: true });
     }
   }
-  const FAIL_LEVELS = ['critical', 'high', 'medium', 'low'];
-  if (!FAIL_LEVELS.includes(String(options.failOn).trim().toLowerCase())) {
+  if (!SEVERITIES.includes(String(options.failOn).trim().toLowerCase())) {
     console.error(colors.red(`Unknown --fail-on "${options.failOn}". Use one of: critical, high, medium, low.`));
     return 2;
   }
@@ -219,6 +240,7 @@ export async function cli(args = []) {
     } else {
       scanDir = stagedSnapshot.scanDir;
       options.onlyFiles = stagedSnapshot.onlyFiles;
+      if (options.rulesWithin) options.rulesWithin = stagedSnapshot.root;
     }
   }
 
@@ -369,25 +391,27 @@ function gateCommand(args) {
   return runGate(target, options);
 }
 
+/** A file saved by `routes --format json`, not a git ref. */
+const isInventory = (base) => /\.json$/i.test(base) && fs.existsSync(base);
+
 /** The routes of the working tree next to those of a git ref, or of a saved `routes --format json`. */
-async function runDiff(targetDir, base, failOn, options) {
+async function runDiff(targetDir, base, failOn, options, given) {
   let before;
+  let after;
   let from = base;
-  if (/\.json$/i.test(base) && fs.existsSync(base)) {
+  if (isInventory(base)) {
     before = JSON.parse(fs.readFileSync(base, 'utf8')).routes;
     if (!Array.isArray(before)) throw new Error(`${base} is not a route inventory: save one with "authwarden routes --format json --output ${base}"`);
+    after = await runScan(targetDir, options);
+    if (after.unread.length) throw new Error(`the routes of ${after.unread.join(', ')} could not be read. Please open an issue`);
   } else {
-    const snapshot = createRefSnapshot(targetDir, base);
-    if (snapshot.error) throw new Error(snapshot.error);
-    try {
-      before = (await runScan(snapshot.scanDir, options)).routes;
-    } finally {
-      snapshot.cleanup();
-    }
-    from = `${base} (${snapshot.commit.slice(0, 7)})`;
+    const compared = await compareWithRef(targetDir, base, { untrusted: options.untrusted, given });
+    if (compared.error) throw new Error(compared.error);
+    before = compared.before.routes;
+    after = compared.after;
+    from = `${base} (${compared.commit.slice(0, 7)})`;
   }
-  const { routes } = await runScan(targetDir, options);
-  const changes = diffRoutes(before, routes);
+  const changes = diffRoutes(before, after.routes);
   const failed = changes.filter(d => failOn.includes(d.change));
   const markdown = () => diffMarkdown(changes, from);
   if (options.format === 'terminal') printDiff(changes, from);
@@ -410,7 +434,7 @@ async function runDiff(targetDir, base, failOn, options) {
 
 function printDiff(changes, from) {
   console.log('');
-  console.log(colors.bold(changes.length ? `${changes.length} route(s) changed since ${from}` : `No route changed its access since ${from}`));
+  console.log(colors.bold(changes.length ? `${changes.length} route(s) changed since ${plain(from)}` : `No route changed its access since ${plain(from)}`));
   console.log(colors.gray('─'.repeat(72)));
   let last = null;
   for (const d of changes) {
@@ -418,15 +442,14 @@ function printDiff(changes, from) {
       : d.change === 'auth-unclear' || d.change === 'added-open' ? colors.yellow : colors.green;
     if (d.change !== last) console.log(paint(`  ${TITLES[d.change]} (${d.change})`));
     last = d.change;
-    console.log(`    ${colors.bold(d.method.padEnd(7))}${d.path}`);
-    console.log(colors.gray(`            ${d.file}:${d.line} · ${describe(d)}`));
+    console.log(`    ${colors.bold(d.method.padEnd(7))}${plain(d.path)}`);
+    console.log(colors.gray(plain(`            ${d.file}:${d.line} · ${describe(d)}`)));
   }
   console.log('');
 }
 
 /** Routes by what they ask of the caller: the lines of an access matrix. */
 function routesMarkdown(routes, summary) {
-  const cell = (text) => '`' + String(text).replace(/[\r\n]+/g, ' ').replace(/`/g, "'").replace(/\|/g, '\\|') + '`';
   const out = ['## Route inventory', '', `${summary.total} routes: ${summary.protected} protected, ${summary.unprotected} without detected auth, ${summary.unknown} unknown.`, '', '| Route | State | Asks for | Where | Why |', '|---|---|---|---|---|'];
   for (const r of routes) out.push(`| ${cell(`${r.method} ${r.path}`)} | ${r.proxyOnly ? 'proxy only' : r.auth} | ${(r.requires || []).map(cell).join(' ')} | ${cell(`${r.file}:${r.line}`)} | ${cell(r.evidence)} |`);
   return [...out, ''].join('\n');
@@ -458,6 +481,7 @@ function printRoutes(scanResult, options) {
   const proxyOnly = summary.proxyOnly || 0;
   console.log(colors.bold(`Route inventory: ${summary.total} route(s), ${summary.protected - proxyOnly} protected${proxyOnly ? `, ${proxyOnly} Proxy only` : ''}, ${summary.unprotected} without detected auth, ${summary.unknown || 0} unknown`));
   console.log(colors.gray('─'.repeat(72)));
+  for (const w of scanResult.stats.warnings || []) console.log(colors.yellow(`  ▲ ${plain(w)}`));
   if (routes.length === 0) {
     console.log(colors.gray('  No routes discovered (supported: Next.js, Express, Fastify, NestJS, AdonisJS, Sails, Egg, Feathers, Moleculer, routing-controllers, Ts.ED, LoopBack 4, tsoa, Inversify, Hono, Elysia, Bun, Koa, hapi, SvelteKit, Nuxt, Astro, SolidStart, Qwik City, Cloudflare Pages, Convex, Firebase Functions, Supabase Edge Functions, React Router, TanStack Start, tRPC, oRPC, GraphQL, FastAPI, Flask, Django, Django Ninja, Connexion, aiohttp, Sanic, Litestar, Tornado, Falcon, Bottle, Pyramid, Flask-AppBuilder, Go, Laravel, Symfony, WordPress, Slim, CodeIgniter, Yii 2, HumHub, Craft CMS, CakePHP, API Platform, Laminas, Mezzio, ThinkPHP, Rails, Sinatra, Grape, Roda, Hanami, Phoenix, Axum, Actix Web, Rocket, Poem, Salvo, Warp, Tide, Loco, Leptos, Dioxus, Ktor, ASP.NET Core, Spring, JAX-RS, Quarkus, Micronaut, Javalin, Spark, Vert.x, http4k).'));
   }
@@ -466,8 +490,8 @@ function printRoutes(scanResult, options) {
   for (const r of sorted) {
     const status = r.proxyOnly ? colors.cyan('PROXY ONLY ')
       : r.auth === 'protected' ? colors.green('PROTECTED  ') : r.auth === 'unknown' ? colors.cyan('UNKNOWN    ') : colors.yellow('UNPROTECTED');
-    console.log(`  ${status} ${colors.bold(r.method.padEnd(7))}${r.path}`);
-    console.log(colors.gray(`              ${r.file}:${r.line} · ${r.framework} · ${r.evidence}${r.requires ? ` · asks for ${r.requires.join(', ')}` : ''}`));
+    console.log(`  ${status} ${colors.bold(r.method.padEnd(7))}${plain(r.path)}`);
+    console.log(colors.gray(plain(`              ${r.file}:${r.line} · ${r.framework} · ${r.evidence}${r.requires ? ` · asks for ${r.requires.join(', ')}` : ''}`)));
   }
   console.log('');
   console.log(colors.gray('  "Unprotected" means no auth was detected statically; public endpoints such as login or health checks are expected here.'));

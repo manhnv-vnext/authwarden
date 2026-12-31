@@ -3,9 +3,9 @@ import path from 'path';
 import { createInterface } from 'readline';
 import { runScan } from './index.js';
 import { loadConfig } from './utils/config.js';
-import { createRefSnapshot } from './utils/git.js';
 import { VERSION } from './utils/version.js';
 import { diffRoutes, CHANGES } from './routes/diff.js';
+import { compareWithRef } from './routes/compare.js';
 
 /**
  * `authwarden mcp`: the inventory for coding agents, over the Model Context Protocol (stdio, one JSON
@@ -56,8 +56,8 @@ export function createMcpHandler(rootDir, { untrusted = false } = {}) {
     return full;
   };
   const optionsFor = (dir) => {
-    const { config } = untrusted ? { config: {} } : loadConfig(fs.statSync(dir).isFile() ? path.dirname(dir) : dir);
-    return { untrusted, authIdentifiers: config.authIdentifiers || [], ignoreRules: config.ignoreRules || [], ignorePaths: config.ignorePaths || [], allowSecrets: config.allowSecrets || [], rulesDir: config.rulesDir || null };
+    const { config } = untrusted ? { config: {} } : loadConfig(fs.statSync(dir).isFile() ? path.dirname(dir) : dir, { otherwise: root });
+    return { untrusted, authIdentifiers: config.authIdentifiers || [], ignoreRules: config.ignoreRules || [], ignorePaths: config.ignorePaths || [], allowSecrets: config.allowSecrets || [], rulesDir: config.rulesDir || null, rulesWithin: root };
   };
   const page = (all, limit = 100) => ({ total: all.length, shown: Math.min(all.length, limit), entries: all.slice(0, limit) });
 
@@ -74,18 +74,10 @@ export function createMcpHandler(rootDir, { untrusted = false } = {}) {
     },
     async diff_routes({ ref = 'HEAD', path: given, limit }) {
       const dir = inside(given);
-      const options = optionsFor(dir);
       if (fs.statSync(dir).isFile()) throw new BadInput('path has to be a directory');
-      const snapshot = createRefSnapshot(dir, ref);
-      if (snapshot.error) throw new BadInput(snapshot.error);
-      let before;
-      try {
-        before = (await runScan(snapshot.scanDir, options)).routes;
-      } finally {
-        snapshot.cleanup();
-      }
-      const changes = diffRoutes(before, (await runScan(dir, options)).routes);
-      return { comparedWith: snapshot.commit, ...page(changes, limit) };
+      const { error, before, after, commit } = await compareWithRef(dir, ref, { untrusted });
+      if (error) throw new BadInput(error);
+      return { comparedWith: commit, ...page(diffRoutes(before.routes, after.routes), limit) };
     },
     async scan_findings({ path: given, severity = 'high', rule, limit }) {
       const dir = inside(given);
