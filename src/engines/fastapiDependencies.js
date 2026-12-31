@@ -406,8 +406,8 @@ export function createPyDependencies(files, extraAuth = null) {
     return defs.length > 0 && defs.every(d => d && (d.index !== undefined || d.cls || d.value || d.made));
   };
 
-  /** def get_current_user(): ...: not written yet, or written out elsewhere */
-  const isSketch = (file, fn) => /^\s*(?:("{3}|'{3})[\s\S]*?\1\s*)?\.\.\.\s*$/.test(getSkeleton(file).slice(...fn.body));
+  /** def get_current_user(): ... (or pass): not written yet, or written out elsewhere */
+  const isSketch = (file, fn) => /^\s*(?:("{3}|'{3})[\s\S]*?\1\s*)?(?:\.\.\.|pass)\s*$/.test(getSkeleton(file).slice(...fn.body));
 
   /** True when an alias such as TokenDep is known to accept anonymous callers, whatever its name says. */
   const isOpenAlias = (file, name) => {
