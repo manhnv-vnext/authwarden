@@ -839,5 +839,896 @@
     "result": [
       "POST /orders protected"
     ]
+  },
+  {
+    "name": "review 3 py: django middleware that refuses before the view",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\", \"shop.middleware.Guard\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from django.http import JsonResponse",
+        "from django.views import View",
+        "from orders.models import Order",
+        "",
+        "class OrderView(View):",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.POST[\"name\"])",
+        "        return JsonResponse({})"
+      ],
+      "shop/middleware.py": [
+        "from django.http import HttpResponse",
+        "",
+        "class Guard:",
+        "    def __init__(self, get_response):",
+        "        self.get_response = get_response",
+        "",
+        "    def __call__(self, request):",
+        "        if not request.user.is_authenticated:",
+        "            return HttpResponse(status=401)",
+        "        response = self.get_response(request)",
+        "        response[\"X-User\"] = str(request.user.pk)",
+        "        return response"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "review 3 py: django middleware that refuses after the view",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\", \"shop.middleware.Guard\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from django.http import JsonResponse",
+        "from django.views import View",
+        "from orders.models import Order",
+        "",
+        "class OrderView(View):",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.POST[\"name\"])",
+        "        return JsonResponse({})"
+      ],
+      "shop/middleware.py": [
+        "from django.http import HttpResponse",
+        "",
+        "class Guard:",
+        "    def __init__(self, get_response):",
+        "        self.get_response = get_response",
+        "",
+        "    def __call__(self, request):",
+        "        response = self.get_response(request)",
+        "        if not request.user.is_authenticated:",
+        "            return HttpResponse(status=401)",
+        "        return response"
+      ]
+    },
+    "result": [
+      "POST /orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: django function middleware that refuses before the view",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\", \"shop.middleware.Guard\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from django.http import JsonResponse",
+        "from django.views import View",
+        "from orders.models import Order",
+        "",
+        "class OrderView(View):",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.POST[\"name\"])",
+        "        return JsonResponse({})"
+      ],
+      "shop/middleware.py": [
+        "from django.http import HttpResponse",
+        "",
+        "def Guard(get_response):",
+        "    def middleware(request):",
+        "        if not request.user.is_authenticated:",
+        "            return HttpResponse(status=401)",
+        "        return get_response(request)",
+        "    return middleware"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "review 3 py: django function middleware that refuses after the view",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\", \"shop.middleware.Guard\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from django.http import JsonResponse",
+        "from django.views import View",
+        "from orders.models import Order",
+        "",
+        "class OrderView(View):",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.POST[\"name\"])",
+        "        return JsonResponse({})"
+      ],
+      "shop/middleware.py": [
+        "from django.http import HttpResponse",
+        "",
+        "def Guard(get_response):",
+        "    def middleware(request):",
+        "        response = get_response(request)",
+        "        if not request.user.is_authenticated:",
+        "            return HttpResponse(status=401)",
+        "        return response",
+        "    return middleware"
+      ]
+    },
+    "result": [
+      "POST /orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: django dispatch that refuses before the view",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from django.http import HttpResponse, JsonResponse",
+        "from django.views import View",
+        "from orders.models import Order",
+        "",
+        "class OrderView(View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        if not request.user.is_authenticated:",
+        "            return HttpResponse(status=401)",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.POST[\"name\"])",
+        "        return JsonResponse({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "review 3 py: django dispatch that refuses after the view",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from django.http import HttpResponse, JsonResponse",
+        "from django.views import View",
+        "from orders.models import Order",
+        "",
+        "class OrderView(View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        response = super().dispatch(request, *args, **kwargs)",
+        "        if not request.user.is_authenticated:",
+        "            return HttpResponse(status=401)",
+        "        return response",
+        "",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.POST[\"name\"])",
+        "        return JsonResponse({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: django view that runs SQL before its check",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.create)]"
+      ],
+      "orders/views.py": [
+        "from django.db import connection",
+        "from django.http import HttpResponse",
+        "",
+        "def create(request):",
+        "    with connection.cursor() as cursor:",
+        "        cursor.execute(\"INSERT INTO orders (name) VALUES (%s)\", [request.POST[\"name\"]])",
+        "    if not request.user.is_authenticated:",
+        "        return HttpResponse(status=401)",
+        "    return HttpResponse(\"ok\")"
+      ]
+    },
+    "result": [
+      "ANY /orders/ unknown"
+    ]
+  },
+  {
+    "name": "review 3 py: django view that runs SQL after its check",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.create)]"
+      ],
+      "orders/views.py": [
+        "from django.db import connection",
+        "from django.http import HttpResponse",
+        "",
+        "def create(request):",
+        "    if not request.user.is_authenticated:",
+        "        return HttpResponse(status=401)",
+        "    with connection.cursor() as cursor:",
+        "        cursor.execute(\"INSERT INTO orders (name) VALUES (%s)\", [request.POST[\"name\"]])",
+        "    return HttpResponse(\"ok\")"
+      ]
+    },
+    "result": [
+      "ANY /orders/ protected"
+    ]
+  },
+  {
+    "name": "review 3 py: django view that puts a user of its own in the request",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.create)]"
+      ],
+      "orders/views.py": [
+        "from django.http import HttpResponse",
+        "from django.contrib.auth.models import User",
+        "from orders.models import Order",
+        "",
+        "def create(request):",
+        "    request.user = User()",
+        "    if not request.user.is_authenticated:",
+        "        return HttpResponse(status=401)",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return HttpResponse(\"ok\")"
+      ]
+    },
+    "result": [
+      "ANY /orders/ unknown"
+    ]
+  },
+  {
+    "name": "review 3 py: django login_required that is switched off in DEBUG",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.create)]"
+      ],
+      "orders/views.py": [
+        "from django.conf import settings",
+        "from django.contrib.auth.decorators import login_required",
+        "from django.http import HttpResponse",
+        "from orders.models import Order",
+        "",
+        "if settings.DEBUG:",
+        "    login_required = lambda view: view",
+        "",
+        "@login_required",
+        "def create(request):",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return HttpResponse(\"ok\")"
+      ]
+    },
+    "result": [
+      "ANY /orders/ unprotected"
+    ]
+  },
+  {
+    "name": "review 3 py: django login_required",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.create)]"
+      ],
+      "orders/views.py": [
+        "from django.contrib.auth.decorators import login_required",
+        "from django.http import HttpResponse",
+        "from orders.models import Order",
+        "",
+        "@login_required",
+        "def create(request):",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return HttpResponse(\"ok\")"
+      ]
+    },
+    "result": [
+      "ANY /orders/ protected"
+    ]
+  },
+  {
+    "name": "review 3 py: django user_passes_test that visitors pass",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.create)]"
+      ],
+      "orders/views.py": [
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from django.http import HttpResponse",
+        "from orders.models import Order",
+        "",
+        "@user_passes_test(lambda u: not u.is_staff)",
+        "def create(request):",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return HttpResponse(\"ok\")"
+      ]
+    },
+    "result": [
+      "ANY /orders/ unprotected"
+    ]
+  },
+  {
+    "name": "review 3 py: django user_passes_test for the staff",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.create)]"
+      ],
+      "orders/views.py": [
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from django.http import HttpResponse",
+        "from orders.models import Order",
+        "",
+        "@user_passes_test(lambda u: u.is_active and u.is_staff, login_url=\"/login/\")",
+        "def create(request):",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return HttpResponse(\"ok\")"
+      ]
+    },
+    "result": [
+      "ANY /orders/ protected"
+    ]
+  },
+  {
+    "name": "review 3 py: django user_passes_test with a function",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.create)]"
+      ],
+      "orders/views.py": [
+        "from django.contrib.auth.decorators import user_passes_test",
+        "from django.http import HttpResponse",
+        "from orders.models import Order",
+        "",
+        "def is_manager(user):",
+        "    return user.is_authenticated and user.groups.filter(name=\"managers\").exists()",
+        "",
+        "@user_passes_test(is_manager)",
+        "def create(request):",
+        "    Order.objects.create(name=request.POST[\"name\"])",
+        "    return HttpResponse(\"ok\")"
+      ]
+    },
+    "result": [
+      "ANY /orders/ protected"
+    ]
+  },
+  {
+    "name": "review 3 py: django test_func that does not look at the user",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from django.contrib.auth.mixins import UserPassesTestMixin",
+        "from django.http import JsonResponse",
+        "from django.views import View",
+        "from orders.models import Order",
+        "",
+        "class OrderView(UserPassesTestMixin, View):",
+        "    def test_func(self):",
+        "        return self.get_object().is_public",
+        "",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.POST[\"name\"])",
+        "        return JsonResponse({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: django test_func that asks for the owner",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.sessions.middleware.SessionMiddleware\", \"django.contrib.auth.middleware.AuthenticationMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from django.contrib.auth.mixins import UserPassesTestMixin",
+        "from django.http import JsonResponse",
+        "from django.views import View",
+        "from orders.models import Order",
+        "",
+        "class OrderView(UserPassesTestMixin, View):",
+        "    def test_func(self):",
+        "        order = self.get_object()",
+        "        return self.request.user == order.owner",
+        "",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.POST[\"name\"])",
+        "        return JsonResponse({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "review 3 py: drf initial() that does not call the one of DRF",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"rest_framework\", \"orders\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from orders.models import Order",
+        "",
+        "class OrderView(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def initial(self, request, *args, **kwargs):",
+        "        self.started = True",
+        "",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.data[\"name\"])",
+        "        return Response({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: drf initial() that calls the one of DRF",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"rest_framework\", \"orders\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from orders.models import Order",
+        "",
+        "class OrderView(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def initial(self, request, *args, **kwargs):",
+        "        super().initial(request, *args, **kwargs)",
+        "        self.started = True",
+        "",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.data[\"name\"])",
+        "        return Response({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "review 3 py: drf permission_denied() that does nothing",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"rest_framework\", \"orders\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from orders.models import Order",
+        "",
+        "class OrderView(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def permission_denied(self, request, message=None, code=None):",
+        "        self.denied = True",
+        "",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.data[\"name\"])",
+        "        return Response({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: drf default permissions",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"rest_framework\", \"orders\"]",
+        "REST_FRAMEWORK = {\"DEFAULT_PERMISSION_CLASSES\": [\"rest_framework.permissions.IsAuthenticated\"]}",
+        "REST_FRAMEWORK[\"PAGE_SIZE\"] = 20"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from orders.models import Order",
+        "",
+        "class OrderView(APIView):",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.data[\"name\"])",
+        "        return Response({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
+  },
+  {
+    "name": "review 3 py: drf default permissions that are taken back",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"rest_framework\", \"orders\"]",
+        "REST_FRAMEWORK = {\"DEFAULT_PERMISSION_CLASSES\": [\"rest_framework.permissions.IsAuthenticated\"]}",
+        "REST_FRAMEWORK[\"DEFAULT_PERMISSION_CLASSES\"] = []"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from orders.models import Order",
+        "",
+        "class OrderView(APIView):",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.data[\"name\"])",
+        "        return Response({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: drf settings that are replaced in DEBUG",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"rest_framework\", \"orders\"]",
+        "REST_FRAMEWORK = {\"DEFAULT_PERMISSION_CLASSES\": [\"rest_framework.permissions.IsAuthenticated\"]}",
+        "if DEBUG:",
+        "    REST_FRAMEWORK = {}"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from orders.models import Order",
+        "",
+        "class OrderView(APIView):",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.data[\"name\"])",
+        "        return Response({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: drf default permissions in the settings for development only",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"rest_framework\", \"orders\"]"
+      ],
+      "shop/settings_dev.py": [
+        "from shop.settings import *",
+        "REST_FRAMEWORK = {\"DEFAULT_PERMISSION_CLASSES\": [\"rest_framework.permissions.IsAuthenticated\"]}"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from orders.models import Order",
+        "",
+        "class OrderView(APIView):",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.data[\"name\"])",
+        "        return Response({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: django LoginRequiredMiddleware that is removed again",
+    "want": "not protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.auth.middleware.AuthenticationMiddleware\", \"django.contrib.auth.middleware.LoginRequiredMiddleware\"]",
+        "if os.environ.get(\"OPEN\"):",
+        "    MIDDLEWARE.remove(\"django.contrib.auth.middleware.LoginRequiredMiddleware\")"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from django.http import JsonResponse",
+        "from django.views import View",
+        "from orders.models import Order",
+        "",
+        "class OrderView(View):",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.POST[\"name\"])",
+        "        return JsonResponse({})"
+      ]
+    },
+    "result": [
+      "POST /orders/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: django LoginRequiredMiddleware",
+    "want": "protected",
+    "files": {
+      "shop/settings.py": [
+        "import os",
+        "SECRET_KEY = os.environ[\"SECRET_KEY\"]",
+        "ROOT_URLCONF = \"shop.urls\"",
+        "INSTALLED_APPS = [\"django.contrib.auth\", \"orders\"]",
+        "MIDDLEWARE = [\"django.contrib.auth.middleware.AuthenticationMiddleware\", \"django.contrib.auth.middleware.LoginRequiredMiddleware\"]",
+        "MIDDLEWARE += [\"django.middleware.gzip.GZipMiddleware\"]"
+      ],
+      "shop/urls.py": [
+        "from django.urls import path",
+        "from orders import views",
+        "urlpatterns = [path(\"orders/\", views.OrderView.as_view())]"
+      ],
+      "orders/views.py": [
+        "from django.http import JsonResponse",
+        "from django.views import View",
+        "from orders.models import Order",
+        "",
+        "class OrderView(View):",
+        "    def post(self, request):",
+        "        Order.objects.create(name=request.POST[\"name\"])",
+        "        return JsonResponse({})",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/ protected"
+    ]
   }
 ]
