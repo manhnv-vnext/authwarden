@@ -1,13 +1,13 @@
 /**
- * The YAML of configuration files: block and flow collections, quoted and plain scalars, comments. No
- * anchors, no block scalars (their text is left out). What cannot be read throws a SyntaxError.
+ * The YAML of configuration files: block and flow collections, quoted and plain scalars, comments, block
+ * scalars without their empty lines. No anchors. What cannot be read throws a SyntaxError.
  */
 export function parseYaml(text) {
   const rows = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = withoutComment(raw);
     if (!line.trim() || /^(?:---|\.\.\.)\s*$/.test(line)) continue;
-    rows.push({ indent: line.match(/^ */)[0].length, text: line.trim() });
+    rows.push({ indent: line.match(/^ */)[0].length, text: line.trim(), raw });
   }
   let at = 0;
   const scalar = (s) => {
@@ -58,7 +58,12 @@ export function parseYaml(text) {
   const block = (indent) => rows[at].text.startsWith('- ') || rows[at].text === '-' ? list(indent) : map(indent);
   const valueAfter = (rest, indent) => {
     if (rest !== undefined && rest !== '') {
-      if (/^[|>]/.test(rest)) { while (at < rows.length && rows[at].indent > indent) at++; return null; }
+      if (/^[|>]/.test(rest)) {
+        const lines = [];
+        const from = rows[at]?.indent;
+        while (at < rows.length && rows[at].indent > indent) lines.push(rows[at++].raw.slice(from));
+        return lines.join(rest[0] === '|' ? '\n' : ' ') || null;
+      }
       rest = rest.replace(/^[&!][\w./-]+\s*/, '');
       // a flow collection may go on over the next lines
       while (/^[[{]/.test(rest) && !closed(rest) && at < rows.length) rest += ' ' + rows[at++].text;

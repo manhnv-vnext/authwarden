@@ -5,6 +5,8 @@
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
 ### Added
+- Laravel: route files loaded with `glob()`, `File::allFiles()` or from a list keep the middleware around the loop, and `Auth::routes()`, `Broadcast::routes()`, `Mcp::web()` and the health route are listed.
+- Symfony: routes in PHP files (configurators and arrays), nested imports with their prefixes, bundles, parameters and requirements, `@Route` annotations, FOSRest attributes, `enabled_locales`, Sylius resources, security rules in PHP (`App::config`, `->extension()`, `SecurityConfig`), `new Expression()` in `#[IsGranted]` and voters whose permissions come from a table. Routes that only exist in the environments dev and test are left out.
 - `requires` for Flask-RESTful resources and class-based views: the roles and permissions of each method's own decorators.
 - `authwarden gate`: passes or blocks a change without any settings. It blocks when a route lost its check, a new route is open to anybody, or a grave and exact finding is new. Also `gate: true` in the GitHub Action. All reports stay as they are.
 - Egg, Feathers and Moleculer: routes, middlewares by file name, service hooks, and the gateway's authorize() judged for each action.

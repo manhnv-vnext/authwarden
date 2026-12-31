@@ -5342,5 +5342,305 @@
       "POST /peers/orders unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
+  },
+  {
+    "name": "laravel: route files loaded with glob in a guarded group",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}"
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use Illuminate\\Foundation\\Application;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(web: __DIR__.'/../routes/web.php')",
+        "    ->withMiddleware(function ($middleware) {})",
+        "    ->create();"
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "class OrderController",
+        "{",
+        "    public function store()",
+        "    {",
+        "        return Order::create(request()->all());",
+        "    }",
+        "}"
+      ],
+      "routes/shop/orders.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::post('/orders', [App\\Http\\Controllers\\OrderController::class, 'store']);"
+      ],
+      "routes/web.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::middleware('auth')->group(function () {",
+        "    foreach (glob(__DIR__.'/shop/*.php') as $file) {",
+        "        require $file;",
+        "    }",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "laravel: route files loaded with glob, no group",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}"
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use Illuminate\\Foundation\\Application;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(web: __DIR__.'/../routes/web.php')",
+        "    ->withMiddleware(function ($middleware) {})",
+        "    ->create();"
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "class OrderController",
+        "{",
+        "    public function store()",
+        "    {",
+        "        return Order::create(request()->all());",
+        "    }",
+        "}"
+      ],
+      "routes/shop/orders.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::post('/orders', [App\\Http\\Controllers\\OrderController::class, 'store']);"
+      ],
+      "routes/web.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "foreach (glob(__DIR__.'/shop/*.php') as $file) {",
+        "    require $file;",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: a list of route files, one skipped inside the group",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}"
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use Illuminate\\Foundation\\Application;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(web: __DIR__.'/../routes/web.php')",
+        "    ->withMiddleware(function ($middleware) {})",
+        "    ->create();"
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "class OrderController",
+        "{",
+        "    public function store()",
+        "    {",
+        "        return Order::create(request()->all());",
+        "    }",
+        "}"
+      ],
+      "routes/shop/orders.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::post('/orders', [App\\Http\\Controllers\\OrderController::class, 'store']);"
+      ],
+      "routes/web.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::middleware('auth')->group(function () {",
+        "    foreach (['orders', 'items'] as $name) {",
+        "        if ($name === 'orders') continue;",
+        "        require __DIR__.'/shop/'.$name.'.php';",
+        "    }",
+        "});",
+        "require __DIR__.'/shop/orders.php';"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: File::allFiles in a provider with a middleware",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}"
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use Illuminate\\Foundation\\Application;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(web: __DIR__.'/../routes/web.php')",
+        "    ->withMiddleware(function ($middleware) {})",
+        "    ->create();"
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "class OrderController",
+        "{",
+        "    public function store()",
+        "    {",
+        "        return Order::create(request()->all());",
+        "    }",
+        "}"
+      ],
+      "routes/shop/orders.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::post('/orders', [App\\Http\\Controllers\\OrderController::class, 'store']);"
+      ],
+      "app/Providers/ShopProvider.php": [
+        "<?php",
+        "namespace App\\Providers;",
+        "use Illuminate\\Support\\Facades\\File;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "class ShopProvider extends ServiceProvider",
+        "{",
+        "    public function boot()",
+        "    {",
+        "        foreach (File::allFiles(base_path('routes/shop')) as $file) {",
+        "            Route::middleware(['web', 'auth'])->group($file->getPathname());",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "laravel: Broadcast::routes",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}"
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use Illuminate\\Foundation\\Application;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(web: __DIR__.'/../routes/web.php')",
+        "    ->withMiddleware(function ($middleware) {})",
+        "    ->create();"
+      ],
+      "routes/web.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Broadcast;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Broadcast::routes();"
+      ]
+    },
+    "result": [
+      "GET /broadcasting/auth protected",
+      "POST /broadcasting/auth protected"
+    ]
+  },
+  {
+    "name": "laravel: Mcp::web without a guard",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}"
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use Illuminate\\Foundation\\Application;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(web: __DIR__.'/../routes/web.php')",
+        "    ->withMiddleware(function ($middleware) {})",
+        "    ->create();"
+      ],
+      "routes/web.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use Laravel\\Mcp\\Facades\\Mcp;",
+        "Mcp::web('/mcp/shop', ShopServer::class);"
+      ]
+    },
+    "result": [
+      "POST /mcp/shop unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "laravel: Mcp::web with a guard",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}"
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use Illuminate\\Foundation\\Application;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(web: __DIR__.'/../routes/web.php')",
+        "    ->withMiddleware(function ($middleware) {})",
+        "    ->create();"
+      ],
+      "routes/web.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use Laravel\\Mcp\\Facades\\Mcp;",
+        "Mcp::web('/mcp/shop', ShopServer::class)->middleware('auth:sanctum');"
+      ]
+    },
+    "result": [
+      "POST /mcp/shop protected"
+    ]
+  },
+  {
+    "name": "laravel: Auth::routes is for signing in",
+    "want": "no AUTH-002",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^12.0\"}}"
+      ],
+      "bootstrap/app.php": [
+        "<?php",
+        "use Illuminate\\Foundation\\Application;",
+        "return Application::configure(basePath: dirname(__DIR__))",
+        "    ->withRouting(web: __DIR__.'/../routes/web.php')",
+        "    ->withMiddleware(function ($middleware) {})",
+        "    ->create();"
+      ],
+      "routes/web.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Auth;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Auth::routes(['register' => false]);"
+      ]
+    },
+    "result": [
+      "GET /login unprotected",
+      "GET /password/reset unprotected",
+      "GET /password/reset/{token} unprotected",
+      "POST /login unprotected",
+      "POST /logout unprotected",
+      "POST /password/email unprotected",
+      "POST /password/reset unprotected"
+    ]
   }
 ]

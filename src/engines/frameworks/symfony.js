@@ -3,6 +3,7 @@ import { parseYaml } from '../../utils/miniYaml.js';
 import { createPhpCaller } from './phpCaller.js';
 import { argAt, phpProject } from './phpSource.js';
 import { createReporter, joinUrl } from './report.js';
+import { commentAttributes, readSymfonyRoutes } from './symfonyRoutes.js';
 import { relOf } from './jsSource.js';
 
 const FIX = 'Add #[IsGranted(\'ROLE_USER\')] to the action or the controller, or an access_control rule for the path in config/packages/security.yaml.';
@@ -14,21 +15,28 @@ const SIGNED_IN = /^(?:ROLE_\w+|IS_AUTHENTICATED|IS_AUTHENTICATED_FULLY|IS_AUTHE
  * access_control rules of security.yaml, or in the action itself.
  */
 export function scanSymfony(files, ctx) {
-  if (!files.some(f => f.ext === '.php' && /\bSymfony\\(?:Component|Bundle)\\[\w\\]*(?:Route|AbstractController)\b/.test(readText(f) || ''))) return [];
+  if (!files.some(f => f.ext === '.php' && /\bSymfony\\(?:Component|Bundle)\\[\w\\]*(?:Route|AbstractController|MicroKernelTrait|HttpKernel\\Kernel)\b/.test(readText(f) || ''))) return [];
   const php = phpProject(files.filter(f => !isTestPath(relOf(f))));
   const { route, findings } = createReporter(ctx);
-  const access = readAccess(files);
-  const { prefixes, routes: written } = readRouteFiles(files);
+  const config = readSymfonyRoutes(files, php);
+  const access = readAccess(files, config);
+  const comments = new Map();
+  /** The attributes at a class or a method, and the annotations in the comment before it */
+  const saidAt = (file, at, attributes) => {
+    if (!comments.has(file)) comments.set(file, commentAttributes(php.open(file).text));
+    return [...attributes || [], ...comments.get(file).get(at) || []];
+  };
   const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, granted: (name) => granted(name) });
   const asks = listenerThatRefuses(php);
 
   /** What isGranted(NAME) says to somebody who is not signed in: 'no', 'yes' or null */
   const voters = new Map();
+  const refused = votersRefuse(php);
   function granted(name) {
     if (!name) return null;
     if (PUBLIC.test(name)) return 'yes';
     if (SIGNED_IN.test(name)) return 'no';
-    if (!voters.has(name)) voters.set(name, voterRefuses(php, name) ? 'no' : null);
+    if (!voters.has(name)) voters.set(name, refused(name) && !access.lenient ? 'no' : null);
     return voters.get(name);
   }
 
@@ -39,7 +47,8 @@ export function scanSymfony(files, ctx) {
       const short = a.name.split('\\').pop();
       if (short !== 'IsGranted' && short !== 'Security') continue;
       const e = argAt(a.args, 0, 'attribute') || argAt(a.args, 0, 'data');
-      const names = e?.k === 'str' ? short === 'Security' ? inExpression(e.v) : [e.v] : e?.k === 'const' && e.name !== 'class' ? [constantOf(php, e, where.file)] : null;
+      const expression = e?.k === 'new' && /(?:^|\\)Expression$/.test(e.cls?.v || '') ? e.args[0]?.e : null;
+      const names = expression ? (expression.k === 'str' ? inExpression(expression.v) : null) : e?.k === 'str' ? short === 'Security' ? inExpression(e.v) : [e.v] : e?.k === 'const' && e.name !== 'class' ? [constantOf(php, e, where.file)] : null;
       const answers = names?.map(granted);
       if (answers?.includes('no')) return { auth: 'protected', evidence: `#[${short}('${names[answers.indexOf('no')]}')]${where.cls ? ` on ${where.cls}` : ''}` };
       if (answers?.length && answers.every(x => x === 'yes')) continue;
@@ -48,10 +57,10 @@ export function scanSymfony(files, ctx) {
     return doubt;
   };
 
-  const judge = ({ cls, method, found, path, verbs, line, file, requirements, defaults }) => {
+  const judge = ({ cls, method, found, path, verbs, line, file, requirements, defaults, controller }) => {
     const parts = [];
-    if (method) parts.push(fromAttributes(method.attributes, { file: found.cls.file }));
-    for (let c = cls, i = 0; c && i < 6; c = c.parent ? php.classOf(c.parent, c.file) : null, i++) parts.push(fromAttributes(c.attributes, { cls: c.name, file: c.file }));
+    if (method) parts.push(fromAttributes(saidAt(found.cls.file, method.at, method.attributes), { file: found.cls.file }));
+    for (let c = cls, i = 0; c && i < 6; c = c.parent ? php.classOf(c.parent, c.file) : null, i++) parts.push(fromAttributes(saidAt(c.file, c.at, c.attributes), { cls: c.name, file: c.file }));
     for (const verb of verbs) {
       const byPath = access.of(path, verb, requirements, defaults);
       let answer = [...parts, byPath].find(x => x?.auth === 'protected');
@@ -63,7 +72,7 @@ export function scanSymfony(files, ctx) {
         if (run.state === 'stop') answer = { auth: 'protected', evidence: `${method.name}() refuses callers who are not signed in` };
         else if (run.state === 'maybe') answer = answer || { auth: 'unknown', evidence: `${method.name}(): ${run.why}` };
         else if (run.state === 'late') { answer = { auth: 'unprotected', evidence: `the check in ${method.name}() comes after the change on line ${run.line}` }; note = ` The check in ${method.name}() runs after it has already changed something (line ${run.line}).`; }
-        else if (run.state === 'none') answer = answer || { auth: 'unknown', evidence: 'its controller was not found' };
+        else if (run.state === 'none') answer = answer || elsewhere(controller);
       }
       if (!answer) answer = asks ? { auth: 'unknown', evidence: `${asks} may refuse the request` } : { auth: 'unprotected', evidence: 'no auth check found' };
       route({ file, line, framework: 'Symfony', method: verb, path, auth: answer.auth, evidence: answer.evidence, note, fix: FIX });
@@ -72,34 +81,41 @@ export function scanSymfony(files, ctx) {
 
   const seen = new Set();
   for (const list of php.classes.values()) for (const c of list) {
-    if (c.kind !== 'class' || !/#\[[^\]]*Route\b/.test(php.open(c.file).text)) continue;
+    if (c.kind !== 'class' || !/#\[[^\]]*(?:Route|Get|Post|Put|Patch|Delete)\b|@(?:\w+\\)?(?:Route|Get|Post|Put|Patch|Delete)\b/.test(php.open(c.file).text)) continue;
     const cls = php.classOf(c.full, c.file);
     if (!cls || seen.has(cls)) continue;
     seen.add(cls);
-    const onClass = routesIn(cls.attributes, php, c.file);
-    const outer = prefixes.filter(p => relOf(c.file).startsWith(p.dir)).map(p => p.prefix);
+    const onClass = routesIn(saidAt(c.file, cls.at, cls.attributes), php, c.file, config.text);
+    const outer = config.of(relOf(c.file).replace(/\\/g, '/'));
+    const fronts = outer.length ? outer : [{ prefixes: [{ path: '' }], verbs: null, requirements: config.locale, defaults: {} }];
     const line = (at) => lineAt(getCode(c.file), at);
     const add = (r, base, method) => {
-      for (const front of outer.length ? outer : ['']) for (const b of base.paths) for (const p of r.paths) {
-        ctx.routedFiles.add(c.file);
-        judge({ cls, method, found: { cls }, path: joinUrl(front, b, p), verbs: r.methods || base.methods || ['ANY'], line: line(r.at), file: c.file, requirements: { ...base.requirements, ...r.requirements }, defaults: { ...base.defaults, ...r.defaults } });
+      ctx.routedFiles.add(c.file);
+      const own = [...new Set([...base.methods || [], ...r.methods || []])];
+      const done = new Set();
+      for (const { prefixes, verbs, requirements, defaults } of fronts) for (const front of prefixes) for (const b of base.paths) for (const p of r.paths) {
+        if (new Set([front.lang, b.lang, p.lang].filter(Boolean)).size > 1) continue;
+        const path = joinUrl(front.path, b.path, p.path);
+        if (done.has(`${path} ${verbs}`)) continue;
+        done.add(`${path} ${verbs}`);
+        judge({ cls, method, found: { cls }, path, verbs: verbs || (own.length ? own : ['ANY']), line: line(r.at), file: c.file, requirements: { ...base.requirements, ...r.requirements, ...requirements }, defaults: { ...base.defaults, ...r.defaults, ...defaults } });
       }
     };
-    const none = { paths: [''], methods: null, requirements: {}, defaults: {} };
+    const none = { paths: [{ path: '' }], methods: null, requirements: {}, defaults: {} };
     const invoke = cls.methods.get('__invoke');
     let any = false;
-    for (const method of cls.methods.values()) for (const r of routesIn(method.attributes, php, c.file)) {
+    for (const method of cls.methods.values()) for (const r of routesIn(saidAt(c.file, method.at, method.attributes), php, c.file, config.text)) {
       any = true;
       for (const base of onClass.length ? onClass : [none]) add(r, base, method);
     }
     if (!any && invoke) for (const r of onClass) add(r, none, invoke);
   }
 
-  for (const w of written) {
-    const [full, name = '__invoke'] = w.controller.split('::');
-    const cls = php.classOf(full.replace(/^\\/, ''), null);
+  for (const w of config.routes) {
+    const [full, name = '__invoke'] = (w.controller || '').split(/::?/);
+    const cls = full ? php.classOf(full.replace(/^\\/, ''), null) : null;
     const found = cls ? php.methodOf(cls, name) : {};
-    judge({ ...w, cls, method: found.method, found });
+    for (const path of w.paths) judge({ ...w, path, cls, method: found.method, found });
   }
   return findings;
 }
@@ -119,36 +135,44 @@ function constantOf(php, e, file) {
 }
 
 /** #[Route('/x', methods: ['GET'])], #[Route(path: ['en' => '/a', 'de' => '/b'])] */
-function routesIn(attributes, php, file) {
+function routesIn(attributes, php, file, fill) {
   const out = [];
-  const text = (e) => e?.k === 'str' ? e.v : e?.k === 'const' && e.name !== 'class' ? constantOf(php, e, file) : null;
+  const text = (e) => e?.k === 'str' ? fill(e.v) : e?.k === 'const' && e.name !== 'class' ? constantOf(php, e, file) : null;
   const table = (e) => Object.fromEntries(e?.k === 'arr' ? e.items.filter(i => i.key?.k === 'str' && i.value?.k === 'str').map(i => [i.key.v, i.value.v]) : []);
   for (const a of attributes || []) {
-    if (!/(?:^|\\)Route$|^(?:Get|Post|Put|Patch|Delete)$/.test(a.name)) continue;
+    if (!/(?:^|\\)(?:Route|Get|Post|Put|Patch|Delete)$/.test(a.name)) continue;
     if (!/Symfony\\|FOS\\/.test(php.resolve(file, a.name))) continue;
     const p = argAt(a.args, 0, 'path');
-    const paths = p?.k === 'arr' ? p.items.map(i => text(i.value)) : p ? [text(p)] : [''];
-    if (paths.some(x => x === null)) continue;
+    const paths = p?.k === 'arr' ? p.items.map(i => ({ lang: i.key?.v, path: text(i.value) })) : [{ path: p ? text(p) : '' }];
+    if (paths.some(x => x.path === null)) continue;
     const m = argAt(a.args, 5, 'methods');
     const list = m?.k === 'arr' ? m.items.map(i => i.value) : m ? [m] : [];
     const methods = list.map(e => e?.k === 'str' ? e.v.toUpperCase() : /^METHOD_(\w+)$/.exec(e?.name || '')?.[1]).filter(Boolean);
-    const own = /^(?:Get|Post|Put|Patch|Delete)$/.test(a.name) ? [a.name.toUpperCase()] : null;
-    out.push({ paths: [...new Set(paths)], at: a.at, methods: own || (methods.length ? methods : null), requirements: table(argAt(a.args, 2, 'requirements')), defaults: table(argAt(a.args, 4, 'defaults')) });
+    const verb = a.name.split('\\').pop();
+    const own = verb === 'Route' ? null : [verb.toUpperCase()];
+    out.push({ paths, at: a.at, methods: own || (methods.length ? methods : null), requirements: table(argAt(a.args, 2, 'requirements')), defaults: table(argAt(a.args, 4, 'defaults')) });
   }
   return out;
 }
 
-/** A voter that says no to everybody who is no user, before anything else */
-function voterRefuses(php, name) {
-  let found = false;
+/**
+ * Voters that say no to everybody who is no user, before anything else. Those that name the permission count; when
+ * none does (the names come from a table), all of them must refuse: what nobody votes for is refused as well.
+ */
+function votersRefuse(php) {
+  const voters = [];
   for (const file of php.files) {
     const code = getCode(file);
-    if (!/\bvoteOnAttribute\s*\(/.test(code) || !new RegExp(`['"]${name.replace(/\W/g, '\\$&')}['"]`).test(code)) continue;
+    if (!/\bfunction\s+voteOnAttribute\s*\(|\bimplements\s[^{]*\bVoterInterface\b/.test(code)) continue;
     const body = code.slice(code.indexOf('voteOnAttribute'));
-    if (!/^voteOnAttribute[^{]*\{\s*(?:\\?assert\([^;]*\);\s*)*(\$\w+)\s*=\s*\$\w+->getUser\(\);\s*if\s*\(\s*(?:!\s*\1(?:\s+instanceof\s+[\w\\]+)?|!\s*\(\1\s+instanceof\s+[\w\\]+\)|null\s*===\s*\1|\1\s*===\s*null)\s*\)\s*\{?\s*return\s+(?:false|self::ACCESS_DENIED)\s*;/.test(body)) return false;
-    found = true;
+    const refuses = /^voteOnAttribute[^{]*\{\s*(?:\\?assert\([^;]*\);\s*)*(\$\w+)\s*=\s*\$\w+->getUser\(\);\s*if\s*\(\s*(?:!\s*\1(?:\s+instanceof\s+[\w\\]+)?|!\s*\(\1\s+instanceof\s+[\w\\]+\)|null\s*===\s*\1|\1\s*===\s*null)\s*(?:\|\|[^{;&]*)?\)\s*\{?\s*return\s+(?:false|self::ACCESS_DENIED)\s*;/.test(body);
+    voters.push({ code, refuses });
   }
-  return found;
+  return (name) => {
+    const naming = voters.filter(v => new RegExp(`['"]${name.replace(/\W/g, '\\$&')}['"]`).test(v.code));
+    const asked = naming.length ? naming : voters;
+    return asked.length > 0 && asked.every(v => v.refuses);
+  };
 }
 
 /** A listener on every request that has a refusal in it: what it lets through is not worked out. */
@@ -164,20 +188,21 @@ const readable = (file) => { try { return parseYaml(readText(file) || ''); } cat
 const listOf = (v) => v === null || v === undefined ? [] : Array.isArray(v) ? v : String(v).split(/\s*,\s*/);
 
 /** The firewalls and access_control rules of security.yaml. */
-function readAccess(files) {
+function readAccess(files, config) {
   const own = files.filter(f => /(?:^|\/)(?:app\/)?config\/(?:packages\/)?security\.(?:ya?ml|php|xml)$/.test(relOf(f)) && !isTestPath(relOf(f)));
   if (!own.length) return { of: () => null };
   const rules = [];
   const open = [];
+  let lenient = false;
   let unread = null;
   for (const file of own) {
-    const doc = /\.ya?ml$/.test(file.name) ? readable(file) : null;
-    const security = doc?.security;
+    const security = /\.ya?ml$/.test(file.name) ? readable(file)?.security : /\.php$/.test(file.name) ? config.settings(file, 'security') : null;
     if (!security || typeof security !== 'object') { unread = relOf(file); continue; }
-    for (const wall of Object.values(security.firewalls || {})) if (wall && typeof wall === 'object') open.push({ pattern: wall.pattern, off: wall.security === false, some: Boolean(wall.host || wall.methods || wall.request_matcher) });
-    for (const rule of Array.isArray(security.access_control) ? security.access_control : []) if (rule && typeof rule === 'object') rules.push({ ...rule, line: relOf(file) });
+    if (security.access_decision_manager?.allow_if_all_abstain) lenient = true;
+    for (const wall of Object.values(security.firewalls || {})) if (wall && typeof wall === 'object') open.push({ pattern: config.text(wall.pattern), off: wall.security === false, some: Boolean(wall.host || wall.methods || wall.request_matcher) });
+    for (const rule of Array.isArray(security.access_control) ? security.access_control : []) if (rule && typeof rule === 'object') rules.push({ ...rule, path: config.text(rule.path) });
   }
-  const regex = (p) => { try { return new RegExp(p); } catch { return null; } };
+  const regex = (p) => { try { return new RegExp(String(p).replace(/([^\\][+*?}])\+/g, '$1')); } catch { return null; } }; // a++ is a+ here
   const first = (path, verb) => {
     const wall = open.find(w => !w.pattern || regex(w.pattern)?.test(path));
     if (wall?.off) return wall.some ? null : { open: true };
@@ -197,6 +222,7 @@ function readAccess(files) {
     return { open: true };
   };
   return {
+    lenient,
     of(path, verb, requirements = {}, defaults = {}) {
       if (unread && !rules.length) return { auth: 'unknown', evidence: `the rules in ${unread} could not be read` };
       if (!rules.length) return null;
@@ -209,45 +235,23 @@ function readAccess(files) {
         const out = path.replace(/\{!?(\w+)[^}]*\}/g, (all, name) => {
           const { re } = names.find(n => n.name === name) || {};
           if (name === '_format') return defaults[name] || 'json';
-          if (re && !regex(`^(?:${re})$`)?.test(word)) return regex(`^(?:${re})$`)?.test('1') ? '1' : re.match(/\w+/)?.[0] || '1';
+          if (re && !regex(`^(?:${re})$`)?.test(word)) return ['1', 'en', 'abc', 'en_US'].find(x => regex(`^(?:${re})$`)?.test(x)) || re.match(/\w+/)?.[0] || '1';
           some = true;
           return word;
         });
         return some || word === '1' ? out : null;
       };
-      const answers = [...words].map(fill).filter(Boolean).map(p => first(p, verb));
+      const tried = [...new Set([...words].map(fill).filter(Boolean))];
+      const answers = tried.map(p => first(p, verb));
       if (answers.every(a => a?.roles)) return { auth: 'protected', evidence: `access_control ${answers[0].rule.path || ''} asks for ${answers[0].roles.join(' or ')}` };
       if (answers.every(a => a?.open)) return null;
+      if (answers.every(a => a?.roles || a?.open)) return { auth: 'unknown', evidence: `access_control asks for a role at ${tried[answers.findIndex(a => a.roles)]}, but not at ${tried[answers.findIndex(a => a.open)]}` };
       return { auth: 'unknown', evidence: 'access_control in security.yaml decides by more than the path, or differently for some values of it' };
     }
   };
 }
 
-/** config/routes.yaml, config/routes/*.yaml: prefixes of controller directories, and routes of their own */
-function readRouteFiles(files) {
-  const prefixes = [];
-  const routes = [];
-  for (const file of files) {
-    const rel = relOf(file);
-    const m = /^(.*?)(?:app\/)?config\/(?:routes|routing)(?:\/[\w-]+)?\.ya?ml$/.exec(rel);
-    if (!m) continue;
-    const doc = readable(file);
-    if (!doc || typeof doc !== 'object') continue;
-    for (const [name, r] of Object.entries(doc)) {
-      if (!r || typeof r !== 'object' || /^when@/.test(name)) continue;
-      const resource = typeof r.resource === 'string' ? r.resource : r.resource?.path;
-      if (resource) {
-        const front = typeof r.prefix === 'string' ? r.prefix : null;
-        const dir = joinUrl(rel.slice(0, rel.lastIndexOf('/')), resource).slice(1).split('/').reduce((out, p) => p === '..' ? out.slice(0, -1) : p === '.' ? out : [...out, p], []).join('/');
-        if (front && front !== '/' && !resource.startsWith('@')) prefixes.push({ dir, prefix: front });
-        continue;
-      }
-      const controller = typeof r.controller === 'string' ? r.controller : r.defaults?._controller;
-      if (typeof r.path !== 'string' || typeof controller !== 'string' || !/^\\?App\\|^\w+\\/.test(controller)) continue;
-      const methods = listOf(r.methods).map(x => String(x).toUpperCase());
-      const line = Math.max(1, (readText(file) || '').split('\n').findIndex(l => l.startsWith(`${name}:`)) + 1);
-      routes.push({ file, line, path: joinUrl(r.path), verbs: methods.length ? methods : ['ANY'], controller, requirements: r.requirements || {}, defaults: r.defaults || {} });
-    }
-  }
-  return { prefixes, routes };
-}
+/** A route whose controller is not a class of the project */
+const elsewhere = (controller) => controller && /^\\?Symfony\\Bundle\\FrameworkBundle\\Controller\\(?:Redirect|Template)Controller\b/.test(controller)
+  ? { auth: 'unprotected', evidence: 'no auth check found' }
+  : { auth: 'unknown', evidence: controller ? `its controller ${controller} was not found` : 'no controller is named for it' };

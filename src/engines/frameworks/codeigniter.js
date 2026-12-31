@@ -14,6 +14,7 @@ import { createReporter, joinUrl } from './report.js';
 const FIX = "Add a filter that refuses callers without a session or token, e.g. $routes->group('admin', ['filter' => 'session'], ...), or check the user in the controller.";
 const VERBS = new Set(['get', 'post', 'put', 'patch', 'delete', 'options', 'head']);
 const REGISTERS = /\$routes\s*->\s*(?:get|post|put|patch|delete|add|match|group|resource|presenter|view)\s*\(/;
+const registers = (code) => REGISTERS.test(code) && !/\b(?:Illuminate|Cake|Symfony)\\|\bRoutingConfigurator\b/.test(code);
 const RESOURCE = [['index', 'GET', ''], ['new', 'GET', '/new'], ['edit', 'GET', '/{id}/edit'], ['show', 'GET', '/{id}'], ['create', 'POST', ''], ['update', 'PUT', '/{id}'], ['update', 'PATCH', '/{id}'], ['delete', 'DELETE', '/{id}']];
 const PRESENTER = [['index', 'GET', ''], ['show', 'GET', '/show/{id}'], ['new', 'GET', '/new'], ['create', 'POST', '/create'], ['create', 'POST', ''], ['edit', 'GET', '/edit/{id}'], ['update', 'POST', '/update/{id}'], ['remove', 'GET', '/remove/{id}'], ['delete', 'POST', '/delete/{id}'], ['show', 'GET', '/{id}']];
 /** The names CodeIgniter Shield gives to its filters */
@@ -33,7 +34,7 @@ const matches = (pattern, path) => {
 export function scanCodeigniter(files, ctx) {
   const { route, findings } = createReporter(ctx);
   const isPhp = (f) => /\.php$/i.test(relOf(f)) && !isTestSource(relOf(f));
-  if (!files.some(f => isPhp(f) && REGISTERS.test(getCode(f) || ''))) return findings;
+  if (!files.some(f => isPhp(f) && registers(getCode(f) || ''))) return findings;
   const php = phpProject(files);
   const values = createPhpValues(php);
   const { follow, text, list } = values;
@@ -121,7 +122,7 @@ export function scanCodeigniter(files, ctx) {
   };
   for (const file of usable) {
     const code = getCode(file) || '';
-    if (!REGISTERS.test(code) || /\b(?:Illuminate|Cake)\\/.test(code)) continue;
+    if (!registers(code)) continue;
     values.walk(php.statements(file), { file, cls: null, vars: new Map() }, visitor(root, 0));
     // service('auth')->routes($routes); a class that is handed the collection
     for (const c of [...php.classes.values()].flat().filter(c => c.file === file)) {

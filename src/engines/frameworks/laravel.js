@@ -12,11 +12,11 @@ import { createReporter, joinUrl } from './report.js';
  */
 
 const FIX = "Put the route into a group with the auth middleware, e.g. Route::middleware('auth:sanctum')->group(...), or check the user in the controller.";
-const VERB = /^(?:get|post|put|patch|delete|options|any|match)$/i;
+const VERB = /^(?:get|post|put|patch|delete|options|query|any|match)$/i;
 const RESOURCE = /^(?:api)?(?:resources?|singletons?)$/i;
 const ACTIONS = { index: ['GET', ''], create: ['GET', '/create'], store: ['POST', ''], show: ['GET', '/{}'], edit: ['GET', '/{}/edit'], update: ['PUT', '/{}'], destroy: ['DELETE', '/{}'] };
 const SIGN_IN = /^(?:Log(?:in|out|OutOther)|SignIn|SignUp|Regist(?:er|ration)|ForgotPassword|ResetPassword|TwoFactor|Passkey|MagicLink|SendMagicLink|Saml|Sso|Oidc|Webhook|Locale|Language)|(?:Login|Logout|Webhook)Controller$/; // controllers for somebody who has not signed in
-const LARAVEL = /\bRoute::|Illuminate\\Routing|\bLaravel\\Lumen\b|\$router->(?:group|get|post|put|patch|delete)\s*\(/;
+const LARAVEL = /\bRoute::|Illuminate\\Routing|Facades\\Route\b|\bLaravel\\Lumen\b|\$router->(?:group|get|post|put|patch|delete)\s*\(/;
 
 /** Middleware that comes with Laravel and its best-known packages, by class name */
 const KNOWN = [
@@ -103,13 +103,76 @@ export function scanLaravel(files, ctx) {
       if (name === 'base_path') return first ?? '';
       if (name === 'app_path') return `app/${first ?? ''}`;
       if (name === 'module_path') return text(e.args[1]?.e, scope) ?? '';
-      if (/^(?:trim|ltrim|rtrim|strtolower)$/.test(name)) return first;
+      if (/^(?:trim|ltrim|rtrim|strtolower|realpath)$/.test(name)) return first;
+      if (name === 'env') return e.args[1] ? text(e.args[1].e, scope) : null;
+      if (name === 'config') return first === null ? null : text(configured(first, scope.file)?.e, scope);
+      if (first !== null && name === 'basename') { const last = first.split('/').pop(); const end = text(e.args[1]?.e, scope); return end && last.endsWith(end) ? last.slice(0, -end.length) : last; }
+      if (first !== null && name === 'pathinfo') { const last = first.split('/').pop(); return { PATHINFO_FILENAME: last.replace(/\.[^.]*$/, ''), PATHINFO_BASENAME: last, PATHINFO_DIRNAME: first.replace(/\/?[^/]*$/, '') }[e.args[1]?.e?.v] ?? null; }
+    }
+    // $file->getPathname() of one of File::files('routes')
+    if (e.k === 'mcall' && /^(?:getPathname|getRealPath|__toString)$/.test(e.name)) return text(e.obj, scope);
+    if (e.k === 'mcall' && /^(?:getFilename|getBasename|getFilenameWithoutExtension)$/.test(e.name)) {
+      const last = text(e.obj, scope)?.split('/').pop();
+      const end = e.name === 'getFilenameWithoutExtension' ? '.php' : text(e.args[0]?.e, scope);
+      return last === undefined ? null : end && last.endsWith(end) ? last.slice(0, -end.length) : last;
     }
     if (e.k === 'mcall' && /^(?:basePath|path)$/.test(e.name)) return text(e.args[0]?.e, scope) ?? '';
     if (e.k === 'tern') return e.a ? text(e.a, scope) ?? text(e.b, scope) : null;
     if (e.k === 'un' && e.op === 'cast') return text(e.e, scope);
     return null;
   };
+  /** What config('api.prefix') was set to in config/api.php */
+  const configured = (key, near) => {
+    const [name, ...rest] = key.split('.');
+    const file = byRel.find(x => /(?:^|\/)config\//.test(x.rel) && x.rel.endsWith(`config/${name}.php`) && appOf(x.file) === appOf(near))?.file;
+    let e = file && php.statements(file).find(s => s.s === 'return')?.e;
+    for (const part of rest) e = e?.k === 'arr' ? e.items.find(i => i.key?.v === part)?.value : null;
+    return e ? { e, file } : null;
+  };
+  /** What a loop goes over, [{ key, value }]: glob(), File::files(), a list as written; null when it cannot be told */
+  const itemsOf = (e, scope, depth = 0) => {
+    if (!e || depth > 5) return null;
+    const matching = (path, deep) => {
+      if (path === null || path.includes('{…}')) return null;
+      const parts = [];
+      for (const p of path.split('/')) { if (p === '..') parts.pop(); else if (p && p !== '.') parts.push(p); }
+      const re = parts.map(p => p.replace(/[.+^$()|\\]/g, '\\$&').replace(/\{([^}]*)\}/g, (all, one) => `(?:${one.replace(/,/g, '|')})`).replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]')).join('/') + (deep === undefined ? '' : deep ? '/.+' : '/[^/]+');
+      const root = path.startsWith('./') ? '' : appOf(scope.file);
+      let exact;
+      try { exact = new RegExp(`^${root ? `${root}/` : ''}${re}$`, 'i'); } catch { return null; }
+      const found = byRel.filter(x => exact.test(x.rel)).slice(0, 300).map(x => ({ value: `./${x.rel}` }));
+      return found.length ? found.sort((a, b) => (a.value < b.value ? -1 : 1)) : null;
+    };
+    if (e.k === 'arr') { const out = e.items.map(i => ({ key: text(i.key, scope), value: text(i.value, scope) })); return out.length && out.some(i => i.value !== null) ? out : null; }
+    if (e.k === 'var') { const v = scope.vars.get(e.name); return v?.e ? itemsOf(v.e, { ...scope, file: v.file }, depth + 1) : null; }
+    const name = (e.k === 'call' && e.fn.k === 'name' ? e.fn.v.split('\\').pop() : e.name || '').toLowerCase();
+    const first = e.args?.[0]?.e;
+    if (e.k === 'call' && name === 'glob') return matching(text(first, scope));
+    if (e.k === 'call' && name === 'config') { const c = configured(text(first, scope) || '', scope.file); return c ? itemsOf(c.e, { ...scope, file: c.file }, depth + 1) : null; }
+    if (e.k === 'call' && /^(?:collect|array_filter|array_unique|array_values|array_reverse)$/.test(name)) return itemsOf(first, scope, depth + 1);
+    if (e.k === 'call' && name === 'array_merge') { const all = e.args.map(a => itemsOf(a.e, scope, depth + 1)); return all.every(Boolean) ? all.flat() : null; }
+    if ((e.k === 'mcall' || e.k === 'scall') && name === 'glob') return matching(text(first, scope));
+    if ((e.k === 'mcall' || e.k === 'scall') && /^(?:all)?files$/.test(name)) return matching(text(first, scope), name === 'allfiles');
+    return null;
+  };
+  /** True or false where the condition is about the text of a file's name, null otherwise */
+  const holds = (e, scope) => {
+    if (e?.k === 'un' && e.op === '!') { const v = holds(e.e, scope); return v === null ? null : !v; }
+    if (e?.k === 'bin' && /^[!=]==?$/.test(e.op)) { const a = text(e.l, scope); const b = text(e.r, scope); return a === null || b === null || (a + b).includes('{…}') ? null : (a === b) === (e.op[0] === '='); }
+    if (e?.k === 'bin' && /^(?:&&|and|\|\||or)$/i.test(e.op)) {
+      const both = /^(?:&&|and)$/i.test(e.op);
+      const [a, b] = [holds(e.l, scope), holds(e.r, scope)];
+      return a === !both || b === !both ? !both : a === null || b === null ? null : both;
+    }
+    if (e?.k !== 'call' || e.fn.k !== 'name') return null;
+    const [a, b] = e.args.map(x => text(x.e, scope));
+    const name = e.fn.v.replace(/^\\/, '').toLowerCase();
+    if (a === null || a === undefined || a.includes('{…}')) return null;
+    if (name === 'in_array') { const list = itemsOf(e.args[1]?.e, scope); return list?.every(i => i.value !== null) ? list.some(i => i.value === a) : null; }
+    if (typeof b !== 'string') return null;
+    return name === 'str_contains' ? a.includes(b) : name === 'str_starts_with' ? a.startsWith(b) : name === 'str_ends_with' ? a.endsWith(b) : null;
+  };
+
   /** The project file a path such as base_path('routes/api.php') or __DIR__.'/../routes/api.php' stands for */
   const fileFor = (path, near) => {
     if (!path || path.includes('{…}') || !/\.php$/i.test(path)) return null;
@@ -128,10 +191,22 @@ export function scanLaravel(files, ctx) {
   const seen = new Set();
   const BARE = { prefix: '', uses: [], without: [], controller: null, namespace: null, known: true };
 
+  /** Runs statements; true when `continue` ended them for this turn of a loop */
   const statements = (list, scope) => {
     for (const s of list || []) {
-      if (s.s === 'expr' || s.s === 'return') { if (s.e) expression(s.e, scope); } else if (s.s === 'if') { statements(s.then, scope); statements(s.other, scope); } else if (s.s === 'try') { statements(s.body, scope); statements(s.last, scope); } else if (s.s === 'loop') {
-        // foreach (['a', 'b'] as $x): the name stands for whichever it is
+      if (s.s === 'continue' && scope.turn) return true;
+      if (s.s === 'expr' || s.s === 'return') { if (s.e) expression(s.e, scope); } else if (s.s === 'if') {
+        const is = scope.turn ? holds(s.cond, scope) : null;
+        const ended = is === false ? false : statements(s.then, scope);
+        if (is !== true && statements(s.other, scope) && is === false) return true;
+        if (ended && is === true) return true;
+      } else if (s.s === 'try') { statements(s.body, scope); statements(s.last, scope); } else if (s.s === 'loop') {
+        const items = s.as?.k === 'var' ? itemsOf(s.head[0], scope) : null;
+        if (items) {
+          for (const i of items) statements(s.body, { ...scope, turn: true, vars: new Map(scope.vars).set(s.as.name, i.value).set(s.key?.name || '', i.key ?? null) });
+          continue;
+        }
+        // foreach ($this->names() as $x): the name stands for whichever it is
         statements(s.body, s.as?.k === 'var' ? { ...scope, vars: new Map(scope.vars).set(s.as.name, null) } : scope);
       } else if (s.s === 'block') statements(s.body, scope);
       else if (s.s === 'switch') for (const c of s.cases) statements(c.body, scope);
@@ -201,9 +276,11 @@ export function scanLaravel(files, ctx) {
     if (e.k === 'assign') { if (e.l.k === 'var') scope.vars.set(e.l.name, text(e.r, scope) ?? { e: e.r, file: scope.file }); expression(e.r, scope); return; }
     const calls = routeCalls(e, scope);
     if (calls) { routing(calls, scope); return; }
+    if (packaged(e, scope)) return;
     if (e.k === 'mcall' || e.k === 'scall' || e.k === 'call') {
       if (e.k === 'mcall') expression(e.obj, scope);
       if (e.name === 'withRouting') return withRouting(e, scope);
+      if (e.name === 'withBroadcasting') { broadcast(e, e.args[1]?.e, { ...scope, group: BARE }); return; }
       if (e.name === 'withMiddleware') { const f = e.args[0]?.e; if (f?.k === 'fn') for (const s of f.body) if (s.e?.k === 'mcall') configure(scope.file, s.e); return; }
       if (e.name === 'withExceptions' || e.name === 'macro') return;
       if (/^(?:routeMiddleware|aliasMiddleware|middlewareGroup|pushMiddlewareToGroup|prependMiddlewareToGroup)$/.test(e.name || '')) { register(e, scope); return; }
@@ -213,6 +290,14 @@ export function scanLaravel(files, ctx) {
       const cls = e.k === 'mcall' && e.obj.k === 'var' && e.obj.name === 'this' ? scope.cls : e.k === 'scall' && e.cls.k === 'name' ? (/^(?:self|static)$/i.test(e.cls.v) ? scope.cls : php.classOf(php.resolve(scope.file, e.cls.v), scope.file)) : null;
       const found = cls && e.name ? php.methodOf(cls, e.name) : null;
       if (found?.method && /Route|require|include|router/.test(php.open(found.cls.file).text)) method(found, e.args, { ...scope, group: scope.group || BARE });
+      // collect(File::files($dir))->each(fn ($file) => require $file)
+      if (e.name === 'each' && e.args[0]?.e.k === 'fn') {
+        let from = e.obj;
+        while (from?.k === 'mcall' && /^(?:reject|filter|sort\w*|values|unique)$/.test(from.name)) from = from.obj;
+        const items = itemsOf(from, scope);
+        const fn = e.args[0].e;
+        if (items) { for (const i of items) statements(fn.body, { ...scope, turn: true, vars: new Map(scope.vars).set(fn.params[0]?.name || '', i.value).set(fn.params[1]?.name || '', i.key ?? null) }); return; }
+      }
       for (const a of e.args) if (a.e.k === 'fn') statements(a.e.body, { ...scope, vars: new Map(scope.vars) });
     }
   };
@@ -223,6 +308,49 @@ export function scanLaravel(files, ctx) {
     if (!name) return;
     if (e.name === 'aliasMiddleware') { if (e.args[1]) kernel.aliases.set(name, entry(scope.file, e.args[1].e)); } else kernel.groups.set(name, [...(e.name === 'middlewareGroup' ? [] : kernel.groups.get(name) || []), ...entries(scope.file, e.args[1]?.e)]);
   };
+  /** The routes that Broadcast::routes(['prefix' => 'ws']) adds. Broadcast::auth() itself refuses callers without a user. */
+  const broadcast = (e, options, scope, path = '/broadcasting/auth') => {
+    const a = attributesOf(options, scope);
+    const outer = scope.group || BARE;
+    const group = { ...outer, prefix: joinUrl(outer.prefix, a.path || ''), uses: [...outer.uses, ...a.mws] };
+    for (const verb of ['GET', 'POST']) add(e, scope, group, verb, path, { k: 'checked', by: 'Broadcast::auth() refuses callers without a user' });
+  };
+  const add = (e, scope, group, verb, path, action) => routes.push({ file: scope.file, line: lineOf(scope.file, e.on || e.at), method: verb, path: joinUrl(group.prefix, path), group, action, name: null });
+  /** Routes that a package adds with one call: Auth::routes(), Broadcast::routes(), Mcp::web(). True when it was one of them. */
+  const packaged = (e, scope) => {
+    const after = [];
+    let x = e;
+    while (x?.k === 'mcall') { after.unshift(x); x = x.obj; }
+    if (x?.k !== 'scall' || x.cls.k !== 'name') return false;
+    const facade = /^(?:Illuminate\\Support\\Facades\\|Laravel\\Mcp\\(?:Server\\)?Facades\\)?(Auth|Broadcast|Mcp)$/.exec(php.resolve(scope.file, x.cls.v))?.[1];
+    if (facade === 'Broadcast' && /^(?:routes|channelRoutes|userRoutes)$/.test(x.name)) {
+      if (x.name !== 'userRoutes') broadcast(x, x.args[0]?.e, scope);
+      if (x.name === 'userRoutes') broadcast(x, x.args[0]?.e, scope, '/broadcasting/user-auth');
+      return true;
+    }
+    if (facade === 'Mcp' && x.name === 'web') {
+      let group = scope.group || BARE;
+      for (const c of after) group = apply(group, c, scope);
+      add(x, scope, group, 'POST', text(x.args[0]?.e, scope) ?? '{…}', { k: 'page' });
+      return true;
+    }
+    if (facade !== 'Auth' || x.name !== 'routes') return false;
+    const given = attributesOf(x.args[0]?.e, scope);
+    const wants = (name, otherwise) => given[name] ? !/^(?:false|null|0)$/i.test(String(given[name].v)) : otherwise;
+    const base = 'App\\Http\\Controllers\\Auth\\';
+    const made = (name) => Boolean(php.classOf(base + name, scope.file));
+    const each = (controller, page, list) => { for (const [verb, path, name] of list) add(x, scope, scope.group || BARE, verb, path, { k: 'action', controller: { k: 'str', v: `\\${base}${controller}` }, name, page }); };
+    if (wants('login', true)) each('LoginController', true, [['GET', '/login', 'showLoginForm'], ['POST', '/login', 'login']]);
+    if (wants('logout', true)) each('LoginController', true, [['POST', '/logout', 'logout']]);
+    if (wants('register', true)) each('RegisterController', true, [['GET', '/register', 'showRegistrationForm'], ['POST', '/register', 'register']]);
+    if (wants('reset', true)) {
+      each('ForgotPasswordController', true, [['GET', '/password/reset', 'showLinkRequestForm'], ['POST', '/password/email', 'sendResetLinkEmail']]);
+      each('ResetPasswordController', true, [['GET', '/password/reset/{token}', 'showResetForm'], ['POST', '/password/reset', 'reset']]);
+    }
+    if (wants('confirm', made('ConfirmPasswordController'))) each('ConfirmPasswordController', false, [['GET', '/password/confirm', 'showConfirmForm'], ['POST', '/password/confirm', 'confirm']]);
+    if (wants('verify', false)) each('VerificationController', false, [['GET', '/email/verify', 'show'], ['GET', '/email/verify/{id}/{hash}', 'verify'], ['POST', '/email/resend', 'resend']]);
+    return true;
+  };
   const withRouting = (e, scope) => {
     const each = (x) => x?.k === 'arr' ? x.items.map(i => i.value) : x ? [x] : [];
     const given = (n, name) => argAt(e.args, n, name);
@@ -230,6 +358,9 @@ export function scanLaravel(files, ctx) {
     if (given(0, 'using')?.k === 'fn') return statements(given(0, 'using').body, { ...scope, group: BARE });
     for (const f of each(given(1, 'web'))) runBody(f, scope, inGroup('web'));
     for (const f of each(given(2, 'api'))) runBody(f, scope, inGroup('api', text(e.args.find(a => a.name === 'apiPrefix')?.e, scope) ?? 'api'));
+    const health = text(e.args.find(a => a.name === 'health')?.e, scope);
+    if (health) add(e, scope, BARE, 'GET', health, { k: 'page', away: true });
+    if (e.args.find(a => a.name === 'channels')) broadcast(e, null, { ...scope, group: BARE });
     const then = e.args.find(a => a.name === 'then')?.e;
     if (then) runBody(then, scope, BARE);
     return undefined;
@@ -244,6 +375,11 @@ export function scanLaravel(files, ctx) {
     }
     if (at === -1) return undefined;
     const c = calls[at];
+    // Route::prefix('v2')->get('/x') in a group with the prefix 'api' is /v2/api/x: the prefix is put before the whole
+    if (VERB.test(c.name) && at > 0 && scope.group?.prefix && scope.group.prefix !== '/') {
+      const own = calls.slice(0, at).reduce((g, x) => (x.name === 'prefix' ? apply(g, x, scope) : g), { ...BARE }).prefix;
+      if (own) group = { ...group, prefix: joinUrl(own, scope.group.prefix) };
+    }
     const after = calls.slice(at + 1);
     if (c.name === 'group') {
       const [first, second] = c.args.map(a => a.e);
@@ -304,7 +440,8 @@ export function scanLaravel(files, ctx) {
   const usable = byRel.filter(x => !isTestSource(x.rel));
   for (const { file, rel } of usable) if (/(?:^|\/)bootstrap\/app\.php$/.test(rel)) statements(php.statements(file), { file, cls: null, vars: new Map(), group: null });
   for (const { file, rel } of usable) {
-    if (!/Provider\.php$/.test(rel) || !/\bRoute::|loadRoutesFrom|->routes\(|aliasMiddleware|MiddlewareToGroup/.test(getCode(file) || '')) continue;
+    const code = getCode(file) || '';
+    if (!(/Provider\.php$/.test(rel) || /\bclass\s+\w+\s+extends\s+[\w\\]*Provider\b/.test(code)) || !/\bRoute::|Facades\\Route\b|\b(?:Broadcast|Auth)::(?:routes|userRoutes)|\bMcp::web|loadRoutesFrom|->routes\(|aliasMiddleware|MiddlewareToGroup/.test(code)) continue;
     for (const list of php.classes.values()) for (const c of list) {
       if (c.file !== file) continue;
       const cls = php.classOf(c.full, file);
@@ -417,8 +554,9 @@ export function scanLaravel(files, ctx) {
   const target = (r) => {
     const { action, file, group } = r;
     const byName = (name) => { const full = name.includes('\\') && !group.namespace ? name.replace(/^\\/, '') : name[0] === '\\' ? name.slice(1) : group.namespace ? `${group.namespace}\\${name}` : name; return php.classOf(full, file) || php.classOf(name.replace(/^\\/, ''), file) || ((php.classes.get(name.split('\\').pop().toLowerCase()) || []).length === 1 ? php.classOf(php.classes.get(name.split('\\').pop().toLowerCase())[0].full, file) : null); };
-    const make = (cls, name, label) => ({ cls, name, label, found: cls ? php.methodOf(cls, name) : {} });
+    const make = (cls, name, label) => ({ page: Boolean(action?.page), cls, name, label, found: cls ? php.methodOf(cls, name) : {} });
     if (!action) return {};
+    if (action.k === 'checked') return { page: true, checked: action.by };
     if (action.k === 'page') return { page: true, away: action.away };
     if (action.k === 'fn') return { closure: action };
     if (action.k === 'str' && action.v) {
@@ -457,7 +595,8 @@ export function scanLaravel(files, ctx) {
       else if (run.found?.method) v = caller.handler(run.found.cls.file, run.cls, run.found.method.params, php.bodyOf(run.found.cls.file, run.found.method), r);
       else if (!run.page) v = { state: 'unread' };
       if (v.away && r.method === 'GET') harmless = true;
-      if (v.state === 'stop') state = { auth: 'protected', evidence: 'auth check in the controller' };
+      if (run.checked) state = { auth: 'protected', evidence: run.checked };
+      else if (v.state === 'stop') state = { auth: 'protected', evidence: 'auth check in the controller' };
       else if (v.state === 'late') state = { auth: 'unknown', evidence: `the check in the controller comes after the change on line ${v.line}` };
       else if (v.state === 'maybe') other = other || { auth: 'unknown', evidence: `the controller asks about the caller, but ${v.why}` };
       else if (v.state === 'unread') other = other || { auth: 'unknown', evidence: `the code of ${run.label || 'the controller'} is not in this project` };

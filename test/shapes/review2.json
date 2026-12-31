@@ -6583,6 +6583,7 @@
       "GET /api/status unprotected",
       "GET /api/tickets protected",
       "GET /api/user protected",
+      "GET /up unprotected",
       "POST /api/tickets protected"
     ]
   },

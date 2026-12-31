@@ -702,7 +702,7 @@
   },
   {
     "name": "symfony: rules written in PHP",
-    "want": "unknown",
+    "want": "protected",
     "files": {
       "src/Controller/OrderController.php": [
         "<?php",
@@ -730,8 +730,7 @@
       ]
     },
     "result": [
-      "POST /orders/{id} unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /orders/{id} protected"
     ]
   },
   {
@@ -817,6 +816,891 @@
     "result": [
       "POST /orders/{id} unprotected",
       "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: PHP routes behind an imported prefix",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use App\\Controller\\OrderController;",
+        "use Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;",
+        "return static function (RoutingConfigurator $routes): void {",
+        "    $routes->import('routes_extra/orders.php')->prefix('/admin');",
+        "};"
+      ],
+      "config/routes_extra/orders.php": [
+        "<?php",
+        "use App\\Controller\\OrderController;",
+        "use Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;",
+        "return static function (RoutingConfigurator $routes): void {",
+        "    $routes->add('order_save', '/orders/{id}')->controller([OrderController::class, 'save'])->methods(['POST']);",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /admin/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: PHP routes with no prefix",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use App\\Controller\\OrderController;",
+        "use Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;",
+        "return static function (RoutingConfigurator $routes): void {",
+        "    $routes->add('order_save', '/orders/{id}')->controller([OrderController::class, 'save'])->methods(['POST']);",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: PHP routes, the prefix of the collection is set last",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use App\\Controller\\OrderController;",
+        "use Symfony\\Component\\Routing\\Loader\\Configurator\\RoutingConfigurator;",
+        "return static function (RoutingConfigurator $routes): void {",
+        "    $orders = $routes->collection('order_');",
+        "    $orders->add('save', '/orders/{id}')->controller([OrderController::class, 'save'])->methods(['POST']);",
+        "    $orders->prefix('/admin');",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /admin/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: routes as a PHP array",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "return ['order_save' => ['path' => '/admin/orders/{id}', 'controller' => [App\\Controller\\OrderController::class, 'save'], 'methods' => ['POST']]];"
+      ]
+    },
+    "result": [
+      "POST /admin/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: a YAML file imports a YAML file with a prefix",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }"
+      ],
+      "config/routes.yaml": [
+        "extra:",
+        "    resource: routes_extra/orders.yaml",
+        "    prefix: /admin"
+      ],
+      "config/routes_extra/orders.yaml": [
+        "order_save:",
+        "    path: /orders/{id}",
+        "    controller: App\\Controller\\OrderController::save",
+        "    methods: [POST]"
+      ]
+    },
+    "result": [
+      "POST /admin/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: a route that only exists in dev",
+    "want": "no AUTH-002",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    ",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/routes.yaml": [
+        "when@dev:",
+        "    order_save:",
+        "        path: /orders/{id}",
+        "        controller: App\\Controller\\OrderController::save",
+        "        methods: [POST]"
+      ]
+    },
+    "result": []
+  },
+  {
+    "name": "symfony: the same controllers imported again without the prefix",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }"
+      ],
+      "config/routes.yaml": [
+        "a:",
+        "    resource: ../src/Controller/",
+        "    type: attribute",
+        "    prefix: /admin",
+        "b:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: the same controllers imported twice under two names",
+    "want": "mixed",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }"
+      ],
+      "config/routes.yaml": [
+        "a:",
+        "    resource: ../src/Controller/",
+        "    type: attribute",
+        "    prefix: /admin",
+        "b:",
+        "    resource: ../src/Controller/",
+        "    type: attribute",
+        "    name_prefix: open_"
+      ]
+    },
+    "result": [
+      "POST /admin/orders/{id} protected",
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: a parameter in the rule and in the prefix",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: \"^/%app.back%\", roles: ROLE_ADMIN }"
+      ],
+      "config/services.yaml": [
+        "parameters:",
+        "    app.back: '%env(BACK)%'",
+        "    env(BACK): backoffice"
+      ],
+      "config/routes.yaml": [
+        "a:",
+        "    resource: ../src/Controller/",
+        "    type: attribute",
+        "    prefix: '/%app.back%'"
+      ]
+    },
+    "result": [
+      "POST /backoffice/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: enabled_locales limits {_locale}",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/{_locale}/orders/{id}', methods: ['POST'])]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: '^/(en|de)/orders', roles: ROLE_USER }"
+      ],
+      "config/packages/translation.yaml": [
+        "framework:",
+        "    enabled_locales: [en, de]"
+      ]
+    },
+    "result": [
+      "POST /{_locale}/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: a locale that the rule does not know",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/{_locale}/orders/{id}', methods: ['POST'])]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: '^/(en|de)/orders', roles: ROLE_USER }"
+      ]
+    },
+    "result": [
+      "POST /{_locale}/orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "symfony: annotations in the comment",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    /**",
+        "     * @Route(\"/orders/{id}\", methods={\"POST\"})",
+        "     * @IsGranted(\"ROLE_USER\")",
+        "     */",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: a route annotation without a check",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    /**",
+        "     * @Route(\"/orders/{id}\", methods={\"POST\"})",
+        "     */",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: FOSRest attributes",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use FOS\\RestBundle\\Controller\\Annotations as Rest;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Rest\\Post('/orders/{id}')]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: IsGranted with an expression",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    #[IsGranted(new Expression(\"is_granted('edit', 'order')\"))]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "src/Security/OrderVoter.php": [
+        "<?php",
+        "namespace App\\Security;",
+        "class OrderVoter extends Voter",
+        "{",
+        "    protected function supports(string $attribute, mixed $subject): bool { return in_array($attribute, $this->names->all()); }",
+        "    protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token): bool",
+        "    {",
+        "        $user = $token->getUser();",
+        "        if (!$user instanceof User) {",
+        "            return false;",
+        "        }",
+        "        return $this->roles->allows($user, $attribute);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: a voter that lets everybody in",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    #[IsGranted(new Expression(\"is_granted('edit', 'order')\"))]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "src/Security/OrderVoter.php": [
+        "<?php",
+        "namespace App\\Security;",
+        "class OrderVoter extends Voter",
+        "{",
+        "    protected function supports(string $attribute, mixed $subject): bool { return in_array($attribute, $this->names->all()); }",
+        "    protected function voteOnAttribute(string $attribute, mixed $subject, TokenInterface $token): bool",
+        "    {",
+        "        $user = $token->getUser();",
+        "        if ($attribute === 'edit') return true;",
+        "        return $this->roles->allows($user, $attribute);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "symfony: security.php with an array of rules",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.php": [
+        "<?php",
+        "return static function (ContainerConfigurator $container): void {",
+        "    $container->extension('security', ['firewalls' => ['main' => ['lazy' => true]], 'access_control' => [['path' => '^/orders', 'roles' => 'ROLE_USER']]]);",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "symfony: security.php opens the path first",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.php": [
+        "<?php",
+        "return static function (SecurityConfig $security): void {",
+        "    $security->accessControl()->path('^/orders')->roles(['PUBLIC_ACCESS']);",
+        "    $security->accessControl()->path('^/')->roles(['ROLE_USER']);",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: security.php with a firewall that is off",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.php": [
+        "<?php",
+        "return static function (SecurityConfig $security): void {",
+        "    $security->firewall('hooks')->pattern('^/orders')->security(false);",
+        "    $security->accessControl()->path('^/')->roles(['ROLE_USER']);",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "symfony: security.php with rules that come from code",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.php": [
+        "<?php",
+        "return static function (ContainerConfigurator $container): void {",
+        "    $container->extension('security', rulesOf($container));",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "symfony: security.php with rules in a loop",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "use Symfony\\Component\\ExpressionLanguage\\Expression;",
+        "class OrderController extends AbstractController",
+        "{",
+        "    #[Route('/orders/{id}', methods: ['POST'])]",
+        "    public function save(EntityManagerInterface $em, int $id)",
+        "    {",
+        "        $em->flush();",
+        "        return $this->json(1);",
+        "    }",
+        "}"
+      ],
+      "config/packages/security.php": [
+        "<?php",
+        "return static function (SecurityConfig $security): void {",
+        "    foreach (OPEN_PATHS as $path) $security->accessControl()->path($path)->roles(['PUBLIC_ACCESS']);",
+        "    $security->accessControl()->path('^/')->roles(['ROLE_USER']);",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "symfony: a Sylius resource in the back office",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\"}}"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main: { lazy: true }",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }"
+      ],
+      "config/routes.yaml": [
+        "app_admin_brand:",
+        "    resource: |",
+        "        alias: app.brand",
+        "        section: admin",
+        "        only: [create]",
+        "    type: sylius.resource",
+        "    prefix: /admin"
+      ],
+      "src/Kernel.php": [
+        "<?php",
+        "namespace App;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Kernel\\MicroKernelTrait;",
+        "use Symfony\\Component\\HttpKernel\\Kernel as BaseKernel;",
+        "class Kernel extends BaseKernel { use MicroKernelTrait; }"
+      ]
+    },
+    "result": [
+      "GET /admin/brands/new protected",
+      "POST /admin/brands/new protected"
     ]
   }
 ]
