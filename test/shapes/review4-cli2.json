@@ -1,0 +1,244 @@
+[
+  {
+    "name": "Express, an empty guard whose next is called done",
+    "want": "unknown",
+    "files": {
+      "auth.js": [
+        "const jwt = require('jsonwebtoken');",
+        "exports.requireAuth = (req, res, done) => {",
+        "  done();",
+        "};",
+        ""
+      ],
+      "app.js": [
+        "const { requireAuth } = require('./auth');",
+        "const app = require('express')();",
+        "app.delete('/x/:id', requireAuth, remove);",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /x/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Express, an empty guard whose next is called callback",
+    "want": "unknown",
+    "files": {
+      "auth.js": [
+        "const jwt = require('jsonwebtoken');",
+        "exports.requireAuth = (req, res, callback) => {",
+        "  req.user = { id: 1 };",
+        "  callback();",
+        "};",
+        ""
+      ],
+      "app.js": [
+        "const { requireAuth } = require('./auth');",
+        "const app = require('express')();",
+        "app.delete('/x/:id', requireAuth, remove);",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /x/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Express, a guard whose next is called done has a way around it",
+    "want": "unknown",
+    "files": {
+      "auth.js": [
+        "const jwt = require('jsonwebtoken');",
+        "exports.requireAuth = (req, res, done) => {",
+        "  if (req.query.debug) return done();",
+        "  if (!req.user) return res.status(401).end();",
+        "  done();",
+        "};",
+        ""
+      ],
+      "app.js": [
+        "const { requireAuth } = require('./auth');",
+        "const app = require('express')();",
+        "app.delete('/x/:id', requireAuth, remove);",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /x/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "ordinary, Express, a guard whose next is called done answers 401",
+    "want": "protected",
+    "files": {
+      "auth.js": [
+        "const jwt = require('jsonwebtoken');",
+        "exports.requireAuth = (req, res, done) => {",
+        "  if (!req.user) return res.status(401).end();",
+        "  done();",
+        "};",
+        ""
+      ],
+      "app.js": [
+        "const { requireAuth } = require('./auth');",
+        "const app = require('express')();",
+        "app.delete('/x/:id', requireAuth, remove);",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /x/:id protected"
+    ]
+  },
+  {
+    "name": "ordinary, Express, a guard whose next is called done verifies a token",
+    "want": "protected",
+    "files": {
+      "auth.js": [
+        "const jwt = require('jsonwebtoken');",
+        "exports.requireAuth = (req, res, done) => {",
+        "  try {",
+        "    req.user = jwt.verify(req.headers.authorization, process.env.SECRET);",
+        "    done();",
+        "  } catch (e) {",
+        "    res.status(401).end();",
+        "  }",
+        "};",
+        ""
+      ],
+      "app.js": [
+        "const { requireAuth } = require('./auth');",
+        "const app = require('express')();",
+        "app.delete('/x/:id', requireAuth, remove);",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /x/:id protected"
+    ]
+  },
+  {
+    "name": "ordinary, Express, a guard whose next is called done hands on an error",
+    "want": "protected",
+    "files": {
+      "auth.js": [
+        "const jwt = require('jsonwebtoken');",
+        "exports.requireAuth = (req, res, done) => {",
+        "  if (!req.user) return done(createError(401));",
+        "  done();",
+        "};",
+        ""
+      ],
+      "app.js": [
+        "const { requireAuth } = require('./auth');",
+        "const app = require('express')();",
+        "app.delete('/x/:id', requireAuth, remove);",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /x/:id protected"
+    ]
+  },
+  {
+    "name": "ordinary, Express, a guard that hands next an error for a guest",
+    "want": "protected",
+    "files": {
+      "auth.js": [
+        "const jwt = require('jsonwebtoken');",
+        "exports.requireAuth = (req, res, next) => {",
+        "  if (!req.user) return next(new UnauthorizedError());",
+        "  next();",
+        "};",
+        ""
+      ],
+      "app.js": [
+        "const { requireAuth } = require('./auth');",
+        "const app = require('express')();",
+        "app.delete('/x/:id', requireAuth, remove);",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /x/:id protected"
+    ]
+  },
+  {
+    "name": "ordinary, Express, a guard that hands next an error in a block",
+    "want": "protected",
+    "files": {
+      "auth.js": [
+        "const jwt = require('jsonwebtoken');",
+        "exports.requireAuth = (req, res, next) => {",
+        "  if (!req.user) {",
+        "    next(createError(401));",
+        "    return;",
+        "  }",
+        "  next();",
+        "};",
+        ""
+      ],
+      "app.js": [
+        "const { requireAuth } = require('./auth');",
+        "const app = require('express')();",
+        "app.delete('/x/:id', requireAuth, remove);",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /x/:id protected"
+    ]
+  },
+  {
+    "name": "Express, a guard that sends a guest on to the next route",
+    "want": "unknown",
+    "files": {
+      "auth.js": [
+        "const jwt = require('jsonwebtoken');",
+        "exports.requireAuth = (req, res, next) => {",
+        "  if (!req.user) return next('route');",
+        "  next();",
+        "};",
+        ""
+      ],
+      "app.js": [
+        "const { requireAuth } = require('./auth');",
+        "const app = require('express')();",
+        "app.delete('/x/:id', requireAuth, remove);",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /x/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Express, a guard that logs a guest and goes on",
+    "want": "unknown",
+    "files": {
+      "auth.js": [
+        "const jwt = require('jsonwebtoken');",
+        "exports.requireAuth = (req, res, next) => {",
+        "  if (!req.user) return next(count(req));",
+        "  next();",
+        "};",
+        ""
+      ],
+      "app.js": [
+        "const { requireAuth } = require('./auth');",
+        "const app = require('express')();",
+        "app.delete('/x/:id', requireAuth, remove);",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /x/:id unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  }
+]
