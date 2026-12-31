@@ -1,0 +1,1315 @@
+[
+  {
+    "name": "AdonisJS: a route with no middleware",
+    "want": "unprotected",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.post('/orders', [OrdersController, 'store'])"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "AdonisJS: a route that uses middleware.auth()",
+    "want": "protected",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.post('/orders', [OrdersController, 'store']).use(middleware.auth())"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "AdonisJS: a group that uses it, with a prefix",
+    "want": "protected",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.group(() => {",
+        "  router.post('/orders', [OrdersController, 'store'])",
+        "}).prefix('/api').use([middleware.auth({ guards: ['web'] })])"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "AdonisJS: silent auth lets everybody in",
+    "want": "unprotected",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.post('/orders', [OrdersController, 'store']).use(middleware.silentAuth())"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "AdonisJS: a page for guests is not guarded",
+    "want": "unprotected",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.post('/orders', [OrdersController, 'store']).use(middleware.guest())"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "AdonisJS: a route next to the guarded group",
+    "want": "mixed",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.group(() => {",
+        "  router.get('/me', async ({ auth }) => auth.user)",
+        "}).use(middleware.auth())",
+        "",
+        "router.post('/orders', [OrdersController, 'store'])"
+      ]
+    },
+    "result": [
+      "GET /me protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "AdonisJS: a resource, guarded for some actions",
+    "want": "unprotected",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.resource('orders', OrdersController).only(['store']).use(['destroy'], middleware.auth())"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "AdonisJS: a resource, guarded for this action",
+    "want": "protected",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.resource('orders', OrdersController).only(['store']).use(['store'], middleware.auth())"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "AdonisJS: the controller asks",
+    "want": "protected",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    const user = auth.getUserOrFail()",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.post('/orders', [OrdersController, 'store'])"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "AdonisJS: the controller asks the bouncer",
+    "want": "protected",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    await bouncer.with('OrderPolicy').authorize('create')",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.post('/orders', [OrdersController, 'store'])"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "AdonisJS: the controller only looks",
+    "want": "unprotected",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    await auth.check()",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.post('/orders', [OrdersController, 'store'])"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "AdonisJS: the controller turns away who has no user",
+    "want": "protected",
+    "files": {
+      "start/kernel.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "",
+        "export const middleware = router.named({",
+        "  auth: () => import('#middleware/auth_middleware'),",
+        "  silentAuth: () => import('#middleware/silent_auth_middleware'),",
+        "  guest: () => import('#middleware/guest_middleware'),",
+        "})"
+      ],
+      "app/middleware/auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class AuthMiddleware {",
+        "  redirectTo = '/login'",
+        "",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    await ctx.auth.authenticateUsing(options.guards, { loginRoute: this.redirectTo })",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/silent_auth_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class SilentAuthMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn) {",
+        "    await ctx.auth.check()",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/middleware/guest_middleware.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import type { NextFn } from '@adonisjs/core/types/http'",
+        "",
+        "export default class GuestMiddleware {",
+        "  async handle(ctx: HttpContext, next: NextFn, options: { guards?: string[] } = {}) {",
+        "    for (const guard of options.guards || [ctx.auth.defaultGuard]) {",
+        "      if (await ctx.auth.use(guard).check()) return ctx.response.redirect('/', true)",
+        "    }",
+        "    return next()",
+        "  }",
+        "}"
+      ],
+      "app/controllers/orders_controller.ts": [
+        "import type { HttpContext } from '@adonisjs/core/http'",
+        "import Order from '#models/order'",
+        "",
+        "export default class OrdersController {",
+        "  async store({ request, auth, response, bouncer }: HttpContext) {",
+        "    if (!auth.user) return response.unauthorized({ error: 'Sign in first' })",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import router from '@adonisjs/core/services/router'",
+        "import { middleware } from '#start/kernel'",
+        "const OrdersController = () => import('#controllers/orders_controller')",
+        "",
+        "router.post('/orders', [OrdersController, 'store'])"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "AdonisJS: version 5, named middleware",
+    "want": "protected",
+    "files": {
+      "start/kernel.ts": [
+        "import Server from '@ioc:Adonis/Core/Server'",
+        "",
+        "Server.middleware.registerNamed({",
+        "  auth: () => import('App/Middleware/Auth'),",
+        "})"
+      ],
+      "app/Middleware/Auth.ts": [
+        "import { AuthenticationException } from '@adonisjs/auth/build/standalone'",
+        "import type { HttpContextContract } from '@ioc:Adonis/Core/HttpContext'",
+        "",
+        "export default class AuthMiddleware {",
+        "  protected async authenticate(auth: HttpContextContract['auth'], guards: any[]) {",
+        "    let guardLastAttempted: string | undefined",
+        "    for (let guard of guards) {",
+        "      guardLastAttempted = guard",
+        "      if (await auth.use(guard).check()) {",
+        "        auth.defaultGuard = guard",
+        "        return true",
+        "      }",
+        "    }",
+        "    throw new AuthenticationException('Unauthorized access', 'E_UNAUTHORIZED_ACCESS', guardLastAttempted, '/login')",
+        "  }",
+        "",
+        "  public async handle({ auth }: HttpContextContract, next: () => Promise<void>, customGuards: any[]) {",
+        "    const guards = customGuards.length ? customGuards : [auth.name]",
+        "    await this.authenticate(auth, guards)",
+        "    await next()",
+        "  }",
+        "}"
+      ],
+      "app/Controllers/Http/OrdersController.ts": [
+        "import Order from 'App/Models/Order'",
+        "",
+        "export default class OrdersController {",
+        "  public async store({ request }) {",
+        "    return Order.create(request.all())",
+        "  }",
+        "}"
+      ],
+      "start/routes.ts": [
+        "import Route from '@ioc:Adonis/Core/Route'",
+        "",
+        "Route.group(() => {",
+        "  Route.post('/orders', 'OrdersController.store')",
+        "}).prefix('/api').middleware('auth:api')"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "routing-controllers: a controller that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import { Body, JsonController, Post } from 'routing-controllers'",
+        "",
+        "@JsonController('/orders')",
+        "export class OrdersController {",
+        "  @Post('/')",
+        "  create(@Body() body: any) {",
+        "    return orders.create(body)",
+        "  }",
+        "}"
+      ],
+      "src/app.ts": [
+        "import { createExpressServer } from 'routing-controllers'",
+        "",
+        "createExpressServer({ routePrefix: '/api', controllers: [__dirname + '/*.ts'] }).listen(3000)"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "routing-controllers: @Authorized() on the class",
+    "want": "protected",
+    "files": {
+      "src/orders.ts": [
+        "import { Authorized, Body, JsonController, Post } from 'routing-controllers'",
+        "",
+        "@Authorized()",
+        "@JsonController('/orders')",
+        "export class OrdersController {",
+        "  @Post('/')",
+        "  create(@Body() body: any) {",
+        "    return orders.create(body)",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "routing-controllers: a middleware class",
+    "want": "protected",
+    "files": {
+      "src/orders.ts": [
+        "import { Body, JsonController, Post, UseBefore } from 'routing-controllers'",
+        "import { AuthMiddleware } from './auth'",
+        "",
+        "@JsonController('/orders')",
+        "@UseBefore(AuthMiddleware)",
+        "export class OrdersController {",
+        "  @Post('/')",
+        "  create(@Body() body: any) {",
+        "    return orders.create(body)",
+        "  }",
+        "}"
+      ],
+      "src/auth.ts": [
+        "import jwt from 'jsonwebtoken'",
+        "import { ExpressMiddlewareInterface } from 'routing-controllers'",
+        "",
+        "export class AuthMiddleware implements ExpressMiddlewareInterface {",
+        "  use(req: any, res: any, next: (err?: any) => any) {",
+        "    try {",
+        "      req.user = jwt.verify(req.headers.authorization, process.env.JWT_SECRET)",
+        "    } catch {",
+        "      return res.status(401).json({ error: 'Unauthorized' })",
+        "    }",
+        "    next()",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "routing-controllers: a middleware class that only logs",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import { Body, JsonController, Post, UseBefore } from 'routing-controllers'",
+        "import { AuditMiddleware } from './audit'",
+        "",
+        "@JsonController('/orders')",
+        "@UseBefore(AuditMiddleware)",
+        "export class OrdersController {",
+        "  @Post('/')",
+        "  create(@Body() body: any) {",
+        "    return orders.create(body)",
+        "  }",
+        "}"
+      ],
+      "src/audit.ts": [
+        "export class AuditMiddleware {",
+        "  use(req: any, res: any, next: (err?: any) => any) {",
+        "    log.info(req.method, req.url, req.user?.id)",
+        "    next()",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "routing-controllers: the current user is required",
+    "want": "protected",
+    "files": {
+      "src/orders.ts": [
+        "import { Body, CurrentUser, JsonController, Post } from 'routing-controllers'",
+        "",
+        "@JsonController('/orders')",
+        "export class OrdersController {",
+        "  @Post('/')",
+        "  create(@CurrentUser({ required: true }) user: User, @Body() body: any) {",
+        "    return orders.create({ ...body, userId: user.id })",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Ts.ED: a controller that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import { Controller } from '@tsed/di'",
+        "import { BodyParams } from '@tsed/platform-params'",
+        "import { Post } from '@tsed/schema'",
+        "",
+        "@Controller('/orders')",
+        "export class OrdersController {",
+        "  @Post('/')",
+        "  create(@BodyParams() body: any) {",
+        "    return orders.create(body)",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Ts.ED: a decorator of the project made of others",
+    "want": "protected",
+    "files": {
+      "src/orders.ts": [
+        "import { Controller } from '@tsed/di'",
+        "import { BodyParams } from '@tsed/platform-params'",
+        "import { Post } from '@tsed/schema'",
+        "import { Private } from './private'",
+        "",
+        "@Controller('/orders')",
+        "export class OrdersController {",
+        "  @Post('/')",
+        "  @Private()",
+        "  create(@BodyParams() body: any) {",
+        "    return orders.create(body)",
+        "  }",
+        "}"
+      ],
+      "src/private.ts": [
+        "import { useDecorators } from '@tsed/core'",
+        "import { Authenticate } from '@tsed/passport'",
+        "import { Returns } from '@tsed/schema'",
+        "",
+        "export function Private() {",
+        "  return useDecorators(Authenticate('jwt'), Returns(401))",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "LoopBack: a controller that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import {post, requestBody} from '@loopback/rest';",
+        "",
+        "export class OrderController {",
+        "  @post('/orders')",
+        "  async create(@requestBody() order: object) {",
+        "    return this.orders.create(order);",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "LoopBack: @authenticate on the class",
+    "want": "protected",
+    "files": {
+      "src/orders.ts": [
+        "import {authenticate} from '@loopback/authentication';",
+        "import {post, requestBody} from '@loopback/rest';",
+        "",
+        "@authenticate('jwt')",
+        "export class OrderController {",
+        "  @post('/orders')",
+        "  async create(@requestBody() order: object) {",
+        "    return this.orders.create(order);",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "LoopBack: @authenticate.skip() on the method",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import {authenticate} from '@loopback/authentication';",
+        "import {post, requestBody} from '@loopback/rest';",
+        "",
+        "@authenticate('jwt')",
+        "export class OrderController {",
+        "  @authenticate.skip()",
+        "  @post('/orders')",
+        "  async create(@requestBody() order: object) {",
+        "    return this.orders.create(order);",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "tsoa: a controller that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import { Body, Controller, Post, Route } from 'tsoa';",
+        "",
+        "@Route('orders')",
+        "export class OrdersController extends Controller {",
+        "  @Post()",
+        "  public async create(@Body() body: NewOrder): Promise<Order> {",
+        "    return orders.create(body);",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "tsoa: @Security on the method",
+    "want": "protected",
+    "files": {
+      "src/orders.ts": [
+        "import { Body, Controller, Post, Route, Security } from 'tsoa';",
+        "",
+        "@Route('orders')",
+        "export class OrdersController extends Controller {",
+        "  @Security('jwt', ['orders:write'])",
+        "  @Post('{id}')",
+        "  public async create(@Body() body: NewOrder): Promise<Order> {",
+        "    return orders.create(body);",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/:id protected"
+    ]
+  },
+  {
+    "name": "tsoa: @NoSecurity on the method",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import { Body, Controller, NoSecurity, Post, Route, Security } from 'tsoa';",
+        "",
+        "@Route('orders')",
+        "@Security('jwt')",
+        "export class OrdersController extends Controller {",
+        "  @NoSecurity()",
+        "  @Post()",
+        "  public async create(@Body() body: NewOrder): Promise<Order> {",
+        "    return orders.create(body);",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Inversify: a middleware of the controller",
+    "want": "protected",
+    "files": {
+      "src/orders.ts": [
+        "import { controller, httpPost } from 'inversify-express-utils';",
+        "import { requireUser } from './auth';",
+        "",
+        "@controller('/orders', requireUser)",
+        "export class OrdersController {",
+        "  @httpPost('/')",
+        "  public create(req: Request) {",
+        "    return orders.create(req.body);",
+        "  }",
+        "}"
+      ],
+      "src/auth.ts": [
+        "import jwt from 'jsonwebtoken';",
+        "",
+        "export function requireUser(req, res, next) {",
+        "  try {",
+        "    req.user = jwt.verify(req.headers.authorization, process.env.JWT_SECRET);",
+        "    next();",
+        "  } catch {",
+        "    res.status(401).end();",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "Inversify: a controller that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import { controller, httpPost } from 'inversify-express-utils';",
+        "",
+        "@controller('/orders')",
+        "export class OrdersController {",
+        "  @httpPost('/')",
+        "  public create(req: Request) {",
+        "    return orders.create(req.body);",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  }
+]

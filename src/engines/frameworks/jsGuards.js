@@ -884,5 +884,8 @@ export function createJsGuards(project, { packages = () => null, identities = ca
   };
   const judged = (file, from, to) => ({ ...expression(file, from, to), label: label(file, from, to), line: lineAt(getCode(file), from), file });
 
-  return { argument, handler, hook, body, names, all, extraAuth, isAuthName };
+  /** Judges fn as a middleware that is given (context, next), for the method of a class. */
+  const asMiddleware = (file, fn, { more = [] } = {}) => middlewareFunction(file, fn, 0, more);
+
+  return { argument, handler, hook, asMiddleware, body, names, all, extraAuth, isAuthName };
 }
