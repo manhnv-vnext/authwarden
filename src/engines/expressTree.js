@@ -866,7 +866,7 @@ function buildTree(project, routedElsewhere) {
           const id = skel.slice(...item).match(/^[A-Za-z_$][\w$]*$/);
           if (id) mountedNames.get(file).add(id[0]);
           const around = v.wrapped ? [guard(item)].filter(g => g.state !== 'open' && g.state !== 'other') : [];
-          for (const p of paths || ['']) node.events.push({ type: 'mount', at, prefix: p.replace(/\/?\*$/, ''), child: v.node, guards: isTestSource(relOf(file)) ? [] : [...before, ...around], pos, from: file });
+          for (const p of paths || ['']) node.events.push({ type: 'mount', at, prefix: p.replace(/\/?\*$/, ''), child: v.node, guards: isTestSource(relOf(file)) ? [] : [...before, ...around].map(g => ({ ...g, below: (x) => x })), pos, from: file });
           continue;
         }
         const g = guard(item);
@@ -880,7 +880,7 @@ function buildTree(project, routedElsewhere) {
         const key = `${skel.slice(...item)}|${paths}|${run.places.map(p => p.scope)}|${run.only}`;
         if ((node.uses ||= new Set()).has(key) || isTestSource(relOf(file))) continue;
         node.uses.add(key);
-        node.events.push({ type: 'use', at, guard: g, pos, covers: unread ? () => null : paths ? (p) => paths.some(x => prefixCovers(x, p, { caseInsensitive: true })) || (paths.some(x => /^\/?:\w+\//.test(x) && prefixCovers(x.replace(/^\/?:\w+/, ''), p, { caseInsensitive: true })) ? null : false) : null });
+        node.events.push({ type: 'use', at, guard: g, pos, below: (p) => p.slice((paths || []).map(x => x.replace(/\/\*?$/, '')).find(x => prefixCovers(x, p, { caseInsensitive: true }))?.length || 0) || '/', covers: unread ? () => null : paths ? (p) => paths.some(x => prefixCovers(x, p, { caseInsensitive: true })) || (paths.some(x => /^\/?:\w+\//.test(x) && prefixCovers(x.replace(/^\/?:\w+/, ''), p, { caseInsensitive: true })) ? null : false) : null });
       }
     }
   };

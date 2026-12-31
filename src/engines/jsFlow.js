@@ -342,7 +342,7 @@ function follow(o) {
       const last = parts.at(-1);
       if (n === parts.length) return v;
       if (v === 'caller') return FAIL_PART.test(last) ? 'fails' : 'caller';
-      if (/^(?:raw|given|fails|path|dev)$/.test(v)) return v;
+      if (/^(?:raw|given|fails|path|dev)$/.test(v) || (v === 'empty' && o.empty?.includes(parts[0]))) return v;
       break;
     }
     if (parts.some(p => /^(?:NODE_ENV|APP_ENV|DEV|PROD|__DEV__|is_?(?:dev|prod|test|local)\w*)$/i.test(p))) return 'dev';
@@ -410,7 +410,7 @@ function follow(o) {
     // role === 'admin', token === process.env.API_KEY
     const literal = (t) => /^(?:['"`][^$]*['"`]|\d+)$/.test(t);
     // A proof needs a kept secret on one side: not a header compared with a cookie, or a form token with the session
-    if (o.strict && l !== 'caller' && r !== 'caller' && !/^(?:path|method|dev)$/.test(l + r)) {
+    if (o.strict && l !== 'caller' && r !== 'caller' && ![l, r].some(v => /^(?:path|method|dev)$/.test(v))) {
       const kept = (v, t) => v !== 'raw' && !literal(t) && COMPARES_SECRET.test(t) && /\benv\b|config|settings|secret|expected|hash|digest|signature|(?<![a-z])[A-Z_]{3,}(?![a-z])/.test(t);
       return !NOT_AN_IDENTITY.test(left + right) && !literal(left) && !literal(right) && l !== 'fails' && r !== 'fails' && (kept(l, left) || kept(r, right)) ? flip([KNOWN, 0]) : [0, 0];
     }

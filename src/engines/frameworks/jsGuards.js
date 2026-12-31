@@ -632,10 +632,10 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       patterns.push(...list.filter(Boolean).map(asPattern));
     }
     const inner = verdict.covers;
-    return { ...verdict, covers: (path) => {
+    return { ...verdict, covers: (path, below) => {
       if (patterns.some(p => p.test(path))) return false;
       if (!complete) return null;
-      return inner ? inner(path) ?? (inner.byList ? true : null) : true;
+      return inner ? inner(path, below) ?? (inner.byList ? true : null) : true;
     } };
   };
 
@@ -801,12 +801,13 @@ export function createJsGuards(project, { packages = () => null, identities = ca
             const inner = all(args.filter(([a]) => functionAt(skel, a)).map(([a, b]) => expression(file, a, b, depth + 1, more)));
             if (inner.state !== 'open') return inner;
           }
-          // requireAuth(false), of a function that checks `if (required && !req.user)`
+          // requireAuth(false), of a function that checks `if (required && !req.user)`; requireRole() of requireRole(...roles)
+          const made = verdict.state === 'checked' ? (value.method ? methodAt : functionAt)(getSkeleton(value.file), value.from) : null;
+          const params = made ? paramsOf(getSkeleton(value.file), made) : [];
           const off = verdict.state === 'checked' ? args.flatMap(([a, b], i) => /^(?:false|null|undefined|0)$/.test(skel.slice(a, b).trim()) ? [i] : []) : [];
-          const fn = off.length ? (value.method ? methodAt : functionAt)(getSkeleton(value.file), value.from) : null;
-          if (fn) {
-            switchedOff = off.map(i => paramsOf(getSkeleton(value.file), fn)[i]).filter(Boolean);
-            const other = middlewareFunction(value.file, fn, depth + 1, more);
+          switchedOff = [...off.map(i => params[i]), ...(params.at(-1)?.startsWith('...') && args.length < params.length ? [params.at(-1).slice(3)] : [])].filter(Boolean);
+          if (switchedOff.length) {
+            const other = middlewareFunction(value.file, made, depth + 1, more);
             switchedOff = [];
             if (other.state !== 'checked') return { ...other, state: 'partly', doubted: true, where: value.file === file ? null : relOf(value.file) };
           }
@@ -819,7 +820,12 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       return all(args.map(([a, b]) => expression(file, a, b, depth + 1, more)));
     }
     if (NOT_AUTH_MIDDLEWARE.test(text)) return { state: 'open' };
-    if (isAuthName(callee)) return { state: 'checked', unless: unlessPaths(own), byName: true };
+    if (isAuthName(callee)) {
+      // module.exports = makeAuth(): the project has it, and what it does could not be read
+      const home = names.bindingsOf(file).get(first);
+      if (home) return { state: 'partly', doubted: true, where: relOf(home.file), unless: unlessPaths(own), why: `what ${callee} does could not be read in ${relOf(home.file)}` };
+      return { state: 'checked', unless: unlessPaths(own), byName: true };
+    }
     return { state: 'other' };
   };
 

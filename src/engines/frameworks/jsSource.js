@@ -488,6 +488,10 @@ export function jsNames(project) {
       const from = whole.index + whole[0].length;
       const spec = code.slice(from).match(/^require\s*\(\s*['"]([^'"]+)['"]\s*\)\s*(?:;|\n|$)/);
       if (spec) return declaration(resolver.resolveSpec(file, spec[1]), name, Infinity, depth + 1);
+      // const mw = { requireAuth }; module.exports = mw;
+      const id = skel.slice(from).match(/^([A-Za-z_$][\w$]*)[ \t]*(?:;|$|\r?\n(?!\s*[.?([]))/);
+      const kept = id && !/^(?:module|exports)$/.test(id[1]) ? findValue(file, `${id[1]}.${name}`, Infinity) : null;
+      if (kept) return kept;
       const p = skel[from] === '{' ? property(skel, code, from, name) : null;
       if (p && !p.method) {
         const loaded = code.slice(p.from, p.to).match(/^require\s*\(\s*['"]([^'"]+)['"]\s*\)\s*$/);

@@ -11,6 +11,7 @@ import { comesBefore, runsWith } from './jsRuns.js';
  *   { type: 'mount', at, prefix, child, guards }   child: another node; `whole`: it gets the whole path, not the rest
  *
  * node: { file, prefix, events, ordered, loose }
+ *            below(path below the node) -> what req.path says there, for Express, which takes off the mount path
  *   ordered  middleware covers only what is registered after it (false: everything on the router)
  *   late     its routes get the middleware that is added after them as well, routers mounted on it do not
  *   loose    the router is a view of its parent: middleware added to the parent later counts as well
@@ -43,7 +44,7 @@ export function walkRouters(nodes, visit, limit = 20000, runs = null) {
       return list;
     };
     for (const e of node.events) {
-      if (e.type === 'use') own.push({ ...e.guard, at: e.at, scope: base, matches: e.covers, conditional: e.conditional, pos: e.pos || {}, run: runOf(e) });
+      if (e.type === 'use') own.push({ ...e.guard, at: e.at, scope: base, matches: e.covers, below: e.below, conditional: e.conditional, pos: e.pos || {}, run: runOf(e) });
     }
     for (const e of node.events) {
       if (--budget <= 0) return;
@@ -76,14 +77,12 @@ export function stateOf(path, method, guards, handler, { file, base = '' } = {})
   for (const g of guards) {
     if (g.state === 'open') continue;
     let applies = true;
-    if (g.matches) {
-      // The middleware's own path pattern is relative to the router it was added to
-      const local = g.scope && g.scope !== '/' && path.startsWith(g.scope) ? path.slice(g.scope.length) || '/' : path;
-      applies = g.matches(local, method);
-    }
+    // The middleware's own path pattern is relative to the router it was added to
+    const inRouter = g.scope && g.scope !== '/' && path.startsWith(g.scope) ? path.slice(g.scope.length) || '/' : path;
+    if (g.matches) applies = g.matches(inRouter, method);
     if (applies === false) continue;
     if (g.covers) {
-      const inside = g.covers(path);
+      const inside = g.covers(path, g.below ? g.below(inRouter) : path);
       if (inside === false) continue;
       if (inside === null) applies = null;
     }

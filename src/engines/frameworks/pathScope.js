@@ -7,7 +7,8 @@ import { prefixCovers } from '../authContext.js';
  *   if (url.pathname.startsWith('/admin') && !user) redirect('/login')   only /admin is checked
  *   if (event.path.startsWith('/api/public')) return                     /api/public is let through
  *
- * Returns (path) => true (checked), false (let through), or null (a condition that could not be read).
+ * Returns (path, below) => true (checked), false (let through), or null (a condition that could not be read).
+ * Express takes the mount path off req.path and req.url: `below` is what they say, when that is not the whole path.
  */
 
 const PATH_VALUE = '(?:[\\w$]+(?:\\(\\s*[\\w$]*\\s*\\))?\\s*\\??\\.\\s*)*(?:pathname|path|url|originalUrl|routerPath|route\\s*\\??\\.\\s*id|routeId)(?![\\w$(])(?:\\s*\\.\\s*pathname)?';
@@ -40,12 +41,12 @@ export function pathScope(skel, code, listOf = () => null) {
   }
   // const isPublic = PUBLIC.some(p => pathname.startsWith(p)); const { pathname } = event.url
   const names = new Map();
-  const values = new Set();
+  const values = new Map(); // names for the path -> what they were set to
   for (const m of code.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*(?::[^=;\n]+)?=(?![=>])\s*([^;\n]*(?:\n\s*[.?|&][^;\n]*)*)/g)) {
-    if (new RegExp(`^(?:new\\s+URL\\s*\\([^)]*\\)\\s*\\.\\s*pathname|${PATH_VALUE})\\s*(?:(?:\\?\\?|\\|\\|)\\s*(['"\`])\\1)?\\s*$`).test(m[2].trim())) values.add(m[1]);
-    else if (MENTIONS_PATH.test(m[2]) || [...values].some(v => new RegExp(`\\b${v}\\b`).test(m[2]))) names.set(m[1], m[2]);
+    if (new RegExp(`^(?:new\\s+URL\\s*\\([^)]*\\)\\s*\\.\\s*pathname|${PATH_VALUE})\\s*(?:(?:\\?\\?|\\|\\|)\\s*(['"\`])\\1)?\\s*$`).test(m[2].trim())) values.set(m[1], m[2]);
+    else if (MENTIONS_PATH.test(m[2]) || [...values.keys()].some(v => new RegExp(`\\b${v}\\b`).test(m[2]))) names.set(m[1], m[2]);
   }
-  const value = `(?:${[PATH_VALUE, ...[...values].map(v => `\\b${v.replace(/\$/g, '\\$')}\\b`)].join('|')})`;
+  const value = `(?:${[PATH_VALUE, ...[...values.keys()].map(v => `\\b${v.replace(/\$/g, '\\$')}\\b`)].join('|')})`;
   const gates = [];
   const exempts = [];
   const unsure = []; // paths that are checked under a further condition
@@ -65,7 +66,8 @@ export function pathScope(skel, code, listOf = () => null) {
     }
     const tests = [];
     // `${base}/api`: the base path of the app is not part of the route
-    const add = (not, kind, text) => tests.push({ negated: Boolean(not), kind, value: text.replace(/^\$\{[^}]*\}(?=\/|$)/, '') || '/' });
+    const whole = !/\breq(?:uest)?\s*\??\.\s*(?:path|url)\b/.test([cond, ...[...values].filter(([v]) => new RegExp(`\\b${v}\\b`).test(cond)).map(([, set]) => set)].join(' ').replace(/\bbaseUrl\s*(?:\+|\}\s*\$\{)\s*req(?:uest)?\s*\.\s*(?:path|url)/g, ''));
+    const add = (not, kind, text) => tests.push({ negated: Boolean(not), kind, whole, value: text.replace(/^\$\{[^}]*\}(?=\/|$)/, '') || '/' });
     for (const t of cond.matchAll(new RegExp(`(!\\s*\\(?\\s*)?${value}\\s*\\??\\.\\s*startsWith\\s*\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) add(t[1], 'prefix', t[2]);
     for (const t of cond.matchAll(new RegExp(`(!\\s*\\(?\\s*)?${value}\\s*\\??\\.\\s*endsWith\\s*\\(\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) add(t[1], 'suffix', t[2]);
     for (const t of cond.matchAll(new RegExp(`${value}\\s*(===?|!==?)\\s*['"\`]([^'"\`]+)['"\`]`, 'g'))) add(t[1][0] === '!', 'exact', t[2]);
@@ -90,10 +92,12 @@ export function pathScope(skel, code, listOf = () => null) {
     }
   }
   if (!gates.length && !exempts.length && !spared.length && !unsure.length && !unread && !byList) return null;
-  const hits = (t, path) => t.kind === 'suffix' ? path.endsWith(t.value) : t.kind === 'exact' ? path === t.value : prefixCovers(t.value, path) || (t.value.endsWith('/') && path.startsWith(t.value));
-  const covers = (path) => {
+  const at = (t, { full, below }) => t.whole ? full : below;
+  const hits = (t, paths, path = at(t, paths)) => t.kind === 'suffix' ? path.endsWith(t.value) : t.kind === 'exact' ? path === t.value : prefixCovers(t.value, path) || (t.value.endsWith('/') && path.startsWith(t.value));
+  const covers = (full, below = full) => {
+    const path = { full, below };
     // endsWith('.json'): a caller who chooses the end of the path chooses the answer
-    if ([...exempts, ...gates, ...spared].some(t => t.kind === 'suffix') && /(?:[:*][^/]*|\}|\])$/.test(path)) return null;
+    if ([...exempts, ...gates, ...spared].some(t => t.kind === 'suffix') && /(?:[:*][^/]*|\}|\])$/.test(full)) return null;
     if (exempts.some(t => hits(t, path))) return false;
     if (gates.some(t => hits(t, path))) return true;
     if (unsure.some(t => hits(t, path))) return null;
