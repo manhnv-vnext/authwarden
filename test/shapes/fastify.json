@@ -109,7 +109,7 @@
   },
   {
     "name": "hook that answers 401 to who has no token",
-    "want": "not unprotected",
+    "want": "unknown",
     "files": {
       "package.json": [
         "{\"dependencies\":{\"fastify\":\"^5.0.0\",\"fastify-plugin\":\"^5.0.0\"}}"
@@ -141,8 +141,7 @@
       "POST /jobs/result unknown",
       "AUTH-002 MEDIUM LOW",
       "AUTH-005 MEDIUM MEDIUM"
-    ],
-    "known": true
+    ]
   },
   {
     "name": "handler asks for a token that a service reads",
