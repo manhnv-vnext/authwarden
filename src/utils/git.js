@@ -139,5 +139,53 @@ export function createRefSnapshot(targetDir, ref) {
   }
   const scanDir = relTarget === '' ? tree : path.join(tree, relTarget);
   fs.mkdirSync(scanDir, { recursive: true }); // the directory may be new
-  return { scanDir, commit, cleanup };
+  return { scanDir, root: tree, commit, cleanup };
+}
+
+/** Files below targetDir that differ between a commit and the working tree (or the index), untracked ones included. */
+export function changedSince(targetDir, commit, { staged = false } = {}) {
+  const list = (...args) => git(targetDir, args).split('\0').filter(Boolean);
+  return new Set([
+    ...list('diff', ...(staged ? ['--cached'] : []), '--name-only', '--no-renames', '--relative', '-z', commit, '--'),
+    ...(staged ? [] : list('ls-files', '--others', '-z'))
+  ]);
+}
+
+/**
+ * What `authwarden gate` compares with: { ref }, { first } when nothing came before, or { error }. An error is better than a comparison
+ * with the wrong commit, which would let a change through or block it for what others did.
+ */
+export function findGateBase(targetDir, asked = null, env = process.env) {
+  const ask = (...args) => {
+    try {
+      return git(targetDir, args).trim();
+    } catch {
+      return null;
+    }
+  };
+  const commitOf = (ref) => ref && ask('rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`);
+  const head = commitOf('HEAD');
+  if (!head) return ask('rev-parse', '--git-dir') === null ? { error: 'This is not a git repository.' } : { first: true };
+  const history = 'Check out the full history (fetch-depth: 0 in actions/checkout, GIT_DEPTH: 0 in GitLab).';
+
+  let ref = asked;
+  if (!ref && env.GITHUB_BASE_REF) ref = `origin/${env.GITHUB_BASE_REF}`;
+  if (!ref && env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME) ref = commitOf(env.CI_MERGE_REQUEST_DIFF_BASE_SHA) ? env.CI_MERGE_REQUEST_DIFF_BASE_SHA : `origin/${env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME}`;
+  if (ref && !commitOf(ref)) return { error: `There is no commit "${ref}" here. ${history}` };
+  if (!ref) ref = ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master'].find(commitOf) || 'HEAD';
+  const fork = ask('merge-base', commitOf(ref), head);
+  if (!fork) return { error: `"${ref}" and HEAD have no commit in common here. ${history}` };
+  if (asked || fork !== head || ask('status', '--porcelain', '-uall') !== '') return { ref };
+
+  // On the main branch itself, everything committed: what was pushed last, otherwise the last commit
+  let pushed = env.CI_COMMIT_BEFORE_SHA;
+  try {
+    pushed = pushed || JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH, 'utf8')).before;
+  } catch {
+    // not on GitHub
+  }
+  if (typeof pushed === 'string' && /^[0-9a-f]{40}$/.test(pushed) && commitOf(pushed) && ask('merge-base', pushed, head) === commitOf(pushed)) return { ref: pushed };
+  if (commitOf('HEAD^')) return { ref: 'HEAD^' };
+  if (ask('rev-parse', '--is-shallow-repository') === 'true') return { error: `The commit before this one is not here. ${history}` };
+  return { first: true };
 }

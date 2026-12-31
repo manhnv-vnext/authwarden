@@ -15,6 +15,7 @@ import { loadConfig } from './utils/config.js';
 import { saveBaseline, applyBaseline } from './utils/baseline.js';
 import { VERSION } from './utils/version.js';
 import { serveMcp } from './mcpServer.js';
+import { runGate } from './gate.js';
 import { getCategories } from './rules/catalog.js';
 
 export async function cli(args = []) {
@@ -48,6 +49,8 @@ export async function cli(args = []) {
     await serveMcp(root, { untrusted: args.includes('--untrusted') });
     return 0;
   }
+
+  if (command === 'gate' || (!command && process.env.INPUT_GATE === 'true')) return gateCommand(args.slice(1));
 
   // The GitHub Action has no commands: its `diff` input asks for the comparison of routes
   const diffBase = getArgValue(args, '--diff') || process.env.INPUT_DIFF || null;
@@ -343,6 +346,29 @@ async function startWatchMode(targetDir, options) {
   }
 }
 
+/** authwarden gate [path] [--base <ref>] [--staged] [--untrusted] */
+function gateCommand(args) {
+  const usage = 'Usage: authwarden gate [path] [--base <ref>] [--staged] [--untrusted]';
+  const options = { base: null, staged: false, untrusted: process.env.INPUT_UNTRUSTED === 'true' || process.env.AUTHWARDEN_UNTRUSTED === 'true' };
+  const paths = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--staged') options.staged = true;
+    else if (a === '--untrusted') options.untrusted = true;
+    else if (a === '--base' || a.startsWith('--base=')) {
+      options.base = a === '--base' ? args[++i] : a.slice(7);
+      if (!options.base || options.base.startsWith('-')) { console.error(colors.red(`--base needs a branch, tag or commit. ${usage}`)); return 2; }
+    } else if (a.startsWith('-')) { console.error(colors.red(`Unknown option "${a}". ${usage}`)); return 2; }
+    else paths.push(a);
+  }
+  const target = paths[0] || process.env.INPUT_PATH || '.';
+  if (paths.length > 1 || !fs.existsSync(target) || !fs.statSync(target).isDirectory() || (options.staged && options.base)) {
+    console.error(colors.red(paths.length > 1 || (options.staged && options.base) ? usage : `There is no directory "${target}".`));
+    return 2;
+  }
+  return runGate(target, options);
+}
+
 /** The routes of the working tree next to those of a git ref, or of a saved `routes --format json`. */
 async function runDiff(targetDir, base, failOn, options) {
   let before;
@@ -470,6 +496,7 @@ function printHelp() {
 ${colors.bold(colors.cyan('AuthWarden'))} - find the API routes that never check who is calling
 
 ${colors.bold('USAGE:')}
+  authwarden gate [path] [--base <ref>]    Pass or block: does this change make access worse?
   authwarden scan [path] [options]
   authwarden routes [path] [--format json|markdown|openapi]
   authwarden routes [path] --diff <ref> [--fail-on <changes>]
@@ -498,6 +525,7 @@ ${colors.bold('OPTIONS:')}
   -h, --help          Show this help message
 
 ${colors.bold('EXAMPLES:')}
+  $ npx authwarden-cli gate
   $ npx authwarden-cli scan .
   $ npx authwarden-cli scan . --watch
   $ npx authwarden-cli scan . --format html --output report.html

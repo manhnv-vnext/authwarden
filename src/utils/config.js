@@ -10,7 +10,7 @@ function asObject(value) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
 }
 
-export function loadConfig(targetDir = '.') {
+export function loadConfig(targetDir = '.', { otherwise = process.cwd() } = {}) {
   const resolved = path.resolve(targetDir);
   if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
     try {
@@ -28,7 +28,7 @@ export function loadConfig(targetDir = '.') {
 
   const candidateDirs = [
     resolved,
-    process.cwd()
+    otherwise // where the command was started
   ];
 
   const configNames = [

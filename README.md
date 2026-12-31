@@ -29,7 +29,7 @@ It is a static scanner without dependencies. It works offline wherever Node.js 1
 ```bash
 npx authwarden-cli routes .   # every route, and whether it checks the caller
 npx authwarden-cli scan .     # the findings; exits with 1 on high and critical ones
-npx authwarden-cli routes . --diff origin/main   # what this branch changes about who may call what
+npx authwarden-cli gate       # pass or block: does this change make access worse?
 ```
 
 There is nothing to set up. To install it for good, use `npm install -g authwarden-cli`; the command is then `authwarden`.
@@ -71,6 +71,24 @@ This compares the working tree with the commit where the branch began, or with a
 | `auth-unclear` | The check that was there can no longer be shown |
 | `added-open` | A new route that is `unprotected` or `unknown` |
 | `added`, `auth-added`, `removed` | A new protected route, a new check, a route that is gone |
+
+## The gate
+
+```bash
+npx authwarden-cli gate
+```
+
+One question, one answer: does this change make access worse? It has no levels to choose and no baseline to keep. It blocks (exit code 1) for three reasons:
+
+1. a route lost its check, or no longer asks for a role, permission, scope or policy;
+2. a new route changes data or administers something, and nothing checks the caller;
+3. a new finding is grave and exact, such as a live key or switched-off TLS checks.
+
+What was there before never blocks. What could not be judged does not block either; the gate says how many routes that are. If it cannot compare, it stops with exit code 2 instead of passing.
+
+It compares with the target branch of the pull request, otherwise with where the branch left `main`, and on `main` with what was there before the push; `--base <ref>` names another commit, and `--staged` checks what is about to be committed. Settings are read from the base, so a change cannot loosen its own gate. A route that is meant to be open gets a comment on its line, where a reviewer sees it: `// authwarden-ignore: public form`. For pull requests from forks, `--untrusted` ignores these comments and all settings.
+
+`scan` and `routes` are for the whole picture and write the reports.
 
 ## Supported frameworks
 
@@ -170,18 +188,21 @@ jobs:
           sarif_file: results.sarif
 ```
 
-To fail a pull request that opens a route to more callers, add a second step. It needs the history of the repository (`fetch-depth: 0` in `actions/checkout`):
+For a check that only blocks what a pull request makes worse, use [the gate](#the-gate). The problems appear on the lines of the pull request:
 
 ```yaml
-      - name: Compare access with the target branch
-        if: github.event_name == 'pull_request'
-        uses: manhnv-vnext/authwarden@v1
+    steps:
+      - uses: actions/checkout@v5
         with:
-          diff: origin/${{ github.base_ref }}
-          fail-on: auth-removed,access-widened,added-open
+          fetch-depth: 0
+      - uses: manhnv-vnext/authwarden@v1
+        with:
+          gate: true
 ```
 
-Inputs: `path`, `diff`, `format` (`terminal`, `html`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. The job summary always gets a Markdown table of the findings.
+`diff: origin/${{ github.base_ref }}` lists every change of access instead, and `fail-on` then takes the names from [the table above](#what-a-change-does-to-access).
+
+Inputs: `path`, `gate`, `diff`, `format` (`terminal`, `html`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. The job summary always gets a Markdown table of the findings.
 
 ### GitLab CI
 

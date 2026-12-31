@@ -5,6 +5,7 @@
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
 ### Added
+- `authwarden gate`: passes or blocks a change without any settings. It blocks when a route lost its check, a new route is open to anybody, or a grave and exact finding is new. Also `gate: true` in the GitHub Action. All reports stay as they are.
 - Egg, Feathers and Moleculer: routes, middlewares by file name, service hooks, and the gateway's authorize() judged for each action.
 - Sails: routes, policies, controllers, standalone actions and blueprint routes.
 - CakePHP 2 to 5: scopes, prefixes, plugins, resources and fallbacks, judged by the Auth and Authentication components.
@@ -104,6 +105,7 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- Switched-off TLS checks that only a setting of the environment turns on (`if (process.env.DB_ANY_CERT === 'true')`) are `MEDIUM` instead of `HIGH`. `NODE_ENV === 'production'` does not count as such a setting.
 - JavaScript: `if (req.user && req.user.blocked) return 403` is no check on guests; `if (req.user && req.user.isAdmin) return data; return 401` is one.
 - JavaScript: a refusal inside of `if (req.user) { ... }` only meets callers who have signed in, and no longer makes the route `protected`.
 - PHP: a property declared as `= null` is no longer taken to be null when the action runs, which made code after `if ($this->space === null) throw ...` look unreachable.

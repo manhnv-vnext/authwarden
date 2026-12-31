@@ -127,7 +127,7 @@ export function walkDirectory(targetDir, options = {}) {
 
   const allowedFilter = options.onlyFiles ? new Set(options.onlyFiles.map(f => path.normalize(f))) : null;
   // In untrusted mode the repository does not get to choose what is skipped
-  const gitignoreRules = options.untrusted ? [] : loadGitignoreRules(root);
+  const gitignoreRules = options.untrusted ? [] : loadGitignoreRules(options.gitignoreFrom || root);
 
   function recurse(currentPath) {
     let entries;

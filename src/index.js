@@ -172,6 +172,9 @@ export async function runScan(targetPath = '.', options = {}) {
       allFindings.push(...apiFindings);
     }
 
+    // `authwarden gate` compares two states: a file that is the same in both has the same findings
+    if (options.lookInto && !options.lookInto.has(file.relative.replace(/\\/g, '/'))) continue;
+
     // 2. Secret Scanner (all text files)
     const secretFindings = scanSecrets(file, options);
     allFindings.push(...secretFindings);
@@ -409,13 +412,19 @@ export async function runScan(targetPath = '.', options = {}) {
   }
 
   const routes = authCtx.routes;
+  // For `authwarden gate`, in no report: routes whose line has a comment that accepts them
+  if (!options.untrusted) for (const r of routes) {
+    const file = filesByRel.get(r.file);
+    const i = (r.line || 1) - 1;
+    if (file && (markerInComment(file, i, 'authwarden-ignore') || markerInComment(file, i, 'authwarden-disable-line') || (i > 0 && markerInComment(file, i - 1, 'authwarden-disable-next-line')))) Object.defineProperty(r, 'accepted', { value: true });
+  }
   attachRequirements(routes, filesByRel);
   const protectedRoutes = routes.filter(r => r.auth === 'protected').length;
   const unknownRoutes = routes.filter(r => r.auth === 'unknown').length;
 
   const durationMs = Date.now() - startTime;
 
-  return {
+  return Object.defineProperty({
     targetDir: rootDir,
     findings: activeFindings,
     routes,
@@ -429,5 +438,5 @@ export async function runScan(targetPath = '.', options = {}) {
       ...(osvStatus ? { osv: osvStatus } : {}),
       durationMs
     }
-  };
+  }, 'unread', { value: (authCtx.failed || []).map(f => f.engine) });
 }

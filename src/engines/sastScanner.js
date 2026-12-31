@@ -588,10 +588,15 @@ export function scanSAST(file) {
       const lower = (rule.id === 'SAST-001' && ONE_OFF_SQL.test(relPath) && !/\breq\.|\brequest\.|\$_(?:GET|POST|REQUEST)/.test(line)) ||
         // CSS in a <style> element runs no script in the browser; it can leave the element only when the server renders it
         (rule.id === 'SAST-006' && /<style\b[^>]*$/.test(lines.slice(Math.max(0, i - 2), i).join(' ') + ' ' + line.slice(0, hit.index)));
+      // if (process.env.DB_SKIP_VERIFY === 'true') return { rejectUnauthorized: false }: off only for who asks for it.
+      // NODE_ENV === 'production' ? { rejectUnauthorized: false } : false is off for everybody who matters.
+      const around = codeLines.slice(Math.max(0, i - 4), i + 1).join('\n');
+      const chosen = rule.id === 'SAST-008' && !/NODE_TLS_REJECT_UNAUTHORIZED/.test(hit[0]) && !/NODE_ENV|\bprod/i.test(around) &&
+        /(?:\bprocess\.env\b|\bos\.(?:environ|getenv)\b)[^;]*(?:[=!]==?\s*['"]\w*['"]|\?|&&|\bin\b)|\bif\b[^;]*(?:\bprocess\.env\b|\bos\.(?:environ|getenv)\b)/.test(around);
       findings.push({
         ruleId: rule.id,
-        severity: lower ? 'MEDIUM' : rule.severity,
-        ...(lower ? { confidence: 'LOW' } : {}),
+        severity: lower || chosen ? 'MEDIUM' : rule.severity,
+        ...(lower ? { confidence: 'LOW' } : chosen ? { confidence: 'MEDIUM' } : {}),
         title: rule.title,
         file: relPath,
         line: i + 1,

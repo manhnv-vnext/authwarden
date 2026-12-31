@@ -10,6 +10,10 @@ inputs:
     description: 'Path to scan'
     required: false
     default: '.'
+  gate:
+    description: 'Only answer whether this change makes access worse: blocks when a route lost its check, a new route is open to anybody, or a live key was added. Needs no other input, only fetch-depth: 0 in actions/checkout'
+    required: false
+    default: 'false'
   fail-on:
     description: 'Threshold severity to fail action (critical, high, medium, low)'
     required: false
