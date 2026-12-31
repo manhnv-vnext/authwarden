@@ -3,6 +3,7 @@ import path from 'path';
 import { readText, getCode, getSkeleton, maskSource, balancedRange, isTestPath, isTestSource, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
 import { springSettings, relaxed } from './frameworks/jvmSource.js';
 import { readSpringChains } from './springChains.js';
+import { globalPolicies, policiesOf } from './aspnetPolicies.js';
 import { createPyDependencies, pyDependencyList, resolvePyModule } from './fastapiDependencies.js';
 
 /**
@@ -1195,6 +1196,7 @@ export function buildProjectAuthContext(files = [], options = {}) {
 
   ctx.springModuleDirs = [...new Set(files.filter(f => /(?:^|\/)(?:pom\.xml|build\.gradle(?:\.kts)?)$/.test(rel(f))).map(f => dirOf(rel(f))))];
 
+  let csPolicies = null;
   for (const file of files) {
     const relPath = rel(file);
 
@@ -1224,8 +1226,11 @@ export function buildProjectAuthContext(files = [], options = {}) {
       const skeleton = getSkeleton(file);
       if (!skeleton) continue;
       const info = aspnetFor(relPath);
-      if (/\bFallbackPolicy\s*=[^;]*?RequireAuthenticatedUser|\bFallbackPolicy\s*=\s*\w+\.DefaultPolicy\b|\bSetFallbackPolicy\s*\([^;]*?RequireAuthenticatedUser/.test(skeleton)) info.fallback = relPath;
-      if (/MapControllers\s*\(\s*\)\s*\.RequireAuthorization\s*\(|\bfilters\s*\.\s*Add\s*(?:<\s*AuthorizeFilter\s*>|\(\s*new\s+(?:[\w.]+\.)?Authorize(?:Filter|Attribute)\b)/i.test(skeleton)) info.controllers = relPath;
+      const everywhere = /FallbackPolicy|AuthorizeFilter|AuthorizeAttribute|MapControllers/.test(skeleton) ? globalPolicies(file, () => (csPolicies ||= policiesOf(files.filter(f => !isTestPath(rel(f)))))) : {};
+      if (everywhere.fallback === true) info.fallback = relPath;
+      else if (everywhere.fallback) info.maybe = relPath;
+      if (everywhere.controllers === true) info.controllers = relPath;
+      else if (everywhere.controllers) info.maybeControllers = relPath;
       else if (/\bnew\s+AuthorizeFilter\s*\(/.test(skeleton)) info.partly = relPath;
       // orders.MapOrdersApiV1().RequireAuthorization(): every endpoint that method maps is protected,
       // but only when *every* call site is chained that way

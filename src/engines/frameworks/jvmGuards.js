@@ -188,7 +188,7 @@ export function createJvmGuards(names) {
     const text = (r) => skel.slice(...r);
     const has = (t, set) => set.size > 0 && [...t.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some(m => set.has(m[0]));
     // A header against forged requests is not about who is calling
-    const readsCredential = (r) => /\b(?:getHeader\w*|headers?|getHeaders|getCookies?|cookies?|getFirst|getAuthorization|bearerAuth|basicAuthCredentials|cookieMap)\b/.test(text(r)) && CREDENTIAL.test(code.slice(...r).replace(UNRELATED_WORD, '')) || /\bgetAuthorization\s*\(\s*\)/.test(text(r));
+    const readsCredential = (r) => !/^\s*\w*\s*$/.test(text(r)) && /\b(?:getHeader\w*|headers?|getHeaders|getCookies?|cookies?|getFirst|getAuthorization|bearerAuth|basicAuthCredentials|cookieMap)\b/.test(text(r)) && (/csrf|xsrf/i.test(code.slice(...r)) ? /authori[sz]ation/i : CREDENTIAL).test(code.slice(...r)) || /\bgetAuthorization\s*\(\s*\)/.test(text(r));
     const calls = (r) => [...text(r).matchAll(/([A-Za-z_][\w.]*)\s*\(/g)].map(m => { const open = r[0] + m.index + m[0].length - 1; const [o, c] = balancedRange(skel, open, r[1]); return { name: m[1].split('.').pop(), whole: chainOf(skel, r[0] + m.index) + m[1], args: [o + 1, c], at: r[0] + m.index }; });
     const isIdentity = (r) => {
       const t = text(r).trim();
