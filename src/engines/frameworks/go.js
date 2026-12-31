@@ -762,7 +762,7 @@ export function scanGo(files, ctx) {
   const walk = (scope, from, to) => {
     if (++steps > 60000) return;
     const skel = getSkeleton(scope.file);
-    for (const s of statements(skel, from, to)) step(scope, s);
+    for (const s of statements(skel, from, to)) if (s.type !== 'later') step(scope, s);
   };
   const branch = (scope, id) => ({ ...scope, conds: [...scope.conds, id] });
   const step = (scope, s) => {

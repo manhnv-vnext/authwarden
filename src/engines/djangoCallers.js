@@ -16,6 +16,8 @@ const AND = /(?<=[\s)])and(?=[\s(])/y;
 const REFUSES = /(?:^|\.)(?:redirect\w*|HttpResponse(?:Redirect|PermanentRedirect|Forbidden|NotAllowed|NotFound|BadRequest)|handle_no_permission|permission_denied|login_required_response|HttpResponseUnauthorized)\s*\(/;
 const DENIED = /\bstatus(?:_code)?\s*=\s*(?:[\w.]*_)?(?:401|403|302)\b|\bHTTP_40[13]_/;
 const FLAG = /^(?:is_authenticated|is_staff|is_superuser|is_active|pk|id|is_verified\(\s*\))$/;
+/** What Django's AnonymousUser has as well */
+const OF_ANYBODY = /^(?:id|pk|username|is_\w+|groups|user_permissions|get_\w+|has_\w+|save|delete|set_password|check_password)\b/;
 const AUTHISH = /user|auth|token|api_?key|session|login|logged|signed|perm|credential|secret|signature|password|role|staff|admin|cookie|forbidden|unauthorized|denied|40[13]\b/i;
 const MAX_STEPS = 400;
 
@@ -58,9 +60,15 @@ export function createCallers({ infoOf, resolveChain, classHierarchy, classMetho
       if (what === 'is_anonymous') return asks(true);
       if (FLAG.test(what)) return asks(false);
       if (/^(?:is_authenticated|is_staff|is_superuser|is_active)\s*(?:is|==)\s*False$/.test(what) || /^(?:pk|id)\s+is\s+None$/.test(what)) return asks(true);
+      if (/^groups\.filter\s*\([\s\S]*\)\.(?:exists|count|first)\s*\(\s*\)$/.test(what)) return asks(false);
+      // user.profile.is_manager: AnonymousUser has no such attribute, so the test fails with an error
+      if (!OF_ANYBODY.test(what)) return st.raises ? asks(false) : asks(null);
       if (/^has_(?:perms?|module_perms)\s*\(\s*[^\s)[(]/.test(what) || /^has_perms\s*\(\s*[[(]\s*[^\s\])]/.test(what)) return asks(false);
       return asks(null);
     }
+    // order.owner == request.user: nothing belongs to somebody who is not signed in
+    const same = /^([\w.]+(?:\(\s*\)[\w.]*)*)\s*(==|!=)\s*([\w.]+(?:\(\s*\)[\w.]*)*)$/.exec(skel);
+    if (same && isUser(same[1], st) !== isUser(same[3], st)) return asks(same[2] === '!=');
     if (/^(?:self\.)?request\.auth\b/.test(skel) && /^[\w.]+$/.test(skel)) return asks(false);
     if (/^(?:self\.)?request\.auth\s+is\s+None$/.test(skel)) return asks(true);
     if (/^isinstance\s*\(\s*(?:self\.)?request\.auth\s*,/.test(skel)) return asks(false);
@@ -188,6 +196,7 @@ export function createCallers({ infoOf, resolveChain, classHierarchy, classMetho
       if (s.kw === '') {
         if (/^return\b/.test(s.text)) { const x = s.text.slice(6).trim() ? part(body.x(s.at, s.text), 6, s.text.length) : null; st.out.push({ kind: 'return', x, vars: new Map(st.vars) }); return false; }
         if (/^raise\b/.test(s.text)) { st.out.push({ kind: 'raise' }); return false; }
+        if (st.runs?.test(s.text)) st.out.push({ kind: 'ran' }); // response = get_response(request): the view has done its work, whatever follows
         const set = /^(\w+)\s*(?::[^=]+)?=(?!=)\s*/.exec(s.text);
         if (!set && !/\bsuper\s*\(|\bget_response\s*\(/.test(s.text)) helper(body.x(s.at, s.text), 0, st);
         if (set) st.vars.set(set[1], sure ? part(body.x(s.at, s.text), set[0].length, s.text.length) : null);
@@ -200,6 +209,7 @@ export function createCallers({ infoOf, resolveChain, classHierarchy, classMetho
         for (let b = s; b; b = /^el(?:if|se)$/.test(list[i + 1]?.kw || '') ? list[++i] : null) {
           if (settled) continue;
           const at = b.at + b.text.indexOf(b.head, b.kw.length);
+          if (st.runs?.test(b.head)) st.out.push({ kind: 'ran' });
           const v = b.kw === 'else' ? true : truth(body.x(at, b.head), st);
           if (v === false) continue;
           if (walk(body, b.block, st, sure && v === true)) falls = true;
@@ -221,12 +231,12 @@ export function createCallers({ infoOf, resolveChain, classHierarchy, classMetho
   };
 
   const start = (self, route) => ({ self, route: route || null, asked: { yes: false }, steps: { n: 0 }, depth: 0, vars: new Map(), out: [] });
-  const judge = (body, self, route, passes, falling) => {
+  const judge = (body, self, route, passes, falling, runs) => {
     if (!body) return 'maybe';
-    const st = start(self, route);
+    const st = { ...start(self, route), runs };
     const falls = walk(body, body.list, st);
     // What refuses, and what lets the view run or gives something else back
-    const on = st.out.filter(o => { if (o.kind === 'raise') return false; if (o.kind === 'lost') return true; const x = o.x; return !x || x.skel === 'None' ? falling : passes(x.skel, o.vars) || refuses(x, { ...st, vars: o.vars }) !== true; });
+    const on = st.out.filter(o => { if (o.kind === 'raise') return false; if (o.kind !== 'return') return true; const x = o.x; return !x || x.skel === 'None' ? falling : passes(x.skel, o.vars) || refuses(x, { ...st, vars: o.vars }) !== true; });
     const goes = on.length > 0 || (falls && falling) || (falls && !st.out.length);
     if (!goes) return st.asked.yes ? 'closed' : 'open';
     return st.asked.lost || (st.asked.yes && (st.out.length > on.length || on.some(o => o.kind === 'lost'))) ? 'maybe' : 'open';
@@ -234,19 +244,33 @@ export function createCallers({ infoOf, resolveChain, classHierarchy, classMetho
 
   const VIEW = /\bsuper\s*\([^()]*\)\s*\.\s*dispatch\s*\(/;
   /** dispatch() of `owner` for a view of the class `leaf` */
-  const dispatch = (leaf, owner) => judge(bodyOf(owner.bodyCode, owner.bodySkel, classMethodIndex(owner, 'dispatch'), infoOf(owner.rel), 0), leaf, null, (t) => VIEW.test(t), false);
+  const dispatch = (leaf, owner) => judge(bodyOf(owner.bodyCode, owner.bodySkel, classMethodIndex(owner, 'dispatch'), infoOf(owner.rel), 0), leaf, null, (t) => VIEW.test(t), false, VIEW);
+
+  /**
+   * The answer of user_passes_test(...) or test_func() for a caller who is not signed in: true, false, or null when that
+   * cannot be told. test: a lambda or the name of a function, which are given the user; none for test_func() of the class.
+   */
+  const passesTest = (test, leaf = null) => {
+    const st = { ...start(leaf, null), raises: true };
+    if (!test) return truth({ skel: 'self.test_func()', code: 'self.test_func()', info: infoOf(leaf.rel), index: 0, vars: null }, st);
+    const lambda = /^\s*lambda\s+(\w+)\s*:\s*/.exec(test.skel);
+    if (!lambda) return /^\s*[\w.]+\s*$/.test(test.skel) ? truth({ ...test, skel: `${test.skel.trim()}(request.user)`, code: `${test.skel.trim()}(request.user)` }, st) : null;
+    st.vars.set(lambda[1], { ...test, skel: 'request.user', code: 'request.user' });
+    return truth(part(test, lambda[0].length, test.skel.length), st);
+  };
 
   /** Middleware of the project, a class or a function, for a route { path, name, method } */
   const middleware = (def, route) => {
-    const on = (t, vars) => /\bget_response\s*\(/.test(t) || (/^\w+$/.test(t) && /\bget_response\s*\(/.test(vars?.get(t)?.skel || ''));
+    const VIEWS = /\bget_response\s*\(/;
+    const on = (t, vars) => VIEWS.test(t) || (/^\w+$/.test(t) && VIEWS.test(vars?.get(t)?.skel || ''));
     if (def.kind === 'function') {
       const outer = functionOf(def);
       const inner = outer?.list.find(s => s.kw === 'def');
       const info = infoOf(def.rel);
-      return inner ? judge(bodyOf(info.code, info.skeleton, info.skeleton.indexOf('def', inner.at), info, 0), null, route, on, false) : 'open';
+      return inner ? judge(bodyOf(info.code, info.skeleton, info.skeleton.indexOf('def', inner.at), info, 0), null, route, on, false, VIEWS) : 'open';
     }
     const states = ['process_request', 'process_view', '__call__'].filter(n => classHierarchy(def).some(c => classMethodIndex(c, n) !== -1))
-      .map(n => judge(methodOf(def, n), def, route, on, n !== '__call__'));
+      .map(n => judge(methodOf(def, n), def, route, on, n !== '__call__', VIEWS));
     return states.includes('closed') ? 'closed' : states.includes('maybe') ? 'maybe' : 'open';
   };
 
@@ -262,5 +286,5 @@ export function createCallers({ infoOf, resolveChain, classHierarchy, classMetho
     harmless.set(key, ok);
     return ok;
   };
-  return { dispatch, middleware, isHarmless };
+  return { dispatch, middleware, passesTest, isHarmless };
 }

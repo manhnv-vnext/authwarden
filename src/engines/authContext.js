@@ -871,8 +871,8 @@ const PY_HOOK_SUBJECT = /\bcurrent_user\b|\bg\.user\b|\bget_jwt_identity\s*\(|\b
 const PY_HOOK_REJECTS = /\babort\s*\(\s*40[13]\b|\bredirect\s*\(|\braise\s+\w*(?:Unauthorized|Forbidden|NotAuthenticated|PermissionDenied)\w*|\breturn\b[^\n]*\b40[13]\b|\blogin_manager\.unauthorized\s*\(/;
 
 /**
- * A Flask @bp.before_request hook that rejects anonymous callers:
- *   { guarded: true, exempts: ['/api/'] } or null.
+ * A Flask view or hook with a line that rejects anonymous callers: { guarded: true, exempts: ['/api/'] } or null.
+ * It looks at single lines, so it is a hint and no proof: see viewGuard() and hookGuard() in fastapiDependencies.js.
  * The hook must test the caller negatively (not current_user.is_authenticated, g.user is None)
  * and reject with 401/403 or a redirect, or call verify_jwt_in_request(). A CSRF check or a
  * 429 rate limit is not authentication. Paths it lets through first (request.path.startswith(...)
@@ -901,14 +901,13 @@ export function pyHookGuard(body, extraAuth = null) {
 }
 
 /** Hooks declared with @name.before_request / before_app_request in a file: name -> guard. */
-export function pyHookGuards(code, extraAuth = null, judge = null) {
+export function pyHookGuards(file, pyDependencies) {
   const out = new Map();
-  for (const h of code.matchAll(/@(\w+)\.before_(?:app_)?request\b[^\n]*\n(?:\s*@[^\n]*\n)*\s*def\s+\w+\s*\(/g)) {
-    const decorators = h[0];
-    const body = pyFunctionBody(code, h.index + h[0].search(/def\s/));
-    const g = /@[\w.]*(?:login_required|jwt_required\(\s*\)|auth_required)/.test(decorators) ? { guarded: true, exempts: [] } : pyHookGuard(body, extraAuth) ||
-      (!/\brequest\s*\.\s*(?:path|full_path|url|endpoint|blueprint|method)/.test(body || '') && judge?.(h.index + h[0].search(/def\s/))?.checked ? { guarded: true, exempts: [] } : null);
-    if (g && !out.has(h[1])) out.set(h[1], { ...g, index: h.index });
+  const skeleton = getSkeleton(file);
+  for (const h of skeleton.matchAll(/@(\w+)\.before_(?:app_)?request\b[^\n]*\n((?:\s*@[^\n]*\n)*)\s*(?:async\s+)?def\s+\w+\s*\(/g)) {
+    const at = h.index + h[0].search(/def\s+\w+\s*\($/);
+    const g = h[2] && (pyDependencies.namedGuard(file, h[2])?.checked || pyDependencies.decoratorGuard(file, h[2])?.checked) ? { checked: true, exempts: [] } : pyDependencies.hookGuard(file, at);
+    if (g.checked && !out.has(h[1])) out.set(h[1], { guarded: true, exempts: g.exempts, index: h.index });
   }
   return out;
 }
@@ -927,7 +926,7 @@ function collectPyRouterDecls(files, pyDependencies) {
       map.set(r.name, { prefix: prefix.replace(/\/$/, ''), flask: r.kind === 'Blueprint', guarded: r.guarded });
     }
     // A guarding before_request hook declared next to the blueprint travels with it
-    for (const [name, g] of pyHookGuards(code, null, (at) => pyDependencies.viewGuard(file, at, true))) if (map.has(name)) Object.assign(map.get(name), { guarded: true, exempts: g.exempts, hookFile: rel(file) });
+    for (const [name, g] of pyHookGuards(file, pyDependencies)) if (map.has(name)) Object.assign(map.get(name), { guarded: true, exempts: g.exempts, hookFile: rel(file) });
     if (map.size) decls.set(rel(file), map);
   }
   return decls;

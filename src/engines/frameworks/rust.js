@@ -75,7 +75,7 @@ function rustProject(files) {
   const resolve = (file, name) => {
     let parts = name.replace(/\s+/g, '').replace(/::<.*$/, '').split('::').filter(Boolean);
     // use users::admin_routes as admin
-    if (!functions.has(parts[parts.length - 1])) { const path = importOf(getSkeleton(file), parts[0]); if (path[path.length - 1] !== parts[0]) parts = [...path, ...parts.slice(1)]; }
+    if (!functions.has(parts[parts.length - 1])) { const path = importOf(file, parts[0]); if (path[path.length - 1] !== parts[0]) parts = [...path, ...parts.slice(1)]; }
     const last = parts.pop();
     const all = functions.get(last) || [];
     if (all.length < 2) return all[0] || null;
@@ -85,7 +85,7 @@ function rustProject(files) {
       if (here.length) return here.length === 1 ? here[0] : null;
     }
     // use crate::handlers::{users::{list, create}, orders}
-    where = [...importOf(getSkeleton(file), where[0] || last), ...where.slice(where.length ? 1 : 0)];
+    where = [...importOf(file, where[0] || last), ...where.slice(where.length ? 1 : 0)];
     const score = (f) => {
       const path = [...modulePath(f.file), f.name];
       const want = [...where.filter(p => !/^(?:crate|self|super)$/.test(p))];
@@ -107,27 +107,34 @@ const crateOf = (file) => relOf(file).split(/(?:^|\/)src\//)[0];
 /** crates/web-api/src/users/mod.rs -> crates, web_api, users */
 const modulePath = (file) => relOf(file).replace(/\.rs$/, '').replace(/\/(?:mod|lib|main)$/, '').replace(/(^|\/)src(?=\/|$)/, '').replace(/-/g, '_').split('/').filter(Boolean);
 
+const imports = new WeakMap();
 /** The path a name was imported with: [crate, handlers, users, list] */
-function importOf(skel, name) {
-  for (const m of skel.matchAll(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);/gm)) {
-    if (!new RegExp(`\\b${name}\\b`).test(m[1])) continue;
+function importOf(file, name) {
+  if (!imports.has(file)) {
+    const paths = new Map();
+    const add = (as, path) => { if (as && !paths.has(as)) paths.set(as, path); };
     const walk = (text, front) => {
       const open = text.indexOf('{');
-      if (open === -1) { const parts = text.trim().split(/\s+as\s+/); const path = [...front, ...parts[0].split('::').map(x => x.trim()).filter(Boolean)]; return path[path.length - 1] === name || parts[1] === name ? path : null; }
+      if (open === -1) {
+        const parts = text.trim().split(/\s+as\s+/);
+        const path = [...front, ...parts[0].split('::').map(x => x.trim()).filter(Boolean)];
+        add(path[path.length - 1], path);
+        add(parts[1], path);
+        return;
+      }
       const base = [...front, ...text.slice(0, open).split('::').map(x => x.trim()).filter(Boolean)];
       let depth = 0;
       let from = open + 1;
       for (let i = open; i < text.length; i++) {
         if (text[i] === '{') depth++;
         else if (text[i] === '}') depth--;
-        if ((text[i] === ',' && depth === 1) || depth === 0) { const found = walk(text.slice(from, i), base); if (found) return found; from = i + 1; if (depth === 0) break; }
+        if ((text[i] === ',' && depth === 1) || depth === 0) { walk(text.slice(from, i), base); from = i + 1; if (depth === 0) break; }
       }
-      return null;
     };
-    const found = walk(m[1], []);
-    if (found) return found;
+    for (const m of getSkeleton(file).matchAll(/^\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);/gm)) walk(m[1], []);
+    imports.set(file, paths);
   }
-  return [name];
+  return imports.get(file).get(name) || [name];
 }
 
 export function skipGenerics(skel, at) {
@@ -232,7 +239,7 @@ const constant = (project, file, name, before, depth) => {
     const v = valueOf(project, file, name, before);
     if (v) return textOrName(project, file, [v.value, endOf(getSkeleton(file), v.value)], depth + 1);
   }
-  const path = importOf(getSkeleton(file), parts[0]);
+  const path = importOf(file, parts[0]);
   parts = [...path, ...parts.slice(1)];
   const last = parts.pop();
   if (!/^[A-Z][A-Z0-9_]*$/.test(last)) return null;
@@ -507,7 +514,7 @@ function actixTrees(project) {
     if (depth > 14) return [];
     const parts = name.split('::');
     const last = parts.pop();
-    const wanted = [...importOf(getSkeleton(file), parts[0] || last), ...parts.slice(1)].filter(p => !/^(?:crate|self|super)$/.test(p) && p !== last);
+    const wanted = [...importOf(file, parts[0] || last), ...parts.slice(1)].filter(p => !/^(?:crate|self|super)$/.test(p) && p !== last);
     const found = project.files.flatMap(f => {
       const m = new RegExp(`#\\[\\s*(?:\\w+\\s*::\\s*)?routes\\s*\\((?:[^\\]]|\\](?!\\s*(?:pub|struct|#)))*\\]\\s*(?:#\\[[^\\]]*\\]\\s*)*(?:pub(?:\\([^)]*\\))?\\s+)?struct\\s+${last}\\b`).exec(getSkeleton(f));
       if (!m) return [];

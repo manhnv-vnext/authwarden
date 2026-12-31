@@ -1,5 +1,5 @@
 import { balancedRange, getCode, getSkeleton, isTestSource, lineAt } from '../../utils/fileContext.js';
-import { pyFunctionBody, pyHookGuard } from '../authContext.js';
+import { pyFunctionBody } from '../authContext.js';
 import { createPyDependencies } from '../fastapiDependencies.js';
 import { relOf } from './jsSource.js';
 import { createPyClasses, pyDefs } from './pyClasses.js';
@@ -103,6 +103,14 @@ export function scanPyramid(files, ctx) {
   /* ── the rules of the application ── */
 
   const policy = calls.some(c => /^set_(?:security|authorization|authentication)_policy$/.test(c.name) || (c.name === 'Configurator' && c.args.some(a => /^(?:security|authorization|authentication)_policy$/.test(a.name)))) || own.some(f => /\binclude\(\s*["']pyramid_(?:jwt|multiauth|jwtauth|authsanity)/.test(getCode(f) || ''));
+  /** def permits(self, request, context, permission): return Allowed("..."), and nothing else */
+  const permitsAll = calls.some(c => {
+    const given = arg(c.args, c.name === 'Configurator' ? 'security_policy' : 'policy', /^set_(?:security|authorization)_policy$/.test(c.name) ? 0 : -1);
+    const cls = given && classNamed(c.file, getSkeleton(c.file).slice(given.from, given.to).trim().replace(/\s*\([\s\S]*$/, ''));
+    const permits = cls && lineage(cls).classes.flatMap(methodsOf).find(m => m.name === 'permits');
+    const answers = permits ? [...(pyFunctionBody(getSkeleton(permits.file), permits.at) || '').matchAll(/\breturn\b[ \t]*([^\n]*)/g)].map(m => m[1]) : [];
+    return answers.length > 0 && answers.every(a => /^(?:True\s*$|(?:\w+\.)*Allowed\s*\()/.test(a));
+  });
   const usual = calls.filter(c => c.name === 'set_default_permission' || (c.name === 'Configurator' && arg(c.args, 'default_permission'))).map(c => ({ file: c.file, a: arg(c.args, 'permission', c.name === 'Configurator' ? -1 : 0) || arg(c.args, 'default_permission') })).filter(x => x.a)[0] || null;
   /** (Allow, Everyone, "view") in the code: [{ file, at, perms }] */
   const grants = own.flatMap(file => [...(getSkeleton(file) || '').matchAll(/\(\s*(?:\w+\.)*Allow\s*,\s*(?:\w+\.)*Everyone\s*,\s*/g)].map(m => {
@@ -190,7 +198,7 @@ export function scanPyramid(files, ctx) {
     for (const d of [view, view.cls && methodsOf(view.cls).find(m => m.name === '__init__')].filter(Boolean)) {
       if (asksFirst(d)) return { checked: 'auth check in view' };
       const judged = deps.viewGuard(d.file, d.at, true);
-      if (judged?.checked || pyHookGuard(pyFunctionBody(getCode(d.file), d.at) || '', ctx.project?.extraAuth || null)) return { checked: 'auth check in view' };
+      if (judged?.checked) return { checked: 'auth check in view' };
       if (judged?.doubt) found.push('check in the view');
       const body = pyFunctionBody(getCode(d.file), d.at) || '';
       if (/\bauthenticated_userid\b|\bhas_permission\s*\(/.test(body) && /\braise\b|\bHTTP(?:Unauthorized|Forbidden|Found|SeeOther)\b/.test(body)) found.push('check in the view');
@@ -218,13 +226,13 @@ export function scanPyramid(files, ctx) {
       const methods = listed.length ? listed : r.methods.length ? r.methods : must && must.text !== 'False' && wordsOf(must.file, must.a).length ? wordsOf(must.file, must.a) : strict && must?.text !== 'False' ? ['GET'] : ['ANY'];
       // The route takes only some methods: a view for others is never reached
       const real = r.methods.length && listed.length ? methods.filter(m => r.methods.includes(m)) : methods;
-      const ok = needs ? (policy ? holds(needs, r) : null) : false;
+      const ok = needs ? (policy && !permitsAll ? holds(needs, r) : null) : false;
       let auth = 'unprotected';
       let evidence = needs ? `permission ${needs} is given to Everyone` : 'no permission on the view';
       if (needs && ok) [auth, evidence] = ['protected', `permission ${needs}`];
       else if (own?.checked) [auth, evidence] = ['protected', own.checked];
       else if (signed) [auth, evidence] = ['protected', 'the view is only for signed-in callers'];
-      else if (needs && ok === null) [auth, evidence] = ['unknown', policy ? `permission ${needs} is given to Everyone in some ACL` : `permission ${needs}, but no security policy was found`];
+      else if (needs && ok === null) [auth, evidence] = ['unknown', permitsAll ? `permission ${needs}, but the security policy permits everything` : policy ? `permission ${needs} is given to Everyone in some ACL` : `permission ${needs}, but no security policy was found`];
       else if (own?.doubt || extra || (wrapped && SOUNDS_LIKE_AUTH.test(wrapped.text)) || tween) [auth, evidence] = ['unknown', own?.doubt ? `not proven to check the caller: ${own.doubt}` : extra ? `not proven to check the caller: ${extra.name}` : wrapped && SOUNDS_LIKE_AUTH.test(wrapped.text) ? `not proven to check the caller: decorator ${wrapped.text}` : `middleware ${tween}`];
       else if (!view) [auth, evidence] = ['unknown', 'the view was not found'];
       for (const method of real) if (method !== 'HEAD' || real.length === 1) route({ file, line: lineAt(getCode(file), at), framework: label, method, path: r.path, auth, evidence, fix: FIX });

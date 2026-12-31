@@ -5447,8 +5447,8 @@
       ]
     },
     "result": [
-      "POST /api/stock/adjust unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /api/stock/adjust unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {

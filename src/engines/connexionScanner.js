@@ -1,5 +1,5 @@
 import { readText, getCode, getLines, getSkeleton, isTestSource, lineAt } from '../utils/fileContext.js';
-import { pyFunctionBody, pyHookGuard } from './authContext.js';
+import { pyFunctionBody } from './authContext.js';
 import { isLoginPath } from './apiAuthScanner.js';
 import { createPyDependencies } from './fastapiDependencies.js';
 import { createReporter, joinUrl } from './frameworks/report.js';
@@ -221,17 +221,18 @@ export function scanConnexion(files, ctx = {}) {
     const code = getCode(file);
     const body = pyFunctionBody(code, def.at) || '';
     const text = def.decorators.map(d => getSkeleton(file).slice(d.at, d.end)).join('\n');
-    if (/@[\w.]*(?:login_required|jwt_required|auth_required|permissions?_required)\b/.test(text) || (text && extraAuth?.test(text))) return { auth: 'protected', evidence: 'auth decorator on the handler' };
+    const known = text && deps.namedGuard(file, text);
+    if (known?.checked) return { auth: 'protected', evidence: 'auth decorator on the handler' };
     const by = text && deps.decoratorGuard(file, text);
     if (by?.checked) return { auth: 'protected', evidence: `@${by.checked}` };
     const judged = deps.viewGuard(file, def.at, true);
-    if (judged?.checked || pyHookGuard(body, extraAuth)) return { auth: 'protected', evidence: 'auth check in handler' };
+    if (judged?.checked) return { auth: 'protected', evidence: 'auth check in handler' };
     const refuses = body.search(HANDLER_REJECTS);
     // A sign-in turns people away too, and one that has read the password is no proof of a check
     if (refuses !== -1 && !isLoginPath(op.path) && !HANDLER_PASSWORD.test(body.slice(0, refuses)) && HANDLER_IDENTITY.test(body.slice(0, refuses))) {
       return /\breturn\b/.test(body.slice(0, refuses).replace(/\breturn\b[^\n]*$/, '')) ? { auth: 'unknown', evidence: 'check in handler' } : { auth: 'protected', evidence: 'auth check in handler' };
     }
-    const named = by?.doubt || def.decorators.find(d => /(?:^|[._])(?:protect\w*|requires?_\w+|\w*auth\w*|\w*token\w*|admin_only)$/i.test(d.name))?.name;
+    const named = by?.doubt || known?.doubt || def.decorators.find(d => /(?:^|[._])(?:protect\w*|requires?_\w+|\w*auth\w*|\w*token\w*|admin_only)$/i.test(d.name))?.name;
     if (named || judged?.doubt) return { auth: 'unknown', evidence: named ? `@${named}: it could not be shown to turn callers away` : 'check in handler' };
     // def set_mapped_note(...): return set_note(...): the handler that it calls carries the decorator
     const only = def.body.filter(s => !(s.type === 'expr' && /^(?:[rbfu]*["']|\.\.\.)/i.test(getSkeleton(file).slice(s.at, s.end))));
