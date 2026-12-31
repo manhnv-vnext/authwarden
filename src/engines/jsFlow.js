@@ -341,6 +341,7 @@ function follow(o) {
       return v.includes('path') || own === 'path' ? 'path' : v.includes('method') || own === 'method' ? 'method' : 'other';
     }
     const kind = callKind(callee, call.at);
+    if (/^getRequest(?:URL|Path)$/.test(callee) && !/searchParams|search/.test(tail)) return 'path';
     if (kind === 'raw' || kind === 'hollow') return kind === 'raw' ? 'raw' : 'other';
     const held = kind === 'holds' || kind === null && libraryAnswer(callee);
     if (held === 'promise') return held;

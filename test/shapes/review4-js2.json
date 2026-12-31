@@ -1364,6 +1364,24 @@
     ]
   },
   {
+    "name": "js2: Nitro middleware that leaves out what is not below /api",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "server/middleware/auth.ts": [
+        "export default defineEventHandler(async (event) => { if (!getRequestURL(event).pathname.startsWith('/api/')) return; const session = await getUserSession(event); if (!session.user) { throw createError({ statusCode: 401 }); } });"
+      ],
+      "server/api/x.get.ts": [
+        "export default defineEventHandler(() => 1);"
+      ]
+    },
+    "result": [
+      "GET /api/x protected"
+    ]
+  },
+  {
     "name": "js2: typed arrow in a Fastify plugin file, passed on with done()",
     "want": "protected",
     "files": {
