@@ -7,6 +7,7 @@ import { assignment, chainOf, closeAt, literalAt, split, statements, textOf, tri
  * It walks the statements of a middleware or a handler for a caller without credentials. A value is known by its kind:
  *   user     who is calling: nil, zero or false for this caller; userErr is the error that comes with it
  *   raw      a header, cookie or token as sent: the caller writes there what they like; rawErr alike
+ *            a KEY is the whole password or API key, so that comparing it with a text of the code is a check
  *   session  the session itself, which everybody has, signed in or not
  *   data     a parameter, a body: says nothing about the caller
  *   left     what an earlier middleware put in the context instead of the user: an error
@@ -54,7 +55,7 @@ const or = (list) => list.find(x => x.v === 'T' && x.user) || list.find(x => x.v
 const and = (list) => not(or(list.map(not)));
 const ASKS = { v: 'U', asks: true };
 const YES = { v: 'T', user: true }, NO = { v: 'F', user: true };
-const USER = { k: 'user' }, USER_ERR = { k: 'userErr' }, RAW = { k: 'raw' }, RAW_ERR = { k: 'rawErr' }, DATA = { k: 'data' }, OTHER = { k: 'other' }, NIL = { k: 'nil' }, SESSION = { k: 'session' }, CONTEXT = { k: 'context' }, NEXT = { k: 'next' };
+const USER = { k: 'user' }, USER_ERR = { k: 'userErr' }, RAW = { k: 'raw' }, KEY = { k: 'raw', secret: true }, RAW_ERR = { k: 'rawErr' }, DATA = { k: 'data' }, OTHER = { k: 'other' }, NIL = { k: 'nil' }, SESSION = { k: 'session' }, CONTEXT = { k: 'context' }, NEXT = { k: 'next' };
 const ASKED = { k: 'other', asks: true }; // says something about the caller, but not what
 const ZERO = { k: 'zero' }; // a field that a configuration leaves out
 const TOKEN = { k: 'user', token: true }; // what a parser gives back next to its error, also for a token that is wrong
@@ -120,7 +121,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
       const parts = split(skel, from, to, '+');
       if (parts.length === 1 || parts.every(r => textOf(go, scope.file, ...r) !== null)) return [{ k: 'text', v: textOf(go, scope.file, from, to) }];
     }
-    if (text[0] === '(' && trim(skel, from, to)[1] === to && chainOf(skel, from + 1, to - 1)) return valuesOf(scope, from + 1, to - 1);
+    if (text[0] === '(' && chainless(skel, from, to)) return valuesOf(scope, from + 1, to - 1);
     const list = listAt(scope.file, from, to);
     if (list) return [list];
     const bytes = /^\[\](?:byte|rune)\(/.exec(text);
@@ -215,7 +216,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
       if (/\.GetSecureCookie$/.test(dotted)) return [USER, { k: 'bool', ...NO }];
     }
     if (context || /^r(?:eq(?:uest)?)?\.|^(?:chi|mux|jwtauth|c)\./.test(dotted)) {
-      if (/\.BasicAuth$/.test(dotted)) return [RAW, RAW, { k: 'bool', ...A }];
+      if (/\.BasicAuth$/.test(dotted)) return [RAW, KEY, { k: 'bool', ...A }];
       if (/\.Header(?:s)?\.(?:Get|Values|Peek)$|\.(?:GetHeader|GetReqHeaders)$/.test(dotted) || (/\.Header$/.test(dotted) && last === at && at.args.length === 1) || (/^c\.Get$/.test(dotted) && /fiber/.test(scope.kind || ''))) return [CREDENTIAL.test(key) && !aside(key.toLowerCase()) ? RAW : DATA];
       if (/\.(?:Cookie|Cookies|GetCookie)$/.test(dotted) || /\.Cookies\.Get$/.test(dotted)) return [(COOKIE.test(key) || !/^"/.test(key)) && !aside(key) ? RAW : DATA, RAW_ERR];
       if (/\.(?:Query|DefaultQuery|GetQuery|QueryParam|QueryParams|FormValue|PostForm|PostFormValue|Param|Params|PathValue|URLParam|Vars|FormFile)$|(?:URL\.Query|Form|PostForm)\.Get$/.test(dotted)) return [TOKEN_PARAM.test(key) ? RAW : DATA, RAW_ERR];
@@ -375,7 +376,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
       // resp.StatusCode == 200: not for a token that is missing or made up
       case 'verdict': return r.k === 'text' && /^2\d\d$/.test(r.v) ? equal(NO) : U;
       case 'error': return r.k === 'nil' ? equal(F) : U;
-      case 'raw': return empty(r) || r.k === 'text' || r.k === 'raw' || r.k === 'data' || r.k === 'nil' ? A : equal(NO);
+      case 'raw': return l.secret && r.k === 'text' && !empty(r) ? equal(NO) : empty(r) || r.k === 'text' || r.k === 'raw' || r.k === 'data' || r.k === 'nil' ? A : equal(NO);
       case 'rawErr': return A;
       case 'nil': case 'zero': return empty(r) ? equal(T) : U;
       case 'session': return r.k === 'nil' ? equal(F) : U;
@@ -453,7 +454,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     return out.every(x => x.k === 'other' || (x.k === 'bool' && x.v === 'U' && !x.asks)) ? null : out;
   };
 
-  const newWalk = (mode, more = {}) => ({ mode, stop: 0, pass: 0, maybe: 0, asked: 0, refused: 0, ended: 0, returns: [], steps: 0, ...more });
+  const newWalk = (mode, more = {}) => ({ mode, stop: 0, pass: 0, maybe: 0, asked: 0, refused: 0, ended: 0, barred: 0, returns: [], steps: 0, ...more });
   const start = () => ({ forced: false, unsure: false, gated: false, aborted: null, changed: false, sets: NOTHING });
 
   const shared = (a, b) => new Set([...a].filter(x => b.has(x)));
@@ -523,6 +524,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     if (cond.v === 'T' || cond.v === 'F') {
       const taken = cond.v === 'T' ? block : other;
       const skipped = cond.v === 'T' ? other : block;
+      if (cond.user && walk.mode === 'guard' && !walk.probe && skipped && goesOn(scope, walk, skipped)) walk.barred++;
       if (!taken) {
         // if user != nil { next(); return }: what follows is for those who have none
         if (cond.user && skipped && !quiet(scope, walk, skipped)) { st.forced = true; st.since = at; }
@@ -555,12 +557,15 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     return [...getSkeleton(scope.file).slice(from, to).matchAll(/(?<![\w.])([a-z]\w*(?:\.\w+)*)\s*\(/g)].some(m =>
       go.lookup(scope, m[1]).some(fn => fn.body && SIGN_IN.test(getCode(fn.file).slice(...fn.body)) && !/\bif\b/.test(getSkeleton(fn.file).slice(...fn.body))));
   };
-  /** Whether a block that is not taken would have carried on. */
-  const quiet = (scope, walk, node) => {
+  const probed = (scope, walk, node) => {
     const probe = newWalk(walk.mode, { gin: walk.gin, plain: walk.plain, probe: true });
-    const st = start();
-    return inside({ ...scope }, probe, st, node, {}).falls && !probe.pass;
+    const { falls } = inside({ ...scope }, probe, start(), node, {});
+    return { falls, pass: probe.pass };
   };
+  /** Whether a block that is not taken would have carried on. */
+  const quiet = (scope, walk, node) => { const p = probed(scope, walk, node); return p.falls && !p.pass; };
+  /** if claims, err := parse(token); err == nil { next(w, r) }: whether a block that is not taken is where the request goes on */
+  const goesOn = (scope, walk, node) => probed(scope, walk, node).pass > 0;
 
   const step = (scope, walk, st, s, since) => {
     const { file } = scope;
@@ -712,7 +717,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
         if (i > 0 && value.k === 'user' && /err/i.test(name)) value = USER_ERR;
         if (i > 0 && value.k === 'userErr' && !/err/i.test(name)) value = USER;
         if (i > 0 && value.k === 'rawErr' && !/err/i.test(name)) value = { k: 'bool', ...A };
-        if (values.length === 1 && i === 0 && value.k === 'user' && /^err$/.test(name)) value = USER_ERR;
+        if (set.names.length === 1 && value.k === 'user' && /^err\d*$|Err$/.test(name)) value = USER_ERR;
         // token := r.Form.Get("T")
         if (value.k === 'data' && /token|api_?key|secret|signature|credential/i.test(name)) value = RAW;
         if (value.k === 'other') value = { ...value, code: { scope: { ...scope, env: new Map(scope.env) }, at: set.value } };
@@ -813,6 +818,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
     if (run(scope, walk, st, ...body)) ends(walk, st, '');
     if (walk.late) return 'late';
     if (walk.pass) return 'pass';
+    if (walk.barred && !walk.maybe && !walk.asked) return 'stop'; // the only way on is behind a check
     if (walk.asked || (walk.refused && (walk.maybe || !walk.stop))) return walk.stop ? 'maybe' : 'asked';
     if (walk.maybe) return walk.stop ? 'maybe' : 'pass';
     return walk.stop ? 'stop' : 'ended';
@@ -924,7 +930,7 @@ export function createCaller(go, { extraAuth = null, known = () => null } = {}) 
       }
       const params = l ? l.params : fn.params;
       const env = new Map(l ? there.env : []);
-      for (const p of params) env.set(p.name, isContext(p.type) ? CONTEXT : RAW);
+      for (const p of params) env.set(p.name, isContext(p.type) ? CONTEXT : params.filter(x => !isContext(x.type)).length === 1 || /pass|pwd|secret|key|token/i.test(p.name) ? KEY : RAW);
       const result = l ? resultOf(file, ...at, l.body[0]) : fn.result;
       const answer = returned({ ...there, file: body[0], fn: fn || { result }, env, path: scope.path, method: scope.method, depth: 1 }, body[1], result)?.[0];
       if (!answer || !(holds(answer).v === 'F' || holds(answer).asks || answer.asks)) return { state: 'other', why: 'what its callback says could not be followed to a check' };

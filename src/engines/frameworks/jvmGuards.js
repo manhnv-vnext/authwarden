@@ -514,6 +514,7 @@ export function createJvmGuards(names) {
             if (theirs?.stops || (handler && theirs?.open)) { if (theirs.refused) st.refused = true; else if (handler) st.doubt = true; if (theirs.stops) return !theirs.open; }
             if (theirs?.open) st.open = true;
             if (theirs?.refused) st.refused = true;
+            if (sure && (inner.stops || (handler && inner.open))) turned++; // what follows is for the others
             continue;
           }
           if (why === 'presence' && inner.refused && !inner.open) st.presence = true;
@@ -561,11 +562,13 @@ export function createJvmGuards(names) {
       const saved = { open: st.open, refused: st.refused, doubt: st.doubt };
       const ids = share ? null : new Set(st.id);
       const before = said;
+      const away = turned;
       Object.assign(st, { open: false, refused: false, doubt: false });
       const stops = run(statementsOf(r));
       const out = { stops, open: st.open, refused: st.refused, doubt: st.doubt };
       Object.assign(st, saved);
       said = before;
+      turned = away;
       if (ids) { for (const n of st.id) if (st.nil.has(n)) ids.add(n); st.id = ids; }
       return out;
     };
