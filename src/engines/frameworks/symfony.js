@@ -1,6 +1,7 @@
 import { expressionAnswer, readApiPlatform } from './apiPlatform.js';
 import { getCode, lineAt, readText, isTestPath } from '../../utils/fileContext.js';
 import { parseYaml } from '../../utils/miniYaml.js';
+import { safeRegex } from '../../utils/safeRegex.js';
 import { createPhpCaller } from './phpCaller.js';
 import { argAt, phpProject } from './phpSource.js';
 import { createReporter, joinUrl } from './report.js';
@@ -27,7 +28,7 @@ export function scanSymfony(files, ctx) {
     if (!comments.has(file)) comments.set(file, commentAttributes(php.open(file).text));
     return [...attributes || [], ...comments.get(file).get(at) || []];
   };
-  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, granted: (name) => granted(name) });
+  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, granted: (name) => granted(name), lenient: true });
   const asks = listenerThatRefuses(php);
 
   /** What isGranted(NAME) says to somebody who is not signed in: 'no', 'yes' or null */
@@ -42,17 +43,21 @@ export function scanSymfony(files, ctx) {
   }
 
   /** What the attributes in front of a class or an action ask for: { auth, evidence } or null */
-  const fromAttributes = (attributes, where) => {
+  const fromAttributes = (attributes, where, verb) => {
     let doubt = null;
     for (const a of attributes || []) {
       const short = a.name.split('\\').pop();
       if (short !== 'IsGranted' && short !== 'Security') continue;
+      // methods: ['POST']: it says nothing about the other verbs
+      const only = a.args.find(x => x.name === 'methods')?.e;
+      const verbs = only && (only.k === 'arr' ? only.items.map(i => i.value) : [only]).map(x => (x.k === 'str' ? x.v?.toUpperCase() : null));
+      if (verbs && !verbs.includes(null) && verb !== 'ANY' && !verbs.includes(verb)) continue;
       const e = argAt(a.args, 0, 'attribute') || argAt(a.args, 0, 'data');
       const expression = e?.k === 'new' && /(?:^|\\)Expression$/.test(e.cls?.v || '') ? e.args[0]?.e : null;
       const said = expression || (short === 'Security' ? e : null);
       const names = said ? (said.k === 'str' ? inExpression(said.v) : null) : e?.k === 'str' ? [e.v] : e?.k === 'const' && e.name !== 'class' ? [constantOf(php, e, where.file)] : null;
       const answers = names?.map(granted) || (said?.k === 'str' ? [expressionAnswer(said.v, granted)] : null);
-      if (answers?.includes('no')) return { auth: 'protected', evidence: `#[${short}('${names ? names[answers.indexOf('no')] : said.v.slice(0, 80)}')]${where.cls ? ` on ${where.cls}` : ''}` };
+      if (answers?.includes('no') && (!verbs || verbs.includes(verb))) return { auth: 'protected', evidence: `#[${short}('${names ? names[answers.indexOf('no')] : said.v.slice(0, 80)}')]${where.cls ? ` on ${where.cls}` : ''}` };
       if (answers?.length && answers.every(x => x === 'yes')) continue;
       doubt = doubt || { auth: 'unknown', evidence: `#[${short}] could not be shown to refuse callers who are not signed in` };
     }
@@ -60,10 +65,14 @@ export function scanSymfony(files, ctx) {
   };
 
   const judge = ({ cls, method, found, path, verbs, line, file, requirements, defaults, controller }) => {
-    const parts = [];
-    if (method) parts.push(fromAttributes(saidAt(found.cls.file, method.at, method.attributes), { file: found.cls.file }));
-    for (let c = cls, i = 0; c && i < 6; c = c.parent ? php.classOf(c.parent, c.file) : null, i++) parts.push(fromAttributes(saidAt(c.file, c.at, c.attributes), { cls: c.name, file: c.file }));
     for (const verb of verbs) {
+      const parts = [];
+      if (method) parts.push(fromAttributes(saidAt(found.cls.file, method.at, method.attributes), { file: found.cls.file }, verb));
+      for (let c = cls, i = 0; c && i < 6; c = c.parent ? php.classOf(c.parent, c.file) : null, i++) {
+        const said = fromAttributes(saidAt(c.file, c.at, c.attributes), { cls: c.name, file: c.file }, verb);
+        // PHP does not hand the attributes of a class down to the classes that extend it
+        parts.push(i && said ? { auth: 'unknown', evidence: `${said.evidence}: an attribute of a parent class does not count for ${cls.name}` } : said);
+      }
       const byPath = access.of(path, verb, requirements, defaults);
       let answer = [...parts, byPath].find(x => x?.auth === 'protected');
       let note = '';
@@ -229,28 +238,35 @@ const listOf = (v) => v === null || v === undefined ? [] : Array.isArray(v) ? v 
 
 /** The firewalls and access_control rules of security.yaml. */
 function readAccess(files, config) {
-  const own = files.filter(f => /(?:^|\/)(?:app\/)?config\/(?:packages\/)?security\.(?:ya?ml|php|xml)$/.test(relOf(f)) && !isTestPath(relOf(f)));
+  const own = files.filter(f => /(?:^|\/)(?:app\/)?config\/(?:packages\/(?:prod\/)?)?security\.(?:ya?ml|php|xml)$/.test(relOf(f)) && !isTestPath(relOf(f)));
   if (!own.length) return { of: () => null };
   const rules = [];
-  const open = [];
+  const open = new Map();
   let lenient = false;
   let unread = null;
   for (const file of own) {
-    const security = /\.ya?ml$/.test(file.name) ? readable(file)?.security : /\.php$/.test(file.name) ? config.settings(file, 'security') : null;
-    if (!security || typeof security !== 'object') { unread = relOf(file); continue; }
+    const yaml = /\.ya?ml$/.test(file.name) ? readable(file) : null;
+    // when@prod: what production adds or changes
+    const all = [yaml ? yaml.security : /\.php$/.test(file.name) ? config.settings(file, 'security') : null, yaml?.['when@prod']?.security].filter(s => s && typeof s === 'object');
+    if (!all.length) unread = relOf(file);
+    for (const security of all) {
     if (security.access_decision_manager?.allow_if_all_abstain) lenient = true;
-    for (const wall of Object.values(security.firewalls || {})) if (wall && typeof wall === 'object') open.push({ pattern: config.text(wall.pattern), off: wall.security === false, some: Boolean(wall.host || wall.methods || wall.request_matcher) });
+    for (const [name, wall] of Object.entries(security.firewalls || {})) if (wall && typeof wall === 'object') open.set(name, { ...open.get(name), ...wall });
     for (const rule of Array.isArray(security.access_control) ? security.access_control : []) if (rule && typeof rule === 'object') rules.push({ ...rule, path: config.text(rule.path) });
+    }
   }
-  const regex = (p) => { try { return new RegExp(String(p).replace(/([^\\][+*?}])\+/g, '$1')); } catch { return null; } }; // a++ is a+ here
+  const walls = [...open.values()].map(wall => ({ pattern: config.text(wall.pattern), off: wall.security === false, some: Boolean(wall.host || wall.methods || wall.request_matcher) }));
+  const regex = (p) => safeRegex(String(p).replace(/([^\\][+*?}])\+/g, '$1')); // a++ is a+ here
   const first = (path, verb) => {
-    const wall = open.find(w => !w.pattern || regex(w.pattern)?.test(path));
+    let wall = null;
+    for (const w of walls) { const fits = !w.pattern || regex(w.pattern).test(path); if (fits === null) return null; if (fits) { wall = w; break; } }
+    if (!wall && walls.length) return { open: true }; // access_control belongs to a firewall
     if (wall?.off) return wall.some ? null : { open: true };
     for (const r of rules) {
       if (r.path) {
-        const re = regex(r.path);
-        if (!re) return null;
-        if (!re.test(path)) continue;
+        const fits = regex(r.path).test(path);
+        if (fits === null) return null;
+        if (!fits) continue;
       }
       const methods = listOf(r.methods).map(m => String(m).toUpperCase());
       if (methods.length && verb !== 'ANY' && !methods.includes(verb)) continue;
@@ -275,7 +291,7 @@ function readAccess(files, config) {
         const out = path.replace(/\{!?(\w+)[^}]*\}/g, (all, name) => {
           const { re } = names.find(n => n.name === name) || {};
           if (name === '_format') return defaults[name] || 'json';
-          if (re && !regex(`^(?:${re})$`)?.test(word)) return ['1', 'en', 'abc', 'en_US'].find(x => regex(`^(?:${re})$`)?.test(x)) || re.match(/\w+/)?.[0] || '1';
+          if (re && !regex(`^(?:${re})$`).test(word)) return ['1', 'en', 'abc', 'en_US'].find(x => regex(`^(?:${re})$`).test(x)) || re.match(/\w+/)?.[0] || '1';
           some = true;
           return word;
         });

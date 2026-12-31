@@ -76,7 +76,7 @@ export function scanWordpress(files, ctx) {
     }));
     return read.get(name);
   };
-  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, wordpress: { filters: filtersOf } });
+  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, wordpress: { filters: filtersOf }, lenient: true });
 
   const routes = [];
   const hooks = [];

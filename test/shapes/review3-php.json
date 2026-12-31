@@ -1,0 +1,3234 @@
+[
+  {
+    "name": "Laravel: $this->middleware('auth', ['except' => [the action]]) leaves the action open",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders/wipe', [OrderController::class, 'wipe']);"
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "class OrderController extends Controller {",
+        "    public function __construct() { $this->middleware('auth:api', ['except' => ['wipe']]); }",
+        "    public function wipe() { Order::truncate(); return ['ok' => true]; }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Laravel: $this->middleware('auth', ['only' => [another action]]) leaves the action open",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders/wipe', [OrderController::class, 'wipe']);"
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "class OrderController extends Controller {",
+        "    public function __construct() { $this->middleware('auth:api', ['only' => ['show']]); }",
+        "    public function wipe() { Order::truncate(); return ['ok' => true]; }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Laravel: $this->middleware('auth', ['except' => [another action]]) covers the action",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders/wipe', [OrderController::class, 'wipe']);"
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "class OrderController extends Controller {",
+        "    public function __construct() { $this->middleware('auth:api', ['except' => ['index', 'show']]); }",
+        "    public function wipe() { Order::truncate(); return ['ok' => true]; }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Laravel: the options of $this->middleware() cannot be read",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders/wipe', [OrderController::class, 'wipe']);"
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "class OrderController extends Controller {",
+        "    public function __construct() { $this->middleware('auth:api', ['except' => config('shop.open')]); }",
+        "    public function wipe() { Order::truncate(); return ['ok' => true]; }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Laravel: the constructor adds auth under a condition",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/orders/wipe', [OrderController::class, 'wipe']);"
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "class OrderController extends Controller {",
+        "    public function __construct() { if (config('shop.closed')) { $this->middleware('auth:api'); } }",
+        "    public function wipe() { Order::truncate(); return ['ok' => true]; }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Laravel: orWhere('user_id', auth()->id()) finds the records of others too",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Models\\Photo;",
+        "Route::get('/photos/{id}', function (string $id) {",
+        "    return Photo::where('public', true)->orWhere('user_id', auth()->id())->findOrFail($id);",
+        "});"
+      ]
+    },
+    "result": [
+      "GET /api/photos/{id} unprotected"
+    ]
+  },
+  {
+    "name": "Laravel: where('user_id', '!=', auth()->id()) finds the records of others",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Models\\Photo;",
+        "Route::get('/photos/{id}', function (string $id) {",
+        "    return Photo::where('user_id', '!=', auth()->id())->findOrFail($id);",
+        "});"
+      ]
+    },
+    "result": [
+      "GET /api/photos/{id} unprotected"
+    ]
+  },
+  {
+    "name": "Laravel: whereNot('user_id', auth()->id()) finds the records of others",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Models\\Photo;",
+        "Route::get('/photos/{id}', function (string $id) {",
+        "    return Photo::whereNot('user_id', auth()->id())->findOrFail($id);",
+        "});"
+      ]
+    },
+    "result": [
+      "GET /api/photos/{id} unprotected"
+    ]
+  },
+  {
+    "name": "Laravel: where('user_id', auth()->id())->findOrFail() finds only one's own",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Models\\Photo;",
+        "Route::get('/photos/{id}', function (string $id) {",
+        "    return Photo::where('user_id', '=', auth()->id())->where('deleted', false)->findOrFail($id);",
+        "});"
+      ]
+    },
+    "result": [
+      "GET /api/photos/{id} protected"
+    ]
+  },
+  {
+    "name": "Laravel: a hash in the address is the public name of a photo",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Models\\Photo;",
+        "Route::get('/photos/{hash}', function (string $hash) {",
+        "    return Photo::where('content_hash', $hash)->firstOrFail();",
+        "});"
+      ]
+    },
+    "result": [
+      "GET /api/photos/{hash} unprotected"
+    ]
+  },
+  {
+    "name": "Laravel: a setting looked up by its key",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Models\\Setting;",
+        "Route::get('/settings/{key}', function (string $key) {",
+        "    return Setting::where('key', $key)->firstOrFail();",
+        "});"
+      ]
+    },
+    "result": [
+      "GET /api/settings/{key} unprotected"
+    ]
+  },
+  {
+    "name": "Laravel: a client looked up by the hash of its bearer token",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Models\\Client;",
+        "Route::post('/orders', function (Request $request) {",
+        "    $client = Client::where('hash', hash('sha256', $request->bearerToken()))->firstOrFail();",
+        "    return $client->orders()->create($request->all());",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Laravel: a client looked up by the key in a header",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Models\\Client;",
+        "Route::post('/orders', function (Request $request) {",
+        "    $sent = $request->header('X-Api-Key');",
+        "    $client = Client::where('key', $sent)->first();",
+        "    if (!$client) { abort(401); }",
+        "    return $client->orders()->create($request->all());",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Laravel: a middleware catches its own refusal as \\RuntimeException",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Middleware\\Check;",
+        "Route::post('/orders/wipe', function () { Order::truncate(); return ['ok' => true]; })->middleware(Check::class);"
+      ],
+      "app/Http/Middleware/Check.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "class Check {",
+        "    public function handle($request, $next) {",
+        "        try { if (!$request->user()) { throw new \\RuntimeException('no'); } } catch (\\RuntimeException $e) { report($e); }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Laravel: a middleware catches its own exception by the class above it",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Middleware\\Check;",
+        "Route::post('/orders/wipe', function () { Order::truncate(); return ['ok' => true]; })->middleware(Check::class);"
+      ],
+      "app/Exceptions/NotSignedIn.php": [
+        "<?php",
+        "namespace App\\Exceptions;",
+        "class NotSignedIn extends ShopError {}"
+      ],
+      "app/Exceptions/ShopError.php": [
+        "<?php",
+        "namespace App\\Exceptions;",
+        "class ShopError extends \\Exception {}"
+      ],
+      "app/Http/Middleware/Check.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use App\\Exceptions\\NotSignedIn;",
+        "use App\\Exceptions\\ShopError;",
+        "class Check {",
+        "    public function handle($request, $next) {",
+        "        try { if (!$request->user()) { throw new NotSignedIn(); } } catch (ShopError $e) { report($e); }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Laravel: catch of another exception does not get the refusal",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Middleware\\Check;",
+        "Route::post('/orders/wipe', function () { Order::truncate(); return ['ok' => true]; })->middleware(Check::class);"
+      ],
+      "app/Exceptions/NotSignedIn.php": [
+        "<?php",
+        "namespace App\\Exceptions;",
+        "class NotSignedIn extends \\Exception {}"
+      ],
+      "app/Exceptions/CartEmpty.php": [
+        "<?php",
+        "namespace App\\Exceptions;",
+        "class CartEmpty extends \\Exception {}"
+      ],
+      "app/Http/Middleware/Check.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use App\\Exceptions\\CartEmpty;",
+        "use App\\Exceptions\\NotSignedIn;",
+        "class Check {",
+        "    public function handle($request, $next) {",
+        "        try { if (!$request->user()) { throw new NotSignedIn(); } } catch (CartEmpty $e) { report($e); }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Laravel: what JWT::decode() throws is caught as \\UnexpectedValueException and dropped",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Middleware\\Check;",
+        "Route::post('/orders/wipe', function () { Order::truncate(); return ['ok' => true]; })->middleware(Check::class);"
+      ],
+      "app/Http/Middleware/Check.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Firebase\\JWT\\JWT;",
+        "class Check {",
+        "    public function handle($request, $next) {",
+        "        try { $request->claims = JWT::decode($request->bearerToken(), config('app.jwt')); } catch (\\UnexpectedValueException $e) { report($e); }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Laravel: what JWT::decode() throws is caught and answered with 401",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Middleware\\Check;",
+        "Route::post('/orders/wipe', function () { Order::truncate(); return ['ok' => true]; })->middleware(Check::class);"
+      ],
+      "app/Http/Middleware/Check.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Firebase\\JWT\\JWT;",
+        "class Check {",
+        "    public function handle($request, $next) {",
+        "        try { $request->claims = JWT::decode($request->bearerToken(), config('app.jwt')); } catch (\\UnexpectedValueException $e) { return response()->json(['error' => 'no'], 401); }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Laravel: can: with a policy that answers for guests",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/posts/{post}', [OrderController::class, 'save'])->middleware('can:save,post');"
+      ],
+      "app/Policies/PostPolicy.php": [
+        "<?php",
+        "namespace App\\Policies;",
+        "use App\\Models\\User;",
+        "class PostPolicy { public function save(?User $user, Post $post) { return $post->open; } }"
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "class OrderController extends Controller { public function save(Post $post) { $post->update(request()->all()); return $post; } }"
+      ]
+    },
+    "result": [
+      "POST /api/posts/{post} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Laravel: ->can() with a policy that wants a user",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "use App\\Http\\Controllers\\OrderController;",
+        "Route::post('/posts/{post}', [OrderController::class, 'save'])->can('save', 'post');"
+      ],
+      "app/Policies/PostPolicy.php": [
+        "<?php",
+        "namespace App\\Policies;",
+        "use App\\Models\\User;",
+        "class PostPolicy { public function save(User $user, Post $post) { return $post->open; } }"
+      ],
+      "app/Http/Controllers/OrderController.php": [
+        "<?php",
+        "namespace App\\Http\\Controllers;",
+        "class OrderController extends Controller { public function save(Post $post) { $post->update(request()->all()); return $post; } }"
+      ]
+    },
+    "result": [
+      "POST /api/posts/{post} protected"
+    ]
+  },
+  {
+    "name": "Laravel: Gate::define() with ?User answers for guests",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::post('/report', function () { Gate::authorize('see-report'); Report::truncate(); return ['ok' => true]; });"
+      ],
+      "app/Providers/AuthServiceProvider.php": [
+        "<?php",
+        "namespace App\\Providers;",
+        "use App\\Models\\User;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "class AuthServiceProvider extends ServiceProvider { public function boot() { Gate::define('see-report', fn (?User $user) => true); } }"
+      ]
+    },
+    "result": [
+      "POST /api/report unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Laravel: Gate::define() with User refuses guests",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::post('/report', function () { Gate::authorize('see-report'); Report::truncate(); return ['ok' => true]; });"
+      ],
+      "app/Providers/AuthServiceProvider.php": [
+        "<?php",
+        "namespace App\\Providers;",
+        "use App\\Models\\User;",
+        "use Illuminate\\Support\\Facades\\Gate;",
+        "class AuthServiceProvider extends ServiceProvider { public function boot() { Gate::define('see-report', fn (User $user) => true); } }"
+      ]
+    },
+    "result": [
+      "POST /api/report protected"
+    ]
+  },
+  {
+    "name": "Laravel: authenticate() of the project leaves these paths out",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {",
+        "    protected function authenticate($request, array $guards) {",
+        "        if ($request->is('api/open/*')) { return; }",
+        "        parent::authenticate($request, $guards);",
+        "    }",
+        "}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::middleware('auth')->post('/open/wipe', function () { Order::truncate(); return ['ok' => true]; });"
+      ]
+    },
+    "result": [
+      "POST /api/open/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Laravel: authenticate() of the project leaves other paths out",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {",
+        "    protected function authenticate($request, array $guards) {",
+        "        if ($request->is('api/open/*')) { return; }",
+        "        parent::authenticate($request, $guards);",
+        "    }",
+        "}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::middleware('auth')->post('/orders/wipe', function () { Order::truncate(); return ['ok' => true]; });"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Laravel: withoutMiddleware() with something that cannot be read",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::middleware('auth')->post('/orders/wipe', function () { Order::truncate(); return ['ok' => true]; })->withoutMiddleware(config('shop.skip'));"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Laravel: withoutMiddleware() with the class of the framework takes the one that extends it away",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::middleware('auth')->post('/orders/wipe', function () { Order::truncate(); return ['ok' => true]; })->withoutMiddleware(\\Illuminate\\Auth\\Middleware\\Authenticate::class);"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Laravel: withoutMiddleware('auth') leaves auth:sanctum",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::middleware('auth:sanctum')->post('/orders/wipe', function () { Order::truncate(); return ['ok' => true]; })->withoutMiddleware('auth');"
+      ]
+    },
+    "result": [
+      "POST /api/orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Laravel: hash_equals() of two values that were both sent",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::post('/confirm', function (Request $request) {",
+        "    if (!hash_equals(sha1($request->email), $request->hash)) { abort(403); }",
+        "    User::where('email', $request->email)->update(['confirmed' => true]);",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /api/confirm unknown"
+    ]
+  },
+  {
+    "name": "Laravel: hash_equals() with a signature made with the secret",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laravel/framework\":\"^11\"}}"
+      ],
+      "app/Http/Kernel.php": [
+        "<?php",
+        "namespace App\\Http;",
+        "class Kernel extends HttpKernel {",
+        "    protected $middlewareAliases = ['auth' => \\App\\Http\\Middleware\\Authenticate::class];",
+        "}"
+      ],
+      "app/Http/Middleware/Authenticate.php": [
+        "<?php",
+        "namespace App\\Http\\Middleware;",
+        "use Illuminate\\Auth\\Middleware\\Authenticate as Middleware;",
+        "class Authenticate extends Middleware {}"
+      ],
+      "routes/api.php": [
+        "<?php",
+        "use Illuminate\\Http\\Request;",
+        "use Illuminate\\Support\\Facades\\Route;",
+        "Route::post('/confirm', function (Request $request) {",
+        "    if (!hash_equals(hash_hmac('sha256', $request->email, config('app.key')), $request->hash)) { abort(403); }",
+        "    User::where('email', $request->email)->update(['confirmed' => true]);",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /api/confirm protected"
+    ]
+  },
+  {
+    "name": "CodeIgniter: a redirect returned from the constructor is dropped",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"codeigniter4/framework\":\"^4\"}}"
+      ],
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('/orders/wipe', 'Orders::wipe', ['filter' => 'member']);"
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends \\CodeIgniter\\Config\\BaseConfig { public array $aliases = ['member' => \\App\\Filters\\Member::class]; }"
+      ],
+      "app/Filters/Member.php": [
+        "<?php",
+        "namespace App\\Filters;",
+        "class Member implements \\CodeIgniter\\Filters\\FilterInterface {",
+        "    public function before(\\CodeIgniter\\HTTP\\RequestInterface $request, $arguments = null) {}",
+        "    public function after($request, $response, $arguments = null) {}",
+        "}"
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function __construct() { if (! session()->get('user_id')) { return redirect()->to('/login'); } }",
+        "    public function wipe() { model('OrderModel')->truncate(); return $this->response->setJSON(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CodeIgniter: a redirect returned from initController() is dropped",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"codeigniter4/framework\":\"^4\"}}"
+      ],
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('/orders/wipe', 'Orders::wipe', ['filter' => 'member']);"
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends \\CodeIgniter\\Config\\BaseConfig { public array $aliases = ['member' => \\App\\Filters\\Member::class]; }"
+      ],
+      "app/Filters/Member.php": [
+        "<?php",
+        "namespace App\\Filters;",
+        "class Member implements \\CodeIgniter\\Filters\\FilterInterface {",
+        "    public function before(\\CodeIgniter\\HTTP\\RequestInterface $request, $arguments = null) {}",
+        "    public function after($request, $response, $arguments = null) {}",
+        "}"
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function initController($request, $response, $logger) { parent::initController($request, $response, $logger); if (! session('isLoggedIn')) { return redirect()->to('/login'); } }",
+        "    public function wipe() { model('OrderModel')->truncate(); return $this->response->setJSON(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CodeIgniter: the constructor sends the redirect and exits",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"codeigniter4/framework\":\"^4\"}}"
+      ],
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('/orders/wipe', 'Orders::wipe', ['filter' => 'member']);"
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends \\CodeIgniter\\Config\\BaseConfig { public array $aliases = ['member' => \\App\\Filters\\Member::class]; }"
+      ],
+      "app/Filters/Member.php": [
+        "<?php",
+        "namespace App\\Filters;",
+        "class Member implements \\CodeIgniter\\Filters\\FilterInterface {",
+        "    public function before(\\CodeIgniter\\HTTP\\RequestInterface $request, $arguments = null) {}",
+        "    public function after($request, $response, $arguments = null) {}",
+        "}"
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController {",
+        "    public function __construct() { if (! session()->get('user_id')) { header('Location: /login'); exit; } }",
+        "    public function wipe() { model('OrderModel')->truncate(); return $this->response->setJSON(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "CodeIgniter: a filter that returns true lets the request go on",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"codeigniter4/framework\":\"^4\"}}"
+      ],
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('/orders/wipe', 'Orders::wipe', ['filter' => 'member']);"
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends \\CodeIgniter\\Config\\BaseConfig { public array $aliases = ['member' => \\App\\Filters\\Member::class]; }"
+      ],
+      "app/Filters/Member.php": [
+        "<?php",
+        "namespace App\\Filters;",
+        "class Member implements \\CodeIgniter\\Filters\\FilterInterface {",
+        "    public function before(\\CodeIgniter\\HTTP\\RequestInterface $request, $arguments = null) { if (! session()->get('user_id')) { log_message('info', 'guest'); } return true; }",
+        "    public function after($request, $response, $arguments = null) {}",
+        "}"
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController { public function wipe() { model('OrderModel')->truncate(); return $this->response->setJSON(['ok' => true]); } }"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CodeIgniter: a filter that answers with JSON",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"codeigniter4/framework\":\"^4\"}}"
+      ],
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('/orders/wipe', 'Orders::wipe', ['filter' => 'member']);"
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends \\CodeIgniter\\Config\\BaseConfig { public array $aliases = ['member' => \\App\\Filters\\Member::class]; }"
+      ],
+      "app/Filters/Member.php": [
+        "<?php",
+        "namespace App\\Filters;",
+        "class Member implements \\CodeIgniter\\Filters\\FilterInterface {",
+        "    public function before(\\CodeIgniter\\HTTP\\RequestInterface $request, $arguments = null) {",
+        "        if (! session()->get('user_id')) { return service('response')->setStatusCode(401)->setContentType('application/json')->setJSON(['error' => 'no']); }",
+        "        return $request;",
+        "    }",
+        "    public function after($request, $response, $arguments = null) {}",
+        "}"
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController { public function wipe() { model('OrderModel')->truncate(); return $this->response->setJSON(['ok' => true]); } }"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "CodeIgniter: the exceptions of a global filter cannot be read",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"codeigniter4/framework\":\"^4\"}}"
+      ],
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('/orders/wipe', 'Orders::wipe');"
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends \\CodeIgniter\\Config\\BaseConfig {",
+        "    public array $aliases = ['member' => \\App\\Filters\\Member::class];",
+        "    public array $globals = ['before' => ['member' => ['except' => OPEN_PATHS]]];",
+        "}"
+      ],
+      "app/Filters/Member.php": [
+        "<?php",
+        "namespace App\\Filters;",
+        "class Member implements \\CodeIgniter\\Filters\\FilterInterface {",
+        "    public function before(\\CodeIgniter\\HTTP\\RequestInterface $request, $arguments = null) { if (! session()->get('user_id')) { return redirect()->to('/login'); } }",
+        "    public function after($request, $response, $arguments = null) {}",
+        "}"
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController { public function wipe() { model('OrderModel')->truncate(); return $this->response->setJSON(['ok' => true]); } }"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "CodeIgniter: the exceptions of a global filter are about other paths",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"codeigniter4/framework\":\"^4\"}}"
+      ],
+      "app/Config/Routes.php": [
+        "<?php",
+        "$routes->post('/orders/wipe', 'Orders::wipe');"
+      ],
+      "app/Config/Filters.php": [
+        "<?php",
+        "namespace Config;",
+        "class Filters extends \\CodeIgniter\\Config\\BaseConfig {",
+        "    public array $aliases = ['member' => \\App\\Filters\\Member::class];",
+        "    public array $globals = ['before' => ['member' => ['except' => ['login', 'open/*']]]];",
+        "}"
+      ],
+      "app/Filters/Member.php": [
+        "<?php",
+        "namespace App\\Filters;",
+        "class Member implements \\CodeIgniter\\Filters\\FilterInterface {",
+        "    public function before(\\CodeIgniter\\HTTP\\RequestInterface $request, $arguments = null) { if (! session()->get('user_id')) { return redirect()->to('/login'); } }",
+        "    public function after($request, $response, $arguments = null) {}",
+        "}"
+      ],
+      "app/Controllers/Orders.php": [
+        "<?php",
+        "namespace App\\Controllers;",
+        "class Orders extends BaseController { public function wipe() { model('OrderModel')->truncate(); return $this->response->setJSON(['ok' => true]); } }"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Yii: a redirect returned from beforeAction() is truthy, so the action runs",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0\"}}"
+      ],
+      "config/web.php": [
+        "<?php",
+        "return ['id' => 'shop', 'components' => ['user' => ['identityClass' => 'app\\models\\User']]];"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "namespace app\\controllers;",
+        "use Yii;",
+        "use yii\\web\\Controller;",
+        "class OrderController extends Controller {",
+        "    public function beforeAction($action) { if (Yii::$app->user->isGuest) { return $this->redirect(['site/login']); } return parent::beforeAction($action); }",
+        "    public function actionWipe() { Order::deleteAll(); return 'ok'; }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/wipe unprotected"
+    ]
+  },
+  {
+    "name": "Yii: beforeAction() redirects and returns false",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0\"}}"
+      ],
+      "config/web.php": [
+        "<?php",
+        "return ['id' => 'shop', 'components' => ['user' => ['identityClass' => 'app\\models\\User']]];"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "namespace app\\controllers;",
+        "use Yii;",
+        "use yii\\web\\Controller;",
+        "class OrderController extends Controller {",
+        "    public function beforeAction($action) { if (Yii::$app->user->isGuest) { $this->redirect(['site/login']); return false; } return parent::beforeAction($action); }",
+        "    public function actionWipe() { Order::deleteAll(); return 'ok'; }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/wipe protected"
+    ]
+  },
+  {
+    "name": "Yii: a redirect returned from init() is dropped",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0\"}}"
+      ],
+      "config/web.php": [
+        "<?php",
+        "return ['id' => 'shop', 'components' => ['user' => ['identityClass' => 'app\\models\\User']]];"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "namespace app\\controllers;",
+        "use Yii;",
+        "use yii\\web\\Controller;",
+        "class OrderController extends Controller {",
+        "    public function init() { parent::init(); if (Yii::$app->user->isGuest) { return $this->redirect(['site/login']); } }",
+        "    public function actionWipe() { Order::deleteAll(); return 'ok'; }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/wipe unprotected"
+    ]
+  },
+  {
+    "name": "Yii: init() throws for guests",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0\"}}"
+      ],
+      "config/web.php": [
+        "<?php",
+        "return ['id' => 'shop', 'components' => ['user' => ['identityClass' => 'app\\models\\User']]];"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "namespace app\\controllers;",
+        "use Yii;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "class OrderController extends Controller {",
+        "    public function init() { parent::init(); if (Yii::$app->user->isGuest) { throw new ForbiddenHttpException('no'); } }",
+        "    public function actionWipe() { Order::deleteAll(); return 'ok'; }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/wipe protected"
+    ]
+  },
+  {
+    "name": "Yii: find()->where(['or', own, public]) finds the records of others too",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0\"}}"
+      ],
+      "config/web.php": [
+        "<?php",
+        "return ['id' => 'shop', 'components' => ['user' => ['identityClass' => 'app\\models\\User']]];"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "namespace app\\controllers;",
+        "use Yii;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\NotFoundHttpException;",
+        "class OrderController extends Controller {",
+        "    public function actionView($id) {",
+        "        $order = Order::find()->where(['id' => $id])->orWhere(['user_id' => Yii::$app->user->id])->one();",
+        "        if (!$order) { throw new NotFoundHttpException(); }",
+        "        return $this->render('view', ['order' => $order]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/view unprotected"
+    ]
+  },
+  {
+    "name": "CakePHP: return parent::beforeFilter() is no answer",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"cakephp/cakephp\":\"^5\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "return function (RouteBuilder $routes): void {",
+        "    $routes->scope('/', function (RouteBuilder $builder): void { $builder->post('/orders/wipe', ['controller' => 'Orders', 'action' => 'wipe']); });",
+        "};"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Cake\\Event\\EventInterface;",
+        "class OrdersController extends AppController {",
+        "    public function beforeFilter(EventInterface $event) { if (!$this->request->getSession()->read('Auth.id')) { $this->log('guest'); } return parent::beforeFilter($event); }",
+        "    public function wipe() { $this->Orders->deleteAll([]); return $this->response->withStringBody('ok'); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CakePHP: beforeFilter() returns a redirect for guests",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"cakephp/cakephp\":\"^5\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "return function (RouteBuilder $routes): void {",
+        "    $routes->scope('/', function (RouteBuilder $builder): void { $builder->post('/orders/wipe', ['controller' => 'Orders', 'action' => 'wipe']); });",
+        "};"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Cake\\Event\\EventInterface;",
+        "class OrdersController extends AppController {",
+        "    public function beforeFilter(EventInterface $event) { if (!$this->request->getSession()->read('Auth.id')) { return $this->redirect('/login'); } return parent::beforeFilter($event); }",
+        "    public function wipe() { $this->Orders->deleteAll([]); return $this->response->withStringBody('ok'); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Laminas: a listener that returns true lets the request go on",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3\"}}"
+      ],
+      "module/App/src/Controller/AdminController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class AdminController extends AbstractActionController { public function exportAction() { return ['orders' => $this->table->fetchAll()]; } }"
+      ],
+      "module/App/config/module.config.php": [
+        "<?php",
+        "namespace App;",
+        "use Laminas\\Router\\Http\\Literal;",
+        "return [",
+        "    'router' => ['routes' => ['admin-export' => ['type' => Literal::class, 'options' => ['route' => '/admin/export', 'defaults' => ['controller' => Controller\\AdminController::class, 'action' => 'export']]]]],",
+        "    'controllers' => ['invokables' => [Controller\\AdminController::class => Controller\\AdminController::class]],",
+        "];"
+      ],
+      "module/App/src/Module.php": [
+        "<?php",
+        "namespace App;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module {",
+        "    public function onBootstrap(MvcEvent $e) { $e->getApplication()->getEventManager()->attach(MvcEvent::EVENT_ROUTE, [$this, 'check'], -100); }",
+        "    public function check(MvcEvent $e) { $auth = $e->getApplication()->getServiceManager()->get('auth'); if (!$auth->hasIdentity()) { $e->setParam('guest', true); } return true; }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/export unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "Laminas: a listener that returns a 401 response",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3\"}}"
+      ],
+      "module/App/src/Controller/AdminController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class AdminController extends AbstractActionController { public function exportAction() { return ['orders' => $this->table->fetchAll()]; } }"
+      ],
+      "module/App/config/module.config.php": [
+        "<?php",
+        "namespace App;",
+        "use Laminas\\Router\\Http\\Literal;",
+        "return [",
+        "    'router' => ['routes' => ['admin-export' => ['type' => Literal::class, 'options' => ['route' => '/admin/export', 'defaults' => ['controller' => Controller\\AdminController::class, 'action' => 'export']]]]],",
+        "    'controllers' => ['invokables' => [Controller\\AdminController::class => Controller\\AdminController::class]],",
+        "];"
+      ],
+      "module/App/src/Module.php": [
+        "<?php",
+        "namespace App;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module {",
+        "    public function onBootstrap(MvcEvent $e) { $e->getApplication()->getEventManager()->attach(MvcEvent::EVENT_ROUTE, [$this, 'check'], -100); }",
+        "    public function check(MvcEvent $e) { $auth = $e->getApplication()->getServiceManager()->get('auth'); if (!$auth->hasIdentity()) { $response = $e->getResponse(); $response->setStatusCode(401); return $response; } }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/export protected"
+    ]
+  },
+  {
+    "name": "Laminas: the first RouteGuard rule that fits decides, and it lets guests in",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3\"}}"
+      ],
+      "module/App/src/Controller/AdminController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class AdminController extends AbstractActionController { public function exportAction() { return ['orders' => $this->table->fetchAll()]; } }"
+      ],
+      "module/App/config/module.config.php": [
+        "<?php",
+        "namespace App;",
+        "use Laminas\\Router\\Http\\Literal;",
+        "return [",
+        "    'router' => ['routes' => ['admin-export' => ['type' => Literal::class, 'options' => ['route' => '/admin/export', 'defaults' => ['controller' => Controller\\AdminController::class, 'action' => 'export']]]]],",
+        "    'controllers' => ['invokables' => [Controller\\AdminController::class => Controller\\AdminController::class]],",
+        "];"
+      ],
+      "config/autoload/rbac.global.php": [
+        "<?php",
+        "return ['lmc_rbac' => ['guards' => ['LmcRbacMvc\\Guard\\RouteGuard' => ['admin-export' => ['guest'], 'admin*' => ['admin']]]]];"
+      ]
+    },
+    "result": [
+      "ANY /admin/export unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "Laminas: the first RouteGuard rule that fits decides, and it asks for a role",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3\"}}"
+      ],
+      "module/App/src/Controller/AdminController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class AdminController extends AbstractActionController { public function exportAction() { return ['orders' => $this->table->fetchAll()]; } }"
+      ],
+      "module/App/config/module.config.php": [
+        "<?php",
+        "namespace App;",
+        "use Laminas\\Router\\Http\\Literal;",
+        "return [",
+        "    'router' => ['routes' => ['admin-export' => ['type' => Literal::class, 'options' => ['route' => '/admin/export', 'defaults' => ['controller' => Controller\\AdminController::class, 'action' => 'export']]]]],",
+        "    'controllers' => ['invokables' => [Controller\\AdminController::class => Controller\\AdminController::class]],",
+        "];"
+      ],
+      "config/autoload/rbac.global.php": [
+        "<?php",
+        "return ['lmc_rbac' => ['guards' => ['LmcRbacMvc\\Guard\\RouteGuard' => ['admin*' => ['admin'], '*' => ['guest']]]]];"
+      ]
+    },
+    "result": [
+      "ANY /admin/export protected"
+    ]
+  },
+  {
+    "name": "Symfony: access_control for a path no firewall covers does not run",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        api:",
+        "            pattern: ^/api",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    public function wipe() { $this->orders->removeAll(); return $this->json(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "Symfony: access_control for a path the second firewall covers",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        api:",
+        "            pattern: ^/api",
+        "        main:",
+        "            lazy: true",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    public function wipe() { $this->orders->removeAll(); return $this->json(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe protected"
+    ]
+  },
+  {
+    "name": "Symfony: production switches the firewall off",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main:",
+        "            lazy: true",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }",
+        "when@prod:",
+        "    security:",
+        "        firewalls:",
+        "            main:",
+        "                security: false"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    public function wipe() { $this->orders->removeAll(); return $this->json(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "Symfony: only the tests switch the firewall off",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main:",
+        "            lazy: true",
+        "    access_control:",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }",
+        "when@test:",
+        "    security:",
+        "        firewalls:",
+        "            main:",
+        "                security: false"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    public function wipe() { $this->orders->removeAll(); return $this->json(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe protected"
+    ]
+  },
+  {
+    "name": "Symfony: a path that takes too long to match is not guessed",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main:",
+        "            lazy: true",
+        "    access_control:",
+        "        - { path: '^/(a+)+$', roles: PUBLIC_ACCESS }",
+        "        - { path: ^/admin, roles: ROLE_ADMIN }"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    public function wipe() { $this->orders->removeAll(); return $this->json(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe unknown",
+      "AUTH-001 CRITICAL LOW"
+    ]
+  },
+  {
+    "name": "Symfony: a pattern with a group and stars is matched",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        dev:",
+        "            pattern: ^/(_(profiler|wdt)|css|images|js)/",
+        "            security: false",
+        "        main:",
+        "            lazy: true",
+        "    access_control:",
+        "        - { path: '^/(?:[a-z]+(?:-[a-z]+)*)/wipe$', roles: ROLE_ADMIN }"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    public function wipe() { $this->orders->removeAll(); return $this->json(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe protected"
+    ]
+  },
+  {
+    "name": "Symfony: #[IsGranted] on the parent class does not count for the class",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main:",
+        "            lazy: true"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController extends Base {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    public function wipe() { $this->orders->removeAll(); return $this->json(['ok' => true]); }",
+        "}"
+      ],
+      "src/Controller/Base.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "#[IsGranted('ROLE_ADMIN')]",
+        "abstract class Base extends AbstractController {}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe unknown",
+      "AUTH-001 CRITICAL LOW"
+    ]
+  },
+  {
+    "name": "Symfony: #[IsGranted] on the class itself",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main:",
+        "            lazy: true"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "#[IsGranted('ROLE_ADMIN')]",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    public function wipe() { $this->orders->removeAll(); return $this->json(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe protected"
+    ]
+  },
+  {
+    "name": "Symfony: #[IsGranted(methods: ['DELETE'])] says nothing about POST",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main:",
+        "            lazy: true"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    #[IsGranted('ROLE_ADMIN', methods: ['DELETE'])]",
+        "    public function wipe() { $this->orders->removeAll(); return $this->json(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "Symfony: #[IsGranted(methods: ['POST'])] counts for POST",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main:",
+        "            lazy: true"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "use Symfony\\Component\\Security\\Http\\Attribute\\IsGranted;",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    #[IsGranted('ROLE_ADMIN', methods: ['POST'])]",
+        "    public function wipe() { $this->orders->removeAll(); return $this->json(['ok' => true]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe protected"
+    ]
+  },
+  {
+    "name": "Symfony: denyAccessUnlessGranted() caught as \\RuntimeException",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main:",
+        "            lazy: true"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    public function wipe() {",
+        "        try { $this->denyAccessUnlessGranted('ROLE_ADMIN'); } catch (\\RuntimeException $e) { $this->logger->info('guest'); }",
+        "        $this->orders->removeAll(); return $this->json(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe unknown",
+      "AUTH-001 CRITICAL LOW"
+    ]
+  },
+  {
+    "name": "Symfony: a property of null is only a warning in production",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main:",
+        "            lazy: true"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    public function wipe() { $name = $this->getUser()->name; $this->orders->removeAll(); return $this->json(['by' => $name]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "Symfony: a method of null is an error everywhere",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7\"}}"
+      ],
+      "config/routes.yaml": [
+        "controllers:",
+        "    resource: ../src/Controller/",
+        "    type: attribute"
+      ],
+      "config/packages/security.yaml": [
+        "security:",
+        "    firewalls:",
+        "        main:",
+        "            lazy: true"
+      ],
+      "src/Controller/OrderController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Bundle\\FrameworkBundle\\Controller\\AbstractController;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class OrderController extends AbstractController {",
+        "    #[Route('/admin/wipe', methods: ['POST'])]",
+        "    public function wipe() { $name = $this->getUser()->getName(); $this->orders->removeAll(); return $this->json(['by' => $name]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /admin/wipe protected"
+    ]
+  },
+  {
+    "name": "WordPress: current_user_can('exist') is true for visitors",
+    "want": "not protected",
+    "files": {
+      "shop.php": [
+        "<?php",
+        "/* Plugin Name: Shop */",
+        "add_action('rest_api_init', function () {",
+        "    register_rest_route('shop/v1', '/wipe', ['methods' => 'POST', 'callback' => 'shop_wipe', 'permission_callback' => function () { return current_user_can('exist'); }]);",
+        "});",
+        "function shop_wipe() { delete_option('shop_orders'); return ['ok' => true]; }"
+      ]
+    },
+    "result": [
+      "POST /wp-json/shop/v1/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Rails: where(\"public = ? OR user_id = ?\") finds the records of others too",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.where(\"public = ? OR user_id = ?\", true, current_user&.id).find(params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: where(\"user_id = ? AND deleted_at IS NULL\") finds only one's own",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.where(\"user_id = ? AND deleted_at IS NULL\", current_user&.id).find(params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Rails: .or() with the public ones finds the records of others too",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.where(user_id: current_user&.id).or(Photo.where(public: true)).find(params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: where.not(user_id:) finds the records of others",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.where.not(user_id: current_user&.id).find(params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: where(user_id:).where.not(state:) finds only one's own",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.where(user_id: current_user&.id).where.not(state: 'gone').find(params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Rails: a uuid in the address is the public name of a photo",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.find_by!(uuid: params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: a content hash in the address is the public name of a photo",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    photo = Photo.find_by(content_hash: params[:id])",
+        "    return head :not_found unless photo",
+        "    render json: photo",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: a client looked up by the digest of its token",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_client",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_client",
+        "    token = request.headers['Authorization'].to_s.split.last",
+        "    @client = Client.find_by(digest: Digest::SHA256.hexdigest(token))",
+        "    head :unauthorized unless @client",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Rails: a callback rescues its own refusal by the class above it",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/errors.rb": [
+        "class AppError < StandardError; end",
+        "class NotSignedIn < AppError; end",
+        "class CartEmpty < AppError; end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_user",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_user",
+        "    raise NotSignedIn unless current_user",
+        "  rescue AppError => e",
+        "    logger.info(e.message)",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: a callback rescues another error than its refusal",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/errors.rb": [
+        "class AppError < StandardError; end",
+        "class NotSignedIn < AppError; end",
+        "class CartEmpty < AppError; end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_user",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_user",
+        "    raise NotSignedIn unless current_user",
+        "  rescue CartEmpty => e",
+        "    logger.info(e.message)",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Rails: a callback rescues its refusal and answers",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/errors.rb": [
+        "class AppError < StandardError; end",
+        "class NotSignedIn < AppError; end",
+        "class CartEmpty < AppError; end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_user",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_user",
+        "    raise NotSignedIn unless current_user",
+        "  rescue AppError",
+        "    head :unauthorized",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Rails: a callback rescues an error whose class is not in the project",
+    "want": "unknown",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/errors.rb": [
+        "class NotSignedIn < Shop::Failure; end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_user",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_user",
+        "    raise NotSignedIn unless current_user",
+        "  rescue Errors::Base => e",
+        "    logger.info(e.message)",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unknown"
+    ]
+  },
+  {
+    "name": "Sinatra: status 401 alone does not end the route",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "gem \"sinatra\""
+      ],
+      "app.rb": [
+        "require 'sinatra'",
+        "enable :sessions",
+        "get '/orders' do",
+        "  status 401 unless session[:user_id]",
+        "  json Order.all",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /orders unprotected"
+    ]
+  },
+  {
+    "name": "Sinatra: status 401 with the answer in its branch",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"sinatra\""
+      ],
+      "app.rb": [
+        "require 'sinatra'",
+        "enable :sessions",
+        "get '/orders' do",
+        "  if session[:user_id]",
+        "    json Order.all",
+        "  else",
+        "    status 401",
+        "    json error: 'sign in'",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /orders protected"
+    ]
+  },
+  {
+    "name": "Sinatra: status 401 in a before block does not end the request",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "gem \"sinatra\""
+      ],
+      "app.rb": [
+        "require 'sinatra'",
+        "enable :sessions",
+        "before do",
+        "  status 401 unless session[:user_id]",
+        "end",
+        "post '/orders' do",
+        "  Order.create(params)",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: halt 401 in a before block",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"sinatra\""
+      ],
+      "app.rb": [
+        "require 'sinatra'",
+        "enable :sessions",
+        "before do",
+        "  halt 401 unless session[:user_id]",
+        "end",
+        "post '/orders' do",
+        "  Order.create(params)",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Roda: response.status = 401 does not end the request",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "gem \"roda\""
+      ],
+      "app.rb": [
+        "class App < Roda",
+        "  plugin :sessions, secret: 'x'",
+        "  route do |r|",
+        "    r.on 'admin' do",
+        "      response.status = 401 unless session['user_id']",
+        "      r.get('orders') { Order.all.to_json }",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /admin/orders unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "Roda: r.redirect ends the request",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"roda\""
+      ],
+      "app.rb": [
+        "class App < Roda",
+        "  plugin :sessions, secret: 'x'",
+        "  route do |r|",
+        "    r.on 'admin' do",
+        "      r.redirect '/login' unless session['user_id']",
+        "      r.get('orders') { Order.all.to_json }",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /admin/orders protected"
+    ]
+  },
+  {
+    "name": "Rails: a callback raises ArgumentError and rescues it",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_user",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_user",
+        "    raise ArgumentError unless current_user",
+        "  rescue TypeError, ArgumentError => e",
+        "    logger.info(e.message)",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: nil.photos is no ArgumentError",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: current_user.photos.find(params[:id])",
+        "  rescue ArgumentError",
+        "    render json: Photo.all",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Phoenix: %{current_user: user} fits nil as well",
+    "want": "not protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(%{assigns: %{current_user: user}} = conn, _opts), do: assign(conn, :name, user && user.name)",
+        "  def call(conn, _opts), do: conn |> send_resp(401, \"\") |> halt()",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Phoenix: %{current_user: user} when not is_nil(user)",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(%{assigns: %{current_user: user}} = conn, _opts) when not is_nil(user), do: conn",
+        "  def call(conn, _opts), do: conn |> send_resp(401, \"\") |> halt()",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Phoenix: the clause for %{current_user: nil} comes first",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(%{assigns: %{current_user: nil}} = conn, _opts), do: conn |> send_resp(401, \"\") |> halt()",
+        "  def call(%{assigns: %{current_user: user}} = conn, _opts), do: assign(conn, :name, user.name)",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Phoenix: %{current_user: %User{}}",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(%{assigns: %{current_user: %User{}}} = conn, _opts), do: conn",
+        "  def call(conn, _opts), do: conn |> send_resp(401, \"\") |> halt()",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Phoenix: a plug of the project is called basic_auth and lets everybody through",
+    "want": "not protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug :basic_auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "  def basic_auth(conn, _opts) do",
+        "    Logger.info(\"to do\")",
+        "    conn",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Phoenix: a plug of the project called basic_auth asks Plug.BasicAuth",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug :basic_auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "  def basic_auth(conn, _opts) do",
+        "    Plug.BasicAuth.basic_auth(conn, username: \"shop\", password: Application.fetch_env!(:shop, :password))",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Phoenix: Base.decode64() does not verify anything",
+    "want": "not protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(conn, _opts) do",
+        "    with [\"Basic \" <> sent] <- get_req_header(conn, \"authorization\"),",
+        "         {:ok, pair} <- Base.decode64(sent) do",
+        "      assign(conn, :current_user, hd(String.split(pair, \":\")))",
+        "    else",
+        "      _ -> conn |> send_resp(401, \"\") |> halt()",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Phoenix: Phoenix.Token.verify() verifies",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(conn, _opts) do",
+        "    with [\"Bearer \" <> sent] <- get_req_header(conn, \"authorization\"),",
+        "         {:ok, id} <- Phoenix.Token.verify(ShopWeb.Endpoint, \"user\", sent) do",
+        "      assign(conn, :current_user, id)",
+        "    else",
+        "      _ -> conn |> send_resp(401, \"\") |> halt()",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Phoenix: halt() inside try, and rescue lets the request go on",
+    "want": "not protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(conn, _opts) do",
+        "    try do",
+        "      if Shop.Accounts.verify!(get_session(conn, :user_token)), do: conn, else: halt(conn)",
+        "    rescue",
+        "      _ -> conn",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Phoenix: halt() before the response is sent is too late",
+    "want": "not protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(conn, _opts) do",
+        "    register_before_send(conn, fn conn -> if conn.assigns[:current_user], do: conn, else: halt(conn) end)",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Phoenix: then(fn conn -> halt(conn) end) halts",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(conn, _opts) do",
+        "    if conn.assigns[:current_user] do",
+        "      conn",
+        "    else",
+        "      conn |> send_resp(401, \"\") |> then(fn conn -> halt(conn) end)",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  }
+]

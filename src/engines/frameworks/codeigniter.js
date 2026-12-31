@@ -1,4 +1,5 @@
 import { getCode, isTestSource, lineAt } from '../../utils/fileContext.js';
+import { safeRegex } from '../../utils/safeRegex.js';
 import { relOf } from './jsSource.js';
 import { createPhpCaller } from './phpCaller.js';
 import { outsideGuard } from './phpGuards.js';
@@ -23,12 +24,13 @@ const BUILT_IN = /^(?:csrf|toolbar|honeypot|invalidchars|secureheaders|cors|forc
 const GAP = '{…}';
 
 const pathOf = (pattern) => joinUrl(pattern.replace(/\(:(\w+)\)/g, '{$1}').replace(/\((?:[^()\\]|\\.|\([^)]*\))*\)/g, GAP));
-/** 'admin/*' of a filter against the path of a route, whose parts in braces may be anything */
+/** 'admin/*' of a filter against the path of a route, whose parts in braces may be anything; null when it cannot be told */
 const matches = (pattern, path) => {
+  if (pattern === GAP) return null;
   const p = pattern.replace(/^\/|\/$/g, '');
   const at = path.replace(/^\//, '');
   if (p === at || (p === '/' && !at)) return true;
-  return new RegExp(`^${p.replace(/[.+?^${}|[\]\\]/g, '\\$&').replace(/\(:\w+\)/g, '[^/]+').replace(/\/\*$/, '(?:/.*)?').replace(/(?<!\.)\*/g, '.*')}$`, 'i').test(at);
+  return safeRegex(`^${p.replace(/[.+?^${}|[\]\\]/g, '\\$&').replace(/\(:\w+\)/g, '[^/]+').replace(/\/\*$/, '(?:/.*)?').replace(/(?<!\.)\*/g, '.*')}$`, 'i').test(at);
 };
 
 export function scanCodeigniter(files, ctx) {
@@ -54,7 +56,7 @@ export function scanCodeigniter(files, ctx) {
     const scope = { file: filtersFile, cls, vars: new Map() };
     for (const i of each(prop('aliases'), scope)) if (i.key) config.aliases.set(i.key, words(i.e, i.scope).length > 1 || follow(i.e, i.scope).e.k === 'arr' ? each(i.e, i.scope).map(x => classNameIn(php, x.scope.file, x.e)) : [classNameIn(php, i.scope.file, i.e)]);
     for (const part of ['required', 'globals']) for (const i of each(prop(part), scope)) if (i.key === 'before') for (const f of each(i.e, i.scope)) {
-      if (f.key === null || /^\d+$/.test(f.key)) { const name = text(f.e, f.scope); if (name) config.globals.push({ name, except: [] }); } else { const except = each(f.e, f.scope).find(x => x.key === 'except'); config.globals.push({ name: f.key, except: except ? words(except.e, except.scope) : [] }); }
+      if (f.key === null || /^\d+$/.test(f.key)) { const name = text(f.e, f.scope); if (name) config.globals.push({ name, except: [] }); } else { const except = each(f.e, f.scope).find(x => x.key === 'except'); const said = except ? words(except.e, except.scope) : []; config.globals.push({ name: f.key, except: said.length || !except || follow(except.e, except.scope).e.k === 'arr' ? said : [GAP] }); }
     }
     for (const i of each(prop('methods'), scope)) if (i.key) config.methods.set(i.key.toUpperCase(), words(i.e, i.scope));
     for (const i of each(prop('filters'), scope)) if (i.key) for (const w of each(i.e, i.scope)) if (w.key === 'before') config.paths.push({ name: i.key, on: words(w.e, w.scope) });
@@ -190,16 +192,17 @@ export function scanCodeigniter(files, ctx) {
   const decide = (r) => {
     let other = null;
     const uses = [
-      ...config.globals.filter(g => !g.except.some(p => p !== GAP && matches(p, r.path))).map(g => g.name),
-      ...(config.methods.get(r.method) || []),
-      ...config.paths.filter(p => p.on.some(x => x !== GAP && matches(x, r.path))).map(p => p.name),
-      ...r.group.filters
+      ...config.globals.filter(g => !g.except.some(p => matches(p, r.path))).map(g => ({ name: g.name, maybe: g.except.some(p => matches(p, r.path) === null) })),
+      ...[...(config.methods.get(r.method) || []),
+        ...r.group.filters].map(name => ({ name })),
+      ...config.paths.map(p => ({ name: p.name, on: p.on.map(x => matches(x, r.path)) })).filter(p => p.on.some(x => x !== false)).map(p => ({ name: p.name, maybe: !p.on.includes(true) }))
     ];
-    for (const said of uses) for (const v of judgeFilter(said, r)) {
+    for (const { name, maybe } of uses) for (let v of judgeFilter(name, r)) {
+      // a path that could not be read may be the one of this route
+      if (v.state === 'checked' && maybe) v = { ...v, state: 'partly', why: 'the paths it is for could not be told' };
       if (v.state === 'checked') return { auth: 'protected', evidence: `filter ${v.label}` };
       if (v.state === 'partly') other = other || { auth: 'unknown', evidence: `filter ${v.label}: ${v.why}` };
     }
-    // an exception that could not be read may be about this route
     if (r.page) return other || { auth: 'unprotected', evidence: 'no auth check found' };
     const c = controllerOf(r);
     const say = (v, where) => (v.state === 'stop' ? { auth: 'protected', evidence: `auth check in ${where}` } : v.state === 'late' ? { auth: 'unknown', evidence: `the check in ${where} comes after the change on line ${v.line}` } : v.state === 'maybe' ? { auth: 'unknown', evidence: `${where} asks about the caller, but ${v.why}` } : null);
@@ -207,9 +210,10 @@ export function scanCodeigniter(files, ctx) {
     if (c?.cls) for (const name of ['__construct', 'initController']) {
       const made = php.methodOf(c.cls, name);
       if (!made.method) continue;
-      const v = say(caller.handler(made.cls.file, c.cls, made.method.params, php.bodyOf(made.cls.file, made.method), r), `${made.cls.name}::${name}()`);
-      if (v?.auth === 'protected') return v;
-      other = other || v;
+      // What it returns is dropped, a redirect as well: only an exception or exit ends the request
+      const v = caller.before(made.cls.file, c.cls, made.method.params, php.bodyOf(made.cls.file, made.method), r);
+      if (v.state === 'checked') return { auth: 'protected', evidence: `auth check in ${made.cls.name}::${name}()` };
+      if (v.state === 'partly') other = other || { auth: 'unknown', evidence: `${made.cls.name}::${name}() asks about the caller, but ${v.why}` };
     }
     const found = c?.cls ? php.methodOf(c.cls, c.name) : {};
     if (!found.method) return other || { auth: 'unknown', evidence: `its controller ${c?.label || ''} was not found` };

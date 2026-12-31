@@ -66,8 +66,10 @@ const ASSIGNS = new Set(['=', '+=', '-=', '*=', '/=', '.=', '%=', '&=', '|=', '^
 const CASTS = /^(?:int|integer|bool|boolean|float|double|string|array|object)$/i;
 const MODIFIERS = /^(?:public|protected|private|static|final|abstract|readonly|var)$/i;
 
+const DEEPEST = 300;
+
 class Reader {
-  constructor(tokens) { this.toks = tokens; this.i = 0; }
+  constructor(tokens) { this.toks = tokens; this.i = 0; this.nested = 0; }
   get tok() { return this.toks[this.i]; }
   is(v, k = 0) { const t = this.toks[this.i + k]; return Boolean(t) && t.t !== 'str' && t.t !== 'var' && (t.t === 'name' ? t.v.toLowerCase() === v : t.v === v); }
   eat(v) { if (!this.is(v)) return false; this.i++; return true; }
@@ -89,8 +91,15 @@ class Reader {
 
   // ── expressions ──
   expr(min = 0) {
+    // Whoever follows the tree goes as deep as it is: what nobody writes by hand counts as not readable
+    if (this.nested > DEEPEST) throw new SyntaxError('nested too deeply');
+    this.nested++;
+    try { return this.operators(min); } finally { this.nested--; }
+  }
+  operators(min) {
     let left = this.unary();
-    for (;;) {
+    for (let links = 0; ; links++) {
+      if (links > DEEPEST) throw new SyntaxError('too long');
       const t = this.tok;
       if (!t || t.t === 'str' || t.t === 'var' || t.t === 'num') return left;
       const op = t.t === 'name' ? t.v.toLowerCase() : t.v;
@@ -308,12 +317,13 @@ class Reader {
     if (!this.tok) return { s: 'other', at: this.toks[this.toks.length - 1]?.at ?? 0, unread: true }; // the file ends here
     const start = this.i;
     const at = this.tok.at;
-    try { return { ...this.reading(), at }; } catch (err) {
+    this.nested++;
+    try { if (this.nested > DEEPEST) throw new SyntaxError('nested too deeply'); return { ...this.reading(), at }; } catch (err) {
       if (!(err instanceof SyntaxError)) throw err;
       if (this.i === start) this.i++;
       this.recover();
       return { s: 'other', at, unread: true };
-    }
+    } finally { this.nested--; }
   }
 
   reading() {
