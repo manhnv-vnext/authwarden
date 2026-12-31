@@ -139,6 +139,7 @@ const DEPENDENCY_LIST = /^[[(]\s*(?:[\w.]+\.)?(?:Depends|Security)\s*\(/;
 const MADE_BY_CALL = /^[A-Za-z_][\w.]*\s*\(/;
 // Checker(auto_error=False), Checker({Guest, User}): an object that may let everybody in
 const LETS_GUESTS_IN = /\b(?:auto_error|required|strict)\s*=\s*False\b|\boptional\s*=\s*True\b|anonymous|\bguests?\b/i;
+const SET_VALUE = /^(?:(?:os\.)?environ\s*\[[^\]]*\]|(?:env(?:\.str)?|config)\(\s*(['"])\w+\1(?:\s*,\s*cast\s*=\s*str)?\s*\)|(['"])(?!\2)[^'"]+\2|(?:(?:os\.)?(?:getenv|environ\.get)|env(?:\.str)?|config)\(\s*['"]\w+['"]\s*,\s*(?:default\s*=\s*)?(['"])(?!\3)[^'"]+\3\s*\)|Field\(\s*\.\.\.[^\n]*\))$/;
 const MAX_HOPS = 20;
 const MAX_NODES = 5000;
 const MAX_DEFINITIONS = 20;
@@ -420,7 +421,17 @@ export function createPyDependencies(files, extraAuth = null) {
   };
 
   const scopes = createPyScopes(files, { definitionsOf, importsOf, modulesOf, isAuthName: (name) => pyDependencyIsAuth(name) || Boolean(extraAuth?.test(name)) });
-  const bodies = createPyBodies({ resolve: scopes.lookup, member: scopes.member, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide, extraAuth, setLoosely: (name) => setLoosely(name), isAuthName: pyDependencyIsAuth });
+  const bodies = createPyBodies({ resolve: scopes.lookup, member: scopes.member, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide, extraAuth, setLoosely: (name) => setLoosely(name), isAuthName: pyDependencyIsAuth, isSetValue: (name) => isSetValue(name) });
+  /** True when a setting has a value wherever the project writes it: a text, or os.environ["KEY"], which fails without one. Not os.getenv("KEY"). */
+  const settings = new Map();
+  const isSetValue = (name) => {
+    if (!settings.has(name)) {
+      const written = new RegExp(`^[ \\t]*${name}[ \\t]*(?::[ \\t]*([^=\\n#]+?))?[ \\t]*(?:=(?!=)[ \\t]*([^\\n]*?))?[ \\t]*$`, 'gm');
+      const all = files.filter(f => f.ext === '.py' && getCode(f)?.includes(name) && !isTestSource(relOf(f))).flatMap(f => [...getCode(f).matchAll(written)]).filter(m => m[1] || m[2]);
+      settings.set(name, all.length > 0 && all.every(m => (m[2] ? SET_VALUE.test(m[2]) : /^(?:str|SecretStr|bytes)$/.test(m[1]))));
+    }
+    return settings.get(name);
+  };
   /** request.state.user = find(token) or ANONYMOUS: there is one for everybody */
   let states = null;
   const setLoosely = (name) => {
@@ -641,6 +652,7 @@ export function createPyDependencies(files, extraAuth = null) {
   return {
     /** kind: 'params' for a parameter list, 'list' for the contents of dependencies=[...]. */
     needsUser,
+    isSetValue,
     mayNeedUser,
     decoratorGuard,
     namedGuard,

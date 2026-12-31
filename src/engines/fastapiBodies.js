@@ -112,16 +112,17 @@ export function statements(skeleton, start, end) {
   return out;
 }
 
+const LOGGED_IN = /^(?:id|(?:is_?)?(?:log(?:ged)?_?in|sign(?:ed)?_?in|auth(?:enticated)?))$/i;
 /** True when all a function reads from the signed session cookie names a person: session["user_id"], not session["cart"]. */
 function keepsUser(code) {
-  const keys = [...code.matchAll(/\.session\s*(?:\.\s*get\s*\(|\[)\s*(?:['"]([^'"]*)['"]|([\w.]+))/g)].map(m => m[1] ?? m[2]);
-  return keys.length > 0 && keys.every(k => hasWord(k.replace(/-/g, '_'), SESSION_KEY));
+  const keys = [...code.matchAll(/\.session\s*(?:\.\s*get\s*\(|\[)\s*(?:['"]([^'"]*)['"]|([\w.]+))|['"]([^'"]*)['"]\s+(?:not\s+)?in\s+\w+\.session\b/g)].map(m => m[1] ?? m[2] ?? m[3]);
+  return keys.length > 0 && keys.every(k => LOGGED_IN.test(k) || hasWord(k.replace(/-/g, '_'), SESSION_KEY));
 }
 
 /** The same for Flask, also "user_id" in session. */
 function sessionNamesUser(code) {
   const keys = [...code.matchAll(/\bsession\s*(?:\.\s*get\s*\(|\[)\s*['"]([^'"]*)['"]|['"]([^'"]*)['"]\s+(?:not\s+)?in\s+(?:flask\.)?session\b/g)].map(m => m[1] ?? m[2]);
-  return keys.length > 0 && keys.every(k => /^(?:id|logged_?in|signed_?in|authenticated)$/i.test(k) || hasWord(k.replace(/-/g, '_'), SESSION_KEY));
+  return keys.length > 0 && keys.every(k => LOGGED_IN.test(k) || hasWord(k.replace(/-/g, '_'), SESSION_KEY));
 }
 
 const closes = (text, open) => {
@@ -151,7 +152,7 @@ const mentions = (text, names) => names.size > 0 && [...text.matchAll(/(?<![\w.]
  * to, inheritedBy(file, at, name) the method that super().name() calls there, decide(file, cond, at, from)
  * whether a condition on the options of a guard holds.
  */
-export function createPyBodies({ resolve, member, functionAt, functionsOf, inheritedBy, decide, extraAuth = null, setLoosely = () => false, isAuthName = () => false }) {
+export function createPyBodies({ resolve, member, functionAt, functionsOf, inheritedBy, decide, extraAuth = null, setLoosely = () => false, isAuthName = () => false, isSetValue = () => false }) {
   const memo = new Map();
   const decorators = new WeakMap(); // function -> Map(way it is used -> verdict)
 
@@ -700,8 +701,10 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
 
   const isId = (text, st) => {
     if (st.django) {
-      const u = text.match(/^(\w+(?:\.user)?)\.(?:is_authenticated|is_staff|is_superuser|pk|id)$/);
-      if (u && isDjangoUser(u[1], st)) return true;
+      const u = text.match(/^(\w+(?:\.user)?)\.(\w+)((?:\.\w+)*(?:\s*\([\s\S]*\))?)$/);
+      // groups, has_perm(): there for everybody, and empty for somebody who is not signed in. Anything else is an error for him
+      const nobody = u && (u[2] === 'groups' ? /^\.filter\s*\([\s\S]*\.(?:exists|count|first)\s*\(\s*\)$/.test(u[3]) : /^has_(?:perms?|module_perms)$/.test(u[2]) ? /\(\s*[^\s)]/.test(u[3]) : !/^(?:is_anonymous|user_permissions|get_\w+|_\w*)$/.test(u[2]) && !/\(/.test(u[3]));
+      if (nobody && isDjangoUser(u[1], st)) return true;
       if (/^\w+\.user\b/.test(text) || st.users.has(text.split('.')[0])) return false;
     }
     if (st.askers && (decides(text) || st.askers.has((text.match(/^(\w+)\s*\(\s*\)$/) || [])[1]))) return true;
@@ -844,7 +847,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     if (answered(p, st)) return answered(p, st) === 'yes';
     if (/^not\b/.test(p)) return isAnonymous(p.slice(3), st);
     if (isAnonymous(p, st)) return false;
-    if (st.view && st.sessionUser && /^(['"])\s*\1\s+in\s+(?:flask\.)?session$/.test(p)) return true;
+    if (st.view && st.sessionUser && /^(['"])\s*\1\s+in\s+(?:\w+\.)?session$/.test(p)) return true;
     const same = /^([\s\S]+?)\s*(==|\bin\b)\s*([\s\S]+)$/.exec(p);
     if (same && [same[1], same[3]].some(x => isSent(x, st))) {
       const [sent, secret] = isSent(same[1], st) ? [bare(same[1]), bare(same[3])] : [bare(same[3]), bare(same[1])];
@@ -865,7 +868,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
       const p = bare(alt);
       if (isAnonymous(p, st)) return 'found';
       if (answered(p, st) === 'no') return 'checked';
-      if (st.view && st.sessionUser && /^(['"])\s*\1\s+not\s+in\s+(?:flask\.)?session$/.test(p)) return 'found';
+      if (st.view && st.sessionUser && /^(['"])\s*\1\s+not\s+in\s+(?:\w+\.)?session$/.test(p)) return 'found';
       if (/^not\b/.test(p)) {
         const inner = bare(p.slice(3));
         const asked = asks(inner, st);
@@ -905,9 +908,8 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
   const isSet = (text, st) => {
     if (/^(?:os\.)?environ\s*\[[^\]]*\]$/.test(text)) return true;
     if (/^(?:\w+\.)*config\s*\[[^\]]*\]$/.test(text)) return !/\bconfig\s*\[[^\]]*\]\s*=(?!=)[^\n]*(?:environ\s*\.\s*get|getenv)\s*\(/.test(getSkeleton(st.file));
-    if (!/^[A-Z][A-Z0-9_]*$/.test(text)) return false;
-    const sets = [...getCode(st.file).matchAll(new RegExp(`^[ \\t]*${text}[ \\t]*(?::[^=\\n]*)?=(?!=)[ \\t]*([^\\n]*)`, 'gm'))].map(m => m[1].trim());
-    return sets.length > 0 && sets.every(v => /^(?:(?:os\.)?environ\s*\[[^\]]*\]|(['"])(?!\1)[^'"]+\1)$/.test(v));
+    const name = /^(?:(?:\w+\.)*(?:settings|config|conf|Settings|Config)\.)?([A-Za-z]\w*)$/.exec(text);
+    return Boolean(name && (text !== name[1] || /^[A-Z][A-Z0-9_]*$/.test(text)) && isSetValue(name[1]));
   };
 
   /** True when a statement calls something that raises for a wrong or absent credential. */
