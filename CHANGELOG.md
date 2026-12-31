@@ -5,6 +5,7 @@
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
 ### Added
+- Convex functions and HTTP actions, Firebase Functions (both generations) and Supabase Edge Functions.
 - oRPC procedures, those of a contract included, and the routes that only serve the router.
 - AdonisJS (versions 5 and 6), routing-controllers, Ts.ED, LoopBack 4, tsoa and inversify-express-utils.
 - Astro (endpoints, actions, middleware), SolidStart, Qwik City and Cloudflare Pages Functions.
@@ -99,6 +100,8 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- A library packed into one file next to longer readable lines is recognised as such. A scan of Vikunja took 7 minutes and takes 3 seconds.
+- JavaScript: a check that stands in one branch only (`if (path === 'grants') { await requireUser(req); return ... }`, `if (req.headers.has('authorization')) await requireUser(req)`) no longer makes the whole route `protected`; it is `unknown` while callers who take another way are served.
 - A JavaScript middleware that lets a request on early after it has turned away those without a user counts as a check.
 - FastAPI and Flask: a name that is bound to a call with itself (`view = wrap(view)`) could end the scan of the Python routes.
 - Flask: decorators that are put together from others (`admitted = login_required(admitted)`, `return key_only(view)`), kept in a variable, or used with and without brackets are read; so are functions without arguments that read the global request and raise. In Dify 1038 routes without a verdict became 223, and 1065 more are shown to be protected.

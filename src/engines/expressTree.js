@@ -162,6 +162,9 @@ function buildTree(project, routedElsewhere) {
     return info.params.get(id);
   };
 
+  /** Every const { a, b } = c; of a file. */
+  const unpacked = (info) => info.unpacked ||= [...info.skel.matchAll(/\b(?:const|let|var)\s*(\{[^{}=;]*\})\s*=\s*([A-Za-z_$][\w$]*)\s*[;\n]/g)];
+
   /** The router a name stands for at an offset, or null. */
   const nodeOfName = (info, name, at, member) => {
     const inside = info.decls.filter(d => d.name === name && d.member === member && d.scope[0] < at && at < d.scope[1])
@@ -182,7 +185,7 @@ function buildTree(project, routedElsewhere) {
     if (own) return own.node;
     // const { router } = params;
     for (const f of functionsAround(info, at)) {
-      const taken = [...info.skel.slice(f.scope[0], at).matchAll(/\b(?:const|let|var)\s*(\{[^{}=;]*\})\s*=\s*([A-Za-z_$][\w$]*)\s*[;\n]/g)].map(m => ({ key: (m[1].match(regexOf(`[{,]\\s*(?:([\\w$]+)\\s*:\\s*)?${escapeRe(name)}\\s*(?=[,}])`)) || [])[0]?.match(/[\w$]+/)[0], p: f.names.find(x => x.name === m[2] && !x.key) })).find(t => t.key && t.p);
+      const taken = unpacked(info).filter(m => f.scope[0] <= m.index && m.index + m[0].length <= at).map(m => ({ key: (m[1].match(regexOf(`[{,]\\s*(?:([\\w$]+)\\s*:\\s*)?${escapeRe(name)}\\s*(?=[,}])`)) || [])[0]?.match(/[\w$]+/)[0], p: f.names.find(x => x.name === m[2] && !x.key) })).find(t => t.key && t.p);
       if (taken) return paramNode(info, f.from, taken.p.index, taken.key, 'express');
     }
     if (names.bindingsOf(info.file).has(name)) {

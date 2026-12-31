@@ -42,9 +42,19 @@ export function getLines(file) {
 function getMasked(file) {
   if (maskCache.has(file)) return maskCache.get(file);
   const content = readText(file);
-  const masked = content === null ? { code: '', skeleton: '' } : maskSource(content, file.ext);
+  const masked = content === null ? { code: '', skeleton: '' } : denoEnv(maskSource(content, file.ext));
   maskCache.set(file, masked);
   return masked;
+}
+
+/** Deno.env.get('CRON_SECRET')! reads as process.env.CRON_SECRET, at the same length. */
+function denoEnv({ code, skeleton }) {
+  if (!code.includes('Deno.env.get(')) return { code, skeleton };
+  for (const m of [...code.matchAll(/(?<![\w$.])Deno\.env\.get\(\s*(['"`])(\w+)\1\s*\)!?/g)]) {
+    const said = `process.env.${m[2]}`.padEnd(m[0].length);
+    [code, skeleton] = [code, skeleton].map(t => t.slice(0, m.index) + said + t.slice(m.index + m[0].length));
+  }
+  return { code, skeleton };
 }
 
 const wordsIn = new WeakMap(); // file -> its words
@@ -133,7 +143,10 @@ export function isBundled(file) {
   if (!/^\.[cm]?js$/.test(file.ext || '')) return false;
   if (!bundledMemo.has(file)) {
     const text = readText(file) || '';
-    bundledMemo.set(file, text.length > 100000 && text.length / text.split('\n').length > 400);
+    const lines = text.length > 100000 ? text.split('\n') : [];
+    // Some keep long templates and licences on lines of their own next to the packed code
+    const packed = lines.reduce((sum, line) => sum + (line.length > 1000 ? line.length : 0), 0);
+    bundledMemo.set(file, lines.length > 0 && (text.length / lines.length > 400 || packed > text.length / 10));
   }
   return bundledMemo.get(file);
 }

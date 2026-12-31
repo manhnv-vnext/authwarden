@@ -161,6 +161,16 @@ export function startOfChain(skel, at) {
       }
       if (i < 0) return -1;
       back();
+      // .context<{ db: Map<string, number[]> }>()
+      if (skel[i - 1] === '>' && skel[i - 2] !== '=') {
+        const from = i;
+        let open = 0;
+        for (i--; i >= 0 && from - i < 4000; i--) {
+          if (skel[i] === '>' && skel[i - 1] !== '=') open++;
+          else if (skel[i] === '<' && --open === 0) break;
+        }
+        if (skel[i] !== '<' || !/[\w$]/.test(skel[i - 1] || '')) i = from;
+      }
     }
     const end = i;
     while (i > 0 && /[\w$]/.test(skel[i - 1])) i--;

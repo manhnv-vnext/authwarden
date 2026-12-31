@@ -294,6 +294,13 @@ function meansAnonymous(text, ids) {
   if (either.length > 1) return either.some(part => meansAnonymous(part, ids));
   const both = splitAt(t, '&&');
   if (both.length > 1) return both.every(part => meansAnonymous(part, ids));
+  // !(context.auth && context.auth.uid): one of them is missing
+  const group = t.match(/^!\s*(?=\()/);
+  if (group && balancedRange(t, group[0].length, t.length)[1] === t.length - 1) {
+    const inner = t.slice(group[0].length + 1, -1);
+    if (splitAt(inner, '||').length > 1) return splitAt(inner, '||').every(part => meansAnonymous(`!${part.trim()}`, ids));
+    if (splitAt(inner, '&&').length > 1) return splitAt(inner, '&&').some(part => /^[\w$.?\s]+$/.test(part) && meansAnonymous(`!${part.trim()}`, ids));
+  }
   const caller = (name) => ids.has(name) || (CREDENTIAL_NAME.test(name) && !SETTING_NAME.test(name));
   const names = t.match(/[A-Za-z_$][\w$]*/g) || [];
   // !(await auth()), (await getServerSession(options)) === null: the caller read in the condition itself
@@ -362,6 +369,48 @@ function alwaysRun(skel, code, ids, found) {
     out = out.slice(0, m.index) + blank(out.slice(m.index, end)) + out.slice(end);
   }
   return out;
+}
+
+/** Whether what is left of a body still does something for the caller, other than saying no. */
+function stillWorks(skel, code, wrote) {
+  for (const m of skel.matchAll(/\bcatch\s*(?:\([^)]*\)\s*)?\{/g)) {
+    const [a, b] = rangeOf(skel, m.index + m[0].length - 1);
+    [skel, code] = [skel, code].map(t => t.slice(0, a) + blank(t.slice(a, b + 1)) + t.slice(b + 1));
+  }
+  if (/\bawait\b/.test(skel)) return true;
+  if (wrote) return false; // the branch with the check made the change, and the end only says so
+  return [...skel.matchAll(/\breturn\b\s*(?=[^\s;}])/g)].some(m => {
+    const end = expressionEnd(skel, m.index + m[0].length);
+    const said = code.slice(m.index, end);
+    return !/\b[45]\d\d\b|error|not_?found|unauthori[sz]ed|forbidden|bad_?request|not_?allowed|unknown|invalid|\bnull\b|\bundefined\b|\bfalse\b|\bnext\s*\(/i.test(said);
+  });
+}
+
+/**
+ * Offset of a check that stands in one branch only, while callers who take another way are served too, or -1:
+ *   if (path === 'grants') { const user = await requireUser(req); return grants(user); }  return list();
+ *   if (req.headers.has('authorization')) await requireUser(req);
+ */
+function checkedInBranches(skel, code, ids, holds) {
+  let rest = skel;
+  let first = -1;
+  let wrote = false;
+  for (const m of skel.matchAll(/\bif\s*\(/g)) {
+    if (rest[m.index] !== 'i') continue;
+    const cond = rangeOf(skel, m.index + m[0].length - 1);
+    const text = code.slice(cond[0] + 1, cond[1]);
+    // The methods of a route are judged one by one elsewhere; path === 'grants' && req.method === 'GET' is about the path too
+    if (text.split('&&').every(part => /\bmethod\b|\bNODE_ENV\b/.test(part)) || meansAnonymous(skel.slice(cond[0] + 1, cond[1]), ids)) continue;
+    let k = cond[1] + 1;
+    while (/\s/.test(skel[k] || '')) k++;
+    const end = skel[k] === '{' ? rangeOf(skel, k)[1] + 1 : expressionEnd(skel, k);
+    if (!/\(/.test(skel.slice(k, end)) || !holds(blank(skel.slice(0, k)) + skel.slice(k, end))) continue;
+    if (first === -1) first = m.index;
+    wrote ||= [...skel.slice(k, end).matchAll(DB_WRITE)].length > 0;
+    rest = rest.slice(0, m.index) + blank(rest.slice(m.index, end)) + rest.slice(end);
+  }
+  if (first === -1 || !stillWorks(blank(rest.slice(0, first)) + rest.slice(first), code, wrote)) return -1;
+  return holds(rest) ? -1 : first;
 }
 
 const FUNCTION_START = /^\s*(?:async\b\s*)?(?:function\b|(?:<[^()]*>\s*)?\([\s\S]*?\)\s*(?::[^=]*)?=>|[A-Za-z_$][\w$]*\s*=>)/;
@@ -489,6 +538,12 @@ function usesOf(skel, name) {
     out.push({ at: m.index, call: false, callee: callee.replace(/\s+/g, ''), index, key, open: i });
   }
   return out;
+}
+
+/** [after the "(", at the ")"] of the call of the name at `at`, or null. */
+function argumentsAt(skel, at) {
+  const m = skel.slice(at, at + 300).match(/^[\w$.\s?!]+\(/);
+  return m ? [at + m[0].length, rangeOf(skel, at + m[0].length - 1)[1]] : null;
 }
 
 // Callbacks that may never run, or run after the caller has moved on: an empty list has no items, .catch() needs an error
@@ -778,7 +833,7 @@ function createResolver(project, extraAuth) {
     // if (!process.env.API_SECRET) return true: open to everyone while the secret is not set
     const opens = /\bif\s*\(\s*!\s*[\w$.?]+\s*\)\s*(?:\{[^{}]*?)?\breturn\s+true\b/.test(code);
     let kind = null;
-    if (nested.some(c => c.kind === 'throws' && c.start < first.length) || bodyEnforces(first, code, extraAuth, { stops: THROWS, identities, swallowed }) || endsInRefusal(skel, code, identities) || returnsCaller(skel, code)) kind = 'throws';
+    if (nested.some(c => c.kind === 'throws' && c.start < first.length) || bodyEnforces(first, code, extraAuth, { stops: THROWS, identities, swallowed }) || endsInRefusal(skel, code, identities) || returnsCaller(skel, code) || nested.some(c => c.kind === 'answers' && turnedAway(first, c, /\bthrow\b/))) kind = 'throws';
     else if (bodyEnforces(answered, code, extraAuth, { stops: RESPONDS, identities }) || nested.some(c => c.kind === 'responds' && passesOn(answered, boundIdentities(answered, [c])))) kind = 'responds';
     else if (opens) kind = null;
     else if (nested.length || identityVariables(skel).size || readsIdentity(skel) || comparesSecret(code) || readsCookieSession(skel)) kind = 'answers';
@@ -837,7 +892,9 @@ function createResolver(project, extraAuth) {
 
   /** return secureCompare(req.headers.get('authorization'), `Bearer ${env.CRON_SECRET}`) */
   const comparesSecret = (code) => /env\.\w*(?:SECRET|TOKEN|PASSWORD|KEY)/.test(code) &&
-    (/\b\w*(?:compare|equals?)\w*\s*\([^;]*\benv\.\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)/i.test(code) || /\breturn\s+[\w$.?()'"\-[\]]+\s*===?\s*(?:`[^`$]*\$\{\s*)?(?:process\.)?env\.\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)/.test(code));
+    (/\b\w*(?:compare|equals?)\w*\s*\([^;]*\benv\.\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)/i.test(code) || /\breturn\s+[\w$.?()'"\-[\]]+\s*===?\s*(?:`[^`$]*\$\{\s*)?(?:process\.)?env\.\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)/.test(code) || comparesNamed(code));
+  /** const secret = env.WORKER_SECRET; return !!secret && req.headers.get('authorization') === `Bearer ${secret}`; */
+  const comparesNamed = (code) => [...code.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:process\.)?env\.\w*(?:SECRET|TOKEN|PASSWORD|KEY)\w*\s*[;\n]/g)].some(m => new RegExp(`\\breturn\\s+(?:!!\\s*|Boolean\\s*\\(\\s*)?${esc(m[1])}\\s*\\)?\\s*&&\\s*[\\w$.?()'"\\-[\\]]+\\s*===?\\s*(?:\`[^\`$]*\\$\\{\\s*)?${esc(m[1])}(?![\\w$])[^|]*;?\\s*\\}\\s*$`).test(code));
 
   /** A token taken from a cookie and then looked up: the session it stands for. */
   const readsCookieSession = (skel) => {
@@ -941,7 +998,7 @@ function createResolver(project, extraAuth) {
   };
 
   /** if (!(await hasCronSecret(req))) return new Response(null, { status: 401 }) */
-  const turnedAway = (skel, call) => {
+  const turnedAway = (skel, call, stops = /\breturn\b|\bthrow\b/) => {
     for (const m of skel.matchAll(new RegExp(`\\bif\\s*\\(\\s*!\\s*\\(?\\s*(?:await\\s+)?${call.name.split('.').map(esc).join('\\s*\\.\\s*')}\\s*\\(`, 'g'))) {
       const cond = rangeOf(skel, skel.indexOf('(', m.index));
       const args = rangeOf(skel, m.index + m[0].length - 1);
@@ -949,7 +1006,7 @@ function createResolver(project, extraAuth) {
       let k = cond[1] + 1;
       while (/\s/.test(skel[k] || '')) k++;
       const branch = skel[k] === '{' ? skel.slice(k, rangeOf(skel, k)[1]) : skel.slice(k, expressionEnd(skel, k));
-      if (/\breturn\b|\bthrow\b/.test(surely(branch)) || THROWS.test(surely(branch))) return true;
+      if (stops.test(surely(branch)) || THROWS.test(surely(branch))) return true;
     }
     return false;
   };
@@ -1015,6 +1072,8 @@ function createResolver(project, extraAuth) {
       const alone = skipped.find(([a, b]) => !holds(every.slice(0, a) + blank(every.slice(a, b)) + every.slice(b)));
       return { state: 'unknown', kind: 'condition', at: (alone || skipped[0])[0] };
     }
+    const elsewhere = checkedInBranches(every, code, ids, holds);
+    if (elsewhere !== -1) return { state: 'unknown', kind: 'condition', at: elsewhere };
     if (/!==?/.test(every) && code.includes('process.env.')) {
       const unset = openWhenUnset(every, code);
       if (unset.at !== -1 && !holds(unset.skel)) return { state: 'unknown', kind: 'unset', at: unset.at, text: unset.text };
@@ -1059,7 +1118,9 @@ function createResolver(project, extraAuth) {
       raw = raw.slice(0, m.index) + blank(raw.slice(m.index, end)) + raw.slice(end);
     }
     const first = Math.min(...calls(file, raw, MAX_HOPS, null, undefined, null, given).map(c => c.start), firstIdentity(raw));
-    return first < Infinity && /\bif\s*\([\s\S]*?\b(?:return|throw)\b/.test(raw.slice(first)) ? 'partly' : 'open';
+    if (first < Infinity && /\bif\s*\([\s\S]*?\b(?:return|throw)\b/.test(raw.slice(first))) return 'partly';
+    // if (!isWorker(req)) await requireAdmin(req): some are asked
+    return /\bif\s*\(/.test(raw) && check(file, withoutInnerFunctions(skel, at).slice(0, at), code.slice(0, at), { given }) ? 'partly' : 'open';
   };
 
   const firstIdentity = (skel) => {
@@ -1139,7 +1200,10 @@ function createResolver(project, extraAuth) {
       for (const use of usesOf(skel, name)) {
         if (use.at > end) continue;
         if (pathTo(skel, code, use.at).around.some(({ cond, negated }) => !negated && notFunction.test(code.slice(cond[0], cond[1] + 1)))) continue;
-        const here = reach(fn.file, skel, code, use.at, given);
+        let here = reach(fn.file, skel, code, use.at, given);
+        // handler(req, await requireUser(req)): the arguments are worked out first
+        const args = here !== 'checked' && use.call ? argumentsAt(skel, use.at) : null;
+        if (args && /\bawait\b/.test(skel.slice(...args)) && reach(fn.file, skel, code, args[1], given) === 'checked') here = 'checked';
         if (here === 'checked') { states.push(here); continue; }
         // const withTeam = (handler) => withUser(async (req) => { ...; return handler(req); }): withUser() decides too
         const outer = enclosingCalls(skel, use.at).filter(c => locate(fn.file, c.callee))
