@@ -32,6 +32,8 @@ const IDENTITY_PART = /^(?:(?:is|has|get)_?)?(?:(?:current|auth|authed|authentic
 const CREDENTIAL_PART = /auth|token|jwt|api_?key|access_?key|^x_?key$|secret|signature|credential|sess|^sid$|bearer|password/i;
 const NOT_AN_IDENTITY = /csrf|xsrf|captcha|origin|host|tenant|nonce|consent|locale/i;
 const RAW_PART = /^(?:headers?|cookies?|signed_?cookies|authorization|auth_?header|authorization_?header|bearer|bearer_?token|raw_?token|raw_?headers)$/i;
+// req.api_key.id: the record that was found for the key
+const RECORD_OF_KEY = /^(?:req|request|ctx|context|c)\??\.api_?key\??\.(?:_?id|user_?id|owner|role|roles|scopes?|permissions?)$/i;
 const SAID_PART = /^(?:body|query|params|payload|search_?params|input|args|data|form)$/i;
 const FAIL_PART = /^(?:\w*error\w*|\w*err|e|denied|denial|failure|fail|failed|refused|refusal|rejected|rejection|unauthorized|forbidden|response|redirect|problem|issue|reason|deny|blocked|\w*Response)$/i;
 const TOKEN_NAME = /^(?:\w*token|\w*api_?key|\w*secret|\w*signature|key|credential)$/i;
@@ -385,10 +387,11 @@ function follow(o) {
     if (parts.some(p => /^(?:NODE_ENV|APP_ENV|DEV|PROD|__DEV__|is_?(?:dev|prod|test|local)\w*)$/i.test(p))) return 'dev';
     if (parts.some(p => /^(?:path|pathname|url|originalUrl|baseUrl|route|nextUrl|\$action|\$endpoint|\w*Path|\w*Pathname|\w*Url)$/.test(p) || /public|exempt|whitelist/i.test(p)) && !parts.some(p => /^(?:searchParams|query|search)$/.test(p))) return 'path';
     if (parts.some(p => /^(?:method|verb)$/i.test(p))) return 'method';
-    if (given.has(parts[0])) return 'given';
+    if (given.has(parts[0]) || (parts.length === 2 && settingsOn(o.project).has(parts[1]))) return 'given';
     if (parts[0] === 'process' || /^(?:config|env|settings)$/i.test(parts[0])) return 'other';
     if (o.strict) return provable(parts, path);
     if (callers?.test(path) || (parts.length > 1 && callers?.test(parts.slice(0, 2).join('.')))) return 'caller';
+    if (RECORD_OF_KEY.test(path)) return 'caller';
     if (parts.some(p => RAW_PART.test(p))) return 'raw';
     if (parts.length > 1 && parts.slice(0, -1).some(p => SAID_PART.test(p)) && !parts.slice(0, -1).some(p => CALLER_PART.test(p) && !SAID_PART.test(p))) return 'other';
     if (parts.some(p => CALLER_PART.test(p)) || /auth|logged_?in|signed_?in/i.test(path)) return parts.length > 1 || !SAID_PART.test(path) ? 'caller' : 'other';
@@ -401,9 +404,10 @@ function follow(o) {
     if (NOT_AN_IDENTITY.test(parts.at(-1))) return 'other';
     if (callers?.test(path)) return 'caller';
     if (RAW_PART.test(parts.at(-1))) return 'raw';
+    if (RECORD_OF_KEY.test(path)) return 'caller';
     if (parts.some(p => RAW_PART.test(p))) return parts.some((p, i) => (i === parts.length - 1 || RAW_PART.test(parts[i - 1])) && CREDENTIAL_PART.test(p)) ? 'raw' : 'other';
     if (parts.length > 1 && parts.slice(0, -1).some(p => SAID_PART.test(p))) return 'other';
-    if (parts.some(p => IDENTITY_PART.test(p)) || /auth|logged_?in|signed_?in/i.test(path)) return parts.length > 1 || !SAID_PART.test(path) ? 'caller' : 'other';
+    if (parts.some((p, i) => IDENTITY_PART.test(p) || (/^session$/i.test(parts[i - 1]) && /^(?:e?mail|login|user_?name)$/i.test(p))) || /auth|logged_?in|signed_?in/i.test(path)) return parts.length > 1 || !SAID_PART.test(path) ? 'caller' : 'other';
     return TOKEN_NAME.test(parts.at(-1)) ? 'raw' : 'other';
   };
 
@@ -855,6 +859,22 @@ function summary(value, project, trail, strict = false) {
             : r.ends.some(e => e.value === 'caller' || e.value === 'holder' || e.value === 'always' || e.known) ? 'answers' : null;
   known.set(key, kind);
   return kind;
+}
+
+/** server.decorateRequest('readOnly', Boolean(options.readOnly)): the same on every request. */
+const settingsMemo = new WeakMap();
+function settingsOn(project) {
+  if (!project?.filesByRel) return EMPTY_ENV;
+  if (!settingsMemo.has(project)) {
+    const found = new Set();
+    for (const file of project.filesByRel.values()) {
+      if (!/^\.[cm]?[jt]sx?$/.test(file.ext)) continue;
+      const code = getCode(file) || '';
+      if (code.includes('decorateRequest')) for (const m of code.matchAll(/\bdecorateRequest\s*\(\s*['"](\w+)['"]\s*,\s*Boolean\s*\(\s*(?:opts?|options|config|env\w*)\s*\./g)) if (!CALLER_PART.test(m[1])) found.add(m[1]);
+    }
+    settingsMemo.set(project, found);
+  }
+  return settingsMemo.get(project);
 }
 
 /**

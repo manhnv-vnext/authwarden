@@ -534,7 +534,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     const skel = getSkeleton(file);
     const code = getCode(file);
     const own = innerFunctions(skel, fn);
-    const inner = [...skel.slice(fn.from, fn.to).matchAll(/(?:\breturn\s+|^\s*)(?=(?:async\b|function\b|\(|[A-Za-z_$][\w$.]*\s*(?:<[^()]*>\s*)?\())/g)]
+    const inner = [...skel.slice(fn.from, fn.to).matchAll(/(?:\breturn\s+|^\s*)(?=(?:async\b|function\b|[(<]|[A-Za-z_$][\w$.]*\s*(?:<[^()]*>\s*)?\())/g)]
       .map(m => fn.from + m.index + m[0].length)
       // Only what the function itself returns, not a function inside it
       .filter(at => !own.some(([a, b]) => a < at && at < b));
@@ -609,7 +609,10 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     let said = text;
     for (const m of skel.slice(from, to).matchAll(LOGGED)) said = said.slice(0, m.index) + blanked(m[0]) + said.slice(m.index + m[0].length);
     // It hands the request to something else, or answers it
-    if (last === -1 && paramsOf(skel, fn).length > 1 && !(inHook && fn.async && leavesReplyAlone(skel.slice(from, to), paramsOf(skel, fn)[1]))) return { state: 'other', own: inHook };
+    if (last === -1 && paramsOf(skel, fn).length > 1 && !(inHook && fn.async && leavesReplyAlone(skel.slice(from, to), paramsOf(skel, fn)[1]))) {
+      // (req, reply, done) => { ...; done(); }
+      return { state: 'other', own: inHook || new RegExp(`(?<![\\w$.])${escapeRe(paramsOf(skel, fn)[2] || 'next')}\\s*\\(`).test(skel.slice(from, to)) };
+    }
     // if (ctx.user && ctx.user.blocked) { ctx.status = 403; return; }: a guest never gets in there
     const guest = withoutSignedIn(skel.slice(from, to));
     if (guest !== skel.slice(from, to)) said = said.split('').map((c, i) => (guest[i] === skel[from + i] ? c : guest[i])).join('');
@@ -618,7 +621,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     // It answers "not signed in" to somebody, on grounds that could not be read
     if (/\bUNAUTHORIZED\b|\bUnauthorized\w*\s*\(|\bstatus\w*\s*[(:=]\s*401\b/.test(said.slice(0, upTo))) return { state: 'partly', covers, own: true };
     // Nothing here looks like a check, but it may turn somebody away in a form not known here
-    return paramsOf(skel, fn).length === 3 && !turnsNobodyAway(skel.slice(from, to)) ? { state: 'open', unsure: true, own: /\b40[13]\b|\bunauthori[sz]ed\b|\breject\s*\(/i.test(said) && /\b(?:headers?|cookies|authorization|sessions?)\b|jwt|token|\breq(?:uest)?\s*\.\s*(?:user|header|get)\b/i.test(skel.slice(from, to)) } : { state: 'open' };
+    return paramsOf(skel, fn).length === 3 && !turnsNobodyAway(skel.slice(from, to)) ? { state: 'open', unsure: true, own: /\b40[13]\b|\bunauthori[sz]ed\b|\breject\s*\(|\bnew\s+[\w$.]*Error\s*\(/i.test(said) && /\b(?:headers?|cookies|authorization|sessions?)\b|jwt|token|\breq(?:uest)?\s*\.\s*(?:user|header|get)\b/i.test(skel.slice(from, to)) } : { state: 'open' };
   };
   const argsEnd = (skel, open) => { const args = argsOf(skel, open); return (args.length ? args[args.length - 1][1] : open + 1) + 1; };
 
