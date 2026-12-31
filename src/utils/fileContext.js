@@ -47,6 +47,34 @@ function getMasked(file) {
   return masked;
 }
 
+const wordsIn = new WeakMap(); // file -> its words
+const wordsOf = new WeakMap(); // list of files -> Map(word -> [file])
+/** The files of a list whose code has a word in it, strings and comments left out; in the order of the list. */
+export function filesWithWord(files, word) {
+  if (!wordsOf.has(files)) {
+    const index = new Map();
+    for (const file of files) {
+      if (!wordsIn.has(file)) wordsIn.set(file, new Set((getSkeleton(file) || '').match(/[\w$]+/g)));
+      for (const w of wordsIn.get(file)) { const list = index.get(w); if (list) list.push(file); else index.set(w, [file]); }
+    }
+    wordsOf.set(files, index);
+  }
+  return wordsOf.get(files).get(word.replace(/^#/, '')) || [];
+}
+
+const compiled = new Map();
+/** new RegExp(source, flags), made once: V8 drops compiled expressions when thousands of new ones are made. */
+export function regexOf(source, flags = '') {
+  const key = `${flags}/${source}`;
+  let re = compiled.get(key);
+  if (!re) {
+    if (compiled.size > 5000) compiled.clear();
+    compiled.set(key, re = new RegExp(source, flags));
+  }
+  re.lastIndex = 0;
+  return re;
+}
+
 /** The same file with its code and skeleton changed by `edit(text)`, which must keep the length: to read a piece of it as something else. */
 export function withText(file, edit) {
   const made = { ...file };

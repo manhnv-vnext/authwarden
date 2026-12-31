@@ -1,4 +1,4 @@
-import { balancedRange, isTestSource } from '../utils/fileContext.js';
+import { balancedRange, filesWithWord, isTestSource } from '../utils/fileContext.js';
 import { argsOf, escapeRe, expressionEnd, functionAt, literalAt, methodAt, propertiesOf, relOf, skipSpace } from './frameworks/jsSource.js';
 
 /**
@@ -16,11 +16,7 @@ const IDENT = /(?<![\w$]|(?<!\.\.)\.)[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w
 const WORDS = new Set(['async', 'await', 'const', 'false', 'function', 'let', 'new', 'null', 'return', 'this', 'true', 'typeof', 'undefined', 'var', 'void']);
 
 export function createRouteHelpers({ infoOf, names, files, functionsAround, classAt, classesIn, baseOf, valueAt, textAt, loopAt, fieldNode, judge }) {
-  const naming = new Map();
-  const filesNaming = (word) => {
-    if (!naming.has(word)) naming.set(word, files.filter(f => infoOf(f).skel.includes(word)));
-    return naming.get(word);
-  };
+  const filesNaming = (word) => filesWithWord(files, word);
 
   /** The parameters of the function whose list opens at `from`: [{ from, to, text }]. */
   const listed = (info, from) => info.skel[from] === '(' ? argsOf(info.skel, from).map(([a, b]) => ({ from: a, to: b, text: info.skel.slice(a, b) }))

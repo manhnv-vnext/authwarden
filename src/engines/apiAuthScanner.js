@@ -1,6 +1,6 @@
 import { hollowGuards } from './hollowGuards.js';
 import path from 'path';
-import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLines, isTestSource, lineAt, balancedRange, bodyBraceAfter, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLines, isTestSource, lineAt, balancedRange, bodyBraceAfter, braceBlocks, enclosingBlock, filesWithWord } from '../utils/fileContext.js';
 import { scanAspnet } from './frameworks/aspnet.js';
 import { scanSpring } from './frameworks/spring.js';
 import { expressTree } from './expressTree.js';
@@ -1906,16 +1906,17 @@ export function scanApiAuth(file, ctx = {}) {
       if (OWNER_EVIDENCE.test(after[k])) return { ok: true };
       if (!varRe) continue;
       const raw = skel[end + 1 + k] || '';
+      const asks = /\bcheck_object_permissions\b|\brequest\.user\b/.test(raw);
       // Django/DRF guards after the lookup, on the object just loaded: check_object_permissions
       // runs has_object_permission, and a request.user comparison that rejects. A guard before
       // the lookup, on another object, or without a reject is not an owner check.
       const ns = [...names].map(esc).join('|');
-      if (new RegExp(`\\bcheck_object_permissions\\s*\\(\\s*request\\s*,\\s*(?:${ns})\\s*\\)`).test(raw)) return { ok: true };
+      if (asks && new RegExp(`\\bcheck_object_permissions\\s*\\(\\s*request\\s*,\\s*(?:${ns})\\s*\\)`).test(raw)) return { ok: true };
       // `if order.owner != request.user:`, alone, after an `or`, or with a staff exception.
       // Any other `and` (`and settings.STRICT`) can switch the check off, on either side.
       const owner = `(?:${ns})(?:\\s*\\.\\s*\\w+)+`;
       const staff = 'not\\s+request\\.user\\.(?:is_staff|is_superuser)';
-      const guard = raw.match(new RegExp(`^\\s*if\\b\\s*\\(?\\s*(?:[^:()]*\\bor\\s+)?(?:${staff}\\s+and\\s+)*(?:${owner}\\s*(?:!=|is\\s+not)\\s*request\\.user\\b(?:\\s*\\.\\s*(?:id|pk))?|request\\.user\\s*(?:!=|is\\s+not)\\s*${owner})\\s*(?:and\\s+${staff}\\s*)*\\)?\\s*:(.*)$`));
+      const guard = asks && raw.match(new RegExp(`^\\s*if\\b\\s*\\(?\\s*(?:[^:()]*\\bor\\s+)?(?:${staff}\\s+and\\s+)*(?:${owner}\\s*(?:!=|is\\s+not)\\s*request\\.user\\b(?:\\s*\\.\\s*(?:id|pk))?|request\\.user\\s*(?:!=|is\\s+not)\\s*${owner})\\s*(?:and\\s+${staff}\\s*)*\\)?\\s*:(.*)$`));
       if (guard) {
         // The branch has to end in raise/return at its own level: a log line, a return after
         // the branch, or a raise under a nested `if` does not reject every other user.
@@ -2115,11 +2116,11 @@ export function scanApiAuth(file, ctx = {}) {
     const callRe = new RegExp(`(?<![\\w$])${name.replace(/\$/g, '\\$')}\\s*\\(`, 'g');
     let calls = 0;
     let allIdentity = true;
-    for (const [otherRel, other] of project.filesByRel) {
-      if (otherRel === relPath || !JS_ROUTE_EXTS.has(other.ext)) continue;
-      if (isTestSource(otherRel)) continue; // tests call with fixtures
+    project.jsSources ||= [...project.filesByRel].filter(([rel, f]) => JS_ROUTE_EXTS.has(f.ext) && !isTestSource(rel)).map(([, f]) => f); // tests call with fixtures
+    const self = project.filesByRel.get(relPath);
+    for (const other of filesWithWord(project.jsSources, name)) {
+      if (other === self) continue;
       const otherSkel = getSkeleton(other);
-      if (!otherSkel || !otherSkel.includes(name)) continue;
       const otherCode = getCode(other);
       for (const c of otherSkel.matchAll(callRe)) {
         if (/\bfunction\s*\*?\s*$/.test(otherSkel.slice(Math.max(0, c.index - 12), c.index))) continue; // a declaration

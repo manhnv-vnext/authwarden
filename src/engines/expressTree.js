@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { isBundled, getCode, getSkeleton, balancedRange, braceBlocks, enclosingBlock, isTestSource, lineAt } from '../utils/fileContext.js';
+import { isBundled, getCode, getSkeleton, balancedRange, braceBlocks, enclosingBlock, isTestSource, lineAt, filesWithWord, regexOf } from '../utils/fileContext.js';
 import { JS_EXTS, argsOf, chainFrom, classesOf, escapeRe, expressionEnd, functionAt, literalAt, methodAt, propertiesOf, relOf, skipSpace, skipTypeArgs, startOfChain } from './frameworks/jsSource.js';
 import { createJsGuards } from './frameworks/jsGuards.js';
 import { walkRouters, stateOf } from './frameworks/routerTree.js';
@@ -182,7 +182,7 @@ function buildTree(project, routedElsewhere) {
     if (own) return own.node;
     // const { router } = params;
     for (const f of functionsAround(info, at)) {
-      const taken = [...info.skel.slice(f.scope[0], at).matchAll(/\b(?:const|let|var)\s*(\{[^{}=;]*\})\s*=\s*([A-Za-z_$][\w$]*)\s*[;\n]/g)].map(m => ({ key: (m[1].match(new RegExp(`[{,]\\s*(?:([\\w$]+)\\s*:\\s*)?${escapeRe(name)}\\s*(?=[,}])`)) || [])[0]?.match(/[\w$]+/)[0], p: f.names.find(x => x.name === m[2] && !x.key) })).find(t => t.key && t.p);
+      const taken = [...info.skel.slice(f.scope[0], at).matchAll(/\b(?:const|let|var)\s*(\{[^{}=;]*\})\s*=\s*([A-Za-z_$][\w$]*)\s*[;\n]/g)].map(m => ({ key: (m[1].match(regexOf(`[{,]\\s*(?:([\\w$]+)\\s*:\\s*)?${escapeRe(name)}\\s*(?=[,}])`)) || [])[0]?.match(/[\w$]+/)[0], p: f.names.find(x => x.name === m[2] && !x.key) })).find(t => t.key && t.p);
       if (taken) return paramNode(info, f.from, taken.p.index, taken.key, 'express');
     }
     if (names.bindingsOf(info.file).has(name)) {
@@ -218,10 +218,10 @@ function buildTree(project, routedElsewhere) {
   /** this.app of a class: set from a constructor parameter, or `constructor(private app: Express)`. */
   const memberNode = (info, cls, name) => {
     const { skel } = info;
-    const set = [...skel.slice(cls.open, cls.close).matchAll(new RegExp(`\\bthis\\s*\\.\\s*${escapeRe(name)}\\s*=(?![=>])\\s*([A-Za-z_$][\\w$]*)\\s*(?=[;\\n}])`, 'g'))];
+    const set = [...skel.slice(cls.open, cls.close).matchAll(regexOf(`\\bthis\\s*\\.\\s*${escapeRe(name)}\\s*=(?![=>])\\s*([A-Za-z_$][\\w$]*)\\s*(?=[;\\n}])`, 'g'))];
     if (set.length === 1) return nodeOfName(info, set[0][1], cls.open + set[0].index, false);
     const ctor = cls.members.find(m => m.name === 'constructor');
-    const field = ctor && listOf(skel, ctor.params[0]).findIndex(t => new RegExp(`^(?:public|private|protected|readonly)\\s[\\w\\s]*?\\b${escapeRe(name)}\\b`).test(t));
+    const field = ctor && listOf(skel, ctor.params[0]).findIndex(t => regexOf(`^(?:public|private|protected|readonly)\\s[\\w\\s]*?\\b${escapeRe(name)}\\b`).test(t));
     return ctor && field !== -1 ? paramNode(info, ctor.params[0], field, null, 'express') : null;
   };
 
@@ -462,11 +462,7 @@ function buildTree(project, routedElsewhere) {
     return out.length ? out : null;
   };
 
-  const naming = new Map();
-  const filesNaming = (word) => {
-    if (!naming.has(word)) naming.set(word, files.filter(f => (getSkeleton(f) || '').includes(word)));
-    return naming.get(word);
-  };
+  const filesNaming = (word) => filesWithWord(files, word);
 
   /* ── paths ── */
 

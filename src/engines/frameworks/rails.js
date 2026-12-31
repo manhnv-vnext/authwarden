@@ -513,7 +513,11 @@ export function scanRails(files, ctx) {
   const samePage = (r) => r.method === 'GET' && (pages.get(`${r.controller}#${r.action}`) || []).some(p => p !== '/' && r.path.startsWith(`${p}/`));
 
   /** config.mission_control.jobs.base_controller_class = "AdminController": the callbacks of that controller run before a dashboard */
-  const baseOf = (short) => {
+  const bases = new Map();
+  const told = new Map();
+  const mentioned = (name, look) => { if (!told.has(name)) told.set(name, look()); return told.get(name); };
+  const baseOf = (short) => { if (!bases.has(short)) bases.set(short, findBase(short)); return bases.get(short); };
+  const findBase = (short) => {
     const snake = under(short);
     for (const f of everything) {
       const m = new RegExp(`\\b(?:${short}\\b[\\w:.]*|${snake}(?:\\.\\w+)*)\\.(?:base|parent)_controller(?:_class)?(?:_name)?\\s*=\\s*["']:{0,2}([\\w:]+)["']`).exec(readText(f));
@@ -532,8 +536,8 @@ export function scanRails(files, ctx) {
       const short = r.dashboard.split('::')[0];
       const base = baseOf(short);
       const run = base && caller.request(base, before(base, 'index'), null, { method: 'GET', path: r.path, action: 'index', controller: null });
-      const told = everything.some(f => new RegExp(`\\b${r.dashboard.replace(/::Engine$/, '')}\\b[\\s\\S]{0,40}?(?:\\.use|\\.config|\\.register|\\.setup|_controller|authenticat)|\\b${short}[\\w:]*(?:\\.configure|\\.base_controller_class|\\.set\\s)`).test(readText(f)));
-      v = run?.state === 'stop' ? { auth: 'protected', evidence: `${run.by?.label || 'a callback'} of ${base.full}` } : told ? { auth: 'unknown', evidence: `${r.dashboard} is configured elsewhere in the project, and may ask for a password there` } : { auth: 'unprotected', evidence: `${r.dashboard} is mounted without a check` };
+      const known = mentioned(r.dashboard, () => everything.some(f => new RegExp(`\\b${r.dashboard.replace(/::Engine$/, '')}\\b[\\s\\S]{0,40}?(?:\\.use|\\.config|\\.register|\\.setup|_controller|authenticat)|\\b${short}[\\w:]*(?:\\.configure|\\.base_controller_class|\\.set\\s)`).test(readText(f))));
+      v = run?.state === 'stop' ? { auth: 'protected', evidence: `${run.by?.label || 'a callback'} of ${base.full}` } : known ? { auth: 'unknown', evidence: `${r.dashboard} is configured elsewhere in the project, and may ask for a password there` } : { auth: 'unprotected', evidence: `${r.dashboard} is mounted without a check` };
     } else if (r.away || r.page) v = { auth: 'unprotected', evidence: r.away ? 'redirect' : 'answered in the routes file', harmless: true };
     else if (r.app || !r.controller || !r.action) v = r.app ? { auth: 'unknown', evidence: `${r.app} is a Rack application of its own` } : null;
     else v = judge(r);
