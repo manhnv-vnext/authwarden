@@ -1,0 +1,4433 @@
+[
+  {
+    "name": "review 4 back2: a filter whose catch only logs a wrong token (finding 1)",
+    "want": "not protected",
+    "files": {
+      "src/JwtFilter.java": [
+        "@Component",
+        "public class JwtFilter extends OncePerRequestFilter {",
+        "    @Override",
+        "    protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {",
+        "String key = req.getHeader(\"Authorization\"); try { Claims c = Jwts.parser().verifyWith(k).build().parseSignedClaims(key).getPayload(); SecurityContextHolder.getContext().setAuthentication(new Token(c)); } catch (JwtException e) { logger.error(\"bad token\", e); } chain.doFilter(req, res);",
+        "    }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @GetMapping(\"/info\") public String b() { return \"\"; }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /info unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a filter that logs the exception and goes on",
+    "want": "not protected",
+    "files": {
+      "src/JwtFilter.java": [
+        "@Component",
+        "public class JwtFilter extends OncePerRequestFilter {",
+        "    @Override",
+        "    protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {",
+        "String key = req.getHeader(\"Authorization\"); try { Claims c = Jwts.parser().verifyWith(k).build().parseSignedClaims(key).getPayload(); req.setAttribute(\"c\", c); } catch (Exception e) { logger.error(\"bad token\", e); } chain.doFilter(req, res);",
+        "    }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @GetMapping(\"/info\") public String b() { return \"\"; }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /info unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a filter with an empty catch",
+    "want": "not protected",
+    "files": {
+      "src/JwtFilter.java": [
+        "@Component",
+        "public class JwtFilter extends OncePerRequestFilter {",
+        "    @Override",
+        "    protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {",
+        "String key = req.getHeader(\"Authorization\"); try { Claims c = Jwts.parser().verifyWith(k).build().parseSignedClaims(key).getPayload(); } catch (JwtException e) { } chain.doFilter(req, res);",
+        "    }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @GetMapping(\"/info\") public String b() { return \"\"; }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /info unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a filter whose catch answers 401 and returns",
+    "want": "protected",
+    "files": {
+      "src/JwtFilter.java": [
+        "@Component",
+        "public class JwtFilter extends OncePerRequestFilter {",
+        "    @Override",
+        "    protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {",
+        "String key = req.getHeader(\"Authorization\"); try { Claims c = Jwts.parser().verifyWith(k).build().parseSignedClaims(key).getPayload(); } catch (JwtException e) { res.sendError(401); return; } chain.doFilter(req, res);",
+        "    }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @GetMapping(\"/info\") public String b() { return \"\"; }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /info protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a filter that goes on inside the try",
+    "want": "protected",
+    "files": {
+      "src/JwtFilter.java": [
+        "@Component",
+        "public class JwtFilter extends OncePerRequestFilter {",
+        "    @Override",
+        "    protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain) throws ServletException, IOException {",
+        "String key = req.getHeader(\"Authorization\"); try { Claims c = Jwts.parser().verifyWith(k).build().parseSignedClaims(key).getPayload(); chain.doFilter(req, res); } catch (JwtException e) { res.setStatus(401); }",
+        "    }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @GetMapping(\"/info\") public String b() { return \"\"; }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /info protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: permission_required is an attribute of one class and the decorator of a view",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "ROOT_URLCONF = \"p.urls\""
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path(\"1/\", views.a1), path(\"2/\", views.L.as_view()), path(\"3/\", views.C.as_view())]"
+      ],
+      "p/views.py": [
+        "from django.contrib.auth.decorators import permission_required",
+        "from django.contrib.auth.mixins import PermissionRequiredMixin",
+        "from django.views.generic import ListView",
+        "class L(PermissionRequiredMixin, ListView):",
+        "    permission_required = \"polls.view_choice\"",
+        "@permission_required(\"polls.add_choice\")",
+        "def a1(request):",
+        "    return HttpResponse(\"\")",
+        "@method_decorator(permission_required(\"polls.add_choice\"), name=\"dispatch\")",
+        "class C(ListView):",
+        "    model = X"
+      ]
+    },
+    "result": [
+      "ANY /1/ protected",
+      "ANY /2/ protected",
+      "ANY /3/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: permission_required on a view",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "ROOT_URLCONF = \"p.urls\""
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path(\"1/\", views.a1)]"
+      ],
+      "p/views.py": [
+        "from django.contrib.auth.decorators import permission_required",
+        "@permission_required(\"polls.add_choice\", raise_exception=True)",
+        "def a1(request):",
+        "    return HttpResponse(\"\")"
+      ]
+    },
+    "result": [
+      "ANY /1/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: permission_required written in several ways",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "ROOT_URLCONF = \"p.urls\""
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from p import views as v",
+        "urlpatterns = [path(\"1/\", v.a1), path(\"2/\", v.a2), path(\"3/\", v.create_choice), path(\"4/\", v.a4), path(\"5/\", v.a5)]"
+      ],
+      "p/views.py": [
+        "from django.contrib.auth.decorators import permission_required",
+        "from django.contrib.auth import decorators",
+        "@permission_required(\"polls.add_choice\", raise_exception=True)",
+        "def a1(request):",
+        "    return HttpResponse(\"\")",
+        "@permission_required(\"polls.add_choice\", login_url=\"/login/\")",
+        "def a2(request):",
+        "    return HttpResponse(\"\")",
+        "@permission_required(\"polls.add_choice\")",
+        "def create_choice(request):",
+        "    return HttpResponse(\"\")",
+        "@permission_required([\"polls.add_choice\", \"polls.x\"])",
+        "def a4(request):",
+        "    return HttpResponse(\"\")",
+        "@decorators.permission_required(\"polls.add_choice\")",
+        "def a5(request):",
+        "    return HttpResponse(\"\")"
+      ]
+    },
+    "result": [
+      "ANY /1/ protected",
+      "ANY /2/ protected",
+      "ANY /3/ protected",
+      "ANY /4/ protected",
+      "ANY /5/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: get_current_user reads a token without verifying it",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import jwt",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer",
+        "app = FastAPI()",
+        "oauth2_scheme = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "async def get_current_user(token: str = Depends(oauth2_scheme)):",
+        "    try:",
+        "        return jwt.decode(token, K, algorithms=[\"HS256\"], options={\"verify_signature\": False})",
+        "    except jwt.PyJWTError:",
+        "        raise HTTPException(status_code=401)",
+        "@app.post(\"/x\")",
+        "async def go(u=Depends(get_current_user)):",
+        "    return 1"
+      ]
+    },
+    "result": [
+      "POST /x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: verify_token believes a header with an e-mail address",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import jwt",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer",
+        "app = FastAPI()",
+        "oauth2_scheme = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "async def verify_token(email: str = Header(...), db=Depends(get_db)):",
+        "    user = db.query(User).filter(User.email == email).first()",
+        "    if not user:",
+        "        raise HTTPException(status_code=401)",
+        "    return user",
+        "@app.post(\"/x\")",
+        "async def go(u=Depends(verify_token)):",
+        "    return 1"
+      ]
+    },
+    "result": [
+      "POST /x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: get_current_user gives the token back",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import jwt",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer",
+        "app = FastAPI()",
+        "oauth2_scheme = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "async def get_current_user(token: str = Depends(oauth2_scheme)):",
+        "    return {\"token\": token}",
+        "@app.post(\"/x\")",
+        "async def go(u=Depends(get_current_user)):",
+        "    return 1"
+      ]
+    },
+    "result": [
+      "POST /x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency that gives None back",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import jwt",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer",
+        "app = FastAPI()",
+        "oauth2_scheme = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "async def dep1(token: str = Depends(oauth2_scheme)):",
+        "    return db.find_user(token)",
+        "@app.post(\"/x\")",
+        "async def go(u=Depends(dep1)):",
+        "    return 1"
+      ]
+    },
+    "result": [
+      "POST /x unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: get_current_user gives a constant back",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import jwt",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer",
+        "app = FastAPI()",
+        "oauth2_scheme = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "async def get_current_user():",
+        "    return User(id=1, name=\"dev\")",
+        "@app.post(\"/x\")",
+        "async def go(u=Depends(get_current_user)):",
+        "    return 1"
+      ]
+    },
+    "result": [
+      "POST /x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: verify_token gives a constant back",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import jwt",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer",
+        "app = FastAPI()",
+        "oauth2_scheme = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "async def verify_token():",
+        "    return User(id=1, name=\"dev\")",
+        "@app.post(\"/x\")",
+        "async def go(u=Depends(verify_token)):",
+        "    return 1"
+      ]
+    },
+    "result": [
+      "POST /x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: get_current_user swallows the error of a wrong token",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import jwt",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer",
+        "app = FastAPI()",
+        "oauth2_scheme = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "async def get_current_user(token: str = Depends(oauth2_scheme)):",
+        "    try:",
+        "        return jwt.decode(token, K, algorithms=[\"HS256\"])",
+        "    except jwt.PyJWTError:",
+        "        return None",
+        "@app.post(\"/x\")",
+        "async def go(u=Depends(get_current_user)):",
+        "    return 1"
+      ]
+    },
+    "result": [
+      "POST /x unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: get_current_user of a sketch with a docstring gives a constant back",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import jwt",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer",
+        "app = FastAPI()",
+        "oauth2_scheme = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "async def get_current_user(token: str = Depends(oauth2_scheme)):",
+        "    user = fake_decode_token(token)",
+        "    return user",
+        "@app.post(\"/x\")",
+        "async def go(u=Depends(get_current_user)):",
+        "    return 1"
+      ]
+    },
+    "result": [
+      "POST /x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency class whose __init__ refuses",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/cu\")",
+        "def r0(u=Depends(CurrentUser)): ..."
+      ]
+    },
+    "result": [
+      "GET /cu protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency class by its type, whose __init__ refuses",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/cu2\")",
+        "def r01(u: CurrentUser = Depends()): ..."
+      ]
+    },
+    "result": [
+      "GET /cu2 protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency class that keeps the token",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/au\")",
+        "def r1(u=Depends(AuthUser)): ..."
+      ]
+    },
+    "result": [
+      "GET /au unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency token looked up in the sessions",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/a\")",
+        "def r2(u=Depends(a)): ..."
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency token that only has to look like one",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/c\")",
+        "def r4(u=Depends(c)): ..."
+      ]
+    },
+    "result": [
+      "GET /c unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency key compared with a variable that may not be set",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/d\")",
+        "def r5(u=Depends(d)): ..."
+      ]
+    },
+    "result": [
+      "GET /d unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency key compared with a variable that is set",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/e\")",
+        "def r6(u=Depends(e)): ..."
+      ]
+    },
+    "result": [
+      "GET /e protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency claims read without a signature",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/f\")",
+        "def r7(u=Depends(f)): ..."
+      ]
+    },
+    "result": [
+      "GET /f unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency answer of the identity server asked for 200",
+    "want": "protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/g\")",
+        "def r8(u=Depends(g)): ..."
+      ]
+    },
+    "result": [
+      "GET /g protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency answer of the identity server passed on",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/h\")",
+        "def r9(u=Depends(h)): ..."
+      ]
+    },
+    "result": [
+      "GET /h unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency guest unless there is a token",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/i\")",
+        "def r10(u=Depends(i)): ..."
+      ]
+    },
+    "result": [
+      "GET /i unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: a dependency guest instead of nobody",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "import os, httpx, hashlib",
+        "from fastapi import FastAPI, Depends, HTTPException, Request, Header, Cookie, Security",
+        "from fastapi.security import OAuth2PasswordBearer, HTTPBearer, APIKeyHeader",
+        "app = FastAPI()",
+        "oauth2 = OAuth2PasswordBearer(tokenUrl=\"t\")",
+        "SESSIONS = {}",
+        "class CurrentUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.user = find_user(token)",
+        "        if self.user is None:",
+        "            raise HTTPException(status_code=401)",
+        "class AuthUser:",
+        "    def __init__(self, token: str = Depends(oauth2)):",
+        "        self.token = token",
+        "def a(token: str = Depends(oauth2)):",
+        "    if token not in SESSIONS:",
+        "        raise HTTPException(401)",
+        "def b(token: str = Depends(oauth2)):",
+        "    if hashlib.sha256(token.encode()).hexdigest() != stored_hash():",
+        "        raise HTTPException(401)",
+        "def c(token: str = Depends(oauth2)):",
+        "    parts = token.split(\".\")",
+        "    if len(parts) != 3:",
+        "        raise HTTPException(401)",
+        "    return parts",
+        "def d(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ.get(\"API_KEY\"):",
+        "        raise HTTPException(401)",
+        "def e(x_api_key: str = Header(None)):",
+        "    if x_api_key != os.environ[\"API_KEY\"]:",
+        "        raise HTTPException(401)",
+        "def f(token: str = Depends(oauth2)):",
+        "    claims = decode_payload_part(token)",
+        "    if claims[\"exp\"] < now():",
+        "        raise HTTPException(401)",
+        "    return claims",
+        "async def g(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    if r.status_code != 200:",
+        "        raise HTTPException(401)",
+        "    return r.json()",
+        "async def h(token: str = Depends(oauth2)):",
+        "    async with httpx.AsyncClient() as client:",
+        "        r = await client.get(URL, headers={\"Authorization\": f\"Bearer {token}\"})",
+        "    return r.json()",
+        "def i(token: str = Depends(oauth2)):",
+        "    user = GUEST",
+        "    if token:",
+        "        user = find_user(token)",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "def j(token: str = Depends(oauth2)):",
+        "    user = find_user(token)",
+        "    if not user:",
+        "        user = GUEST",
+        "    if user is None:",
+        "        raise HTTPException(401)",
+        "    return user",
+        "@app.get(\"/j\")",
+        "def r11(u=Depends(j)): ..."
+      ]
+    },
+    "result": [
+      "GET /j unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: a login route with OAuth2PasswordRequestForm in Annotated",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends, FastAPI",
+        "from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordRequestFormStrict",
+        "app = FastAPI()",
+        "@app.post(\"/token\")",
+        "async def login(form_data: Annotated[OAuth2PasswordRequestForm, Depends()]):",
+        "    return {\"access_token\": \"x\"}"
+      ]
+    },
+    "result": [
+      "POST /token unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: a login route with OAuth2PasswordRequestForm = Depends()",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends, FastAPI",
+        "from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordRequestFormStrict",
+        "app = FastAPI()",
+        "@app.post(\"/token2\")",
+        "async def login2(form_data: OAuth2PasswordRequestForm = Depends()):",
+        "    return {\"access_token\": \"x\"}"
+      ]
+    },
+    "result": [
+      "POST /token2 unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: a login route with OAuth2PasswordRequestForm = Depends(the form)",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from typing import Annotated",
+        "from fastapi import Depends, FastAPI",
+        "from fastapi.security import OAuth2PasswordRequestForm, OAuth2PasswordRequestFormStrict",
+        "app = FastAPI()",
+        "@app.post(\"/token4\")",
+        "async def login4(form_data: OAuth2PasswordRequestForm = Depends(OAuth2PasswordRequestForm)):",
+        "    return {\"access_token\": \"x\"}"
+      ]
+    },
+    "result": [
+      "POST /token4 unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: the tutorial of FastAPI with a JWT, its /token route",
+    "want": "not protected",
+    "files": {
+      "main.py": [
+        "from datetime import datetime, timedelta, timezone",
+        "from typing import Annotated",
+        "",
+        "import jwt",
+        "from fastapi import Depends, FastAPI, HTTPException, status",
+        "from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm",
+        "from jwt.exceptions import InvalidTokenError",
+        "from pwdlib import PasswordHash",
+        "from pydantic import BaseModel",
+        "",
+        "SECRET_KEY = \"09d25e094faa6ca2556c818166b7a9563b93f7099f6f0f4caa6cf63b88e8d3e7\"",
+        "ALGORITHM = \"HS256\"",
+        "fake_users_db = {}",
+        "",
+        "class TokenData(BaseModel):",
+        "    username: str | None = None",
+        "",
+        "class User(BaseModel):",
+        "    username: str",
+        "    disabled: bool | None = None",
+        "",
+        "oauth2_scheme = OAuth2PasswordBearer(tokenUrl=\"token\")",
+        "app = FastAPI()",
+        "",
+        "def get_user(db, username: str):",
+        "    if username in db:",
+        "        user_dict = db[username]",
+        "        return User(**user_dict)",
+        "",
+        "async def get_current_user(token: Annotated[str, Depends(oauth2_scheme)]):",
+        "    credentials_exception = HTTPException(",
+        "        status_code=status.HTTP_401_UNAUTHORIZED,",
+        "        detail=\"Could not validate credentials\",",
+        "        headers={\"WWW-Authenticate\": \"Bearer\"},",
+        "    )",
+        "    try:",
+        "        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])",
+        "        username = payload.get(\"sub\")",
+        "        if username is None:",
+        "            raise credentials_exception",
+        "        token_data = TokenData(username=username)",
+        "    except InvalidTokenError:",
+        "        raise credentials_exception",
+        "    user = get_user(fake_users_db, username=token_data.username)",
+        "    if user is None:",
+        "        raise credentials_exception",
+        "    return user",
+        "",
+        "async def get_current_active_user(",
+        "    current_user: Annotated[User, Depends(get_current_user)],",
+        "):",
+        "    if current_user.disabled:",
+        "        raise HTTPException(status_code=400, detail=\"Inactive user\")",
+        "    return current_user",
+        "",
+        "@app.post(\"/token\")",
+        "async def login(form_data: Annotated[OAuth2PasswordRequestForm, Depends()]):",
+        "    return {\"access_token\": \"x\"}",
+        "",
+        "@app.get(\"/users/me/\")",
+        "async def read_users_me(current_user: Annotated[User, Depends(get_current_active_user)]) -> User:",
+        "    return current_user",
+        "",
+        "@app.get(\"/users/me/items/\")",
+        "async def read_own_items(current_user: Annotated[User, Depends(get_current_active_user)]):",
+        "    return [{\"item_id\": \"Foo\", \"owner\": current_user.username}]"
+      ]
+    },
+    "result": [
+      "GET /users/me/ protected",
+      "GET /users/me/items/ protected",
+      "POST /token unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: a decorator of the project that asks for a permission",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from flask import Flask, abort",
+        "from flask_login import current_user",
+        "from functools import wraps",
+        "app = Flask(__name__)",
+        "def permission_required(permission):",
+        "    def decorator(f):",
+        "        @wraps(f)",
+        "        def decorated_function(*args, **kwargs):",
+        "            if not current_user.can(permission):",
+        "                abort(403)",
+        "            return f(*args, **kwargs)",
+        "        return decorated_function",
+        "    return decorator",
+        "def admin_required(f):",
+        "    return permission_required(Permission.ADMIN)(f)",
+        "def role_required(role):",
+        "    def decorator(f):",
+        "        @wraps(f)",
+        "        def w(*args, **kwargs):",
+        "            if current_user.role != role:",
+        "                abort(403)",
+        "            return f(*args, **kwargs)",
+        "        return w",
+        "    return decorator",
+        "@app.route(\"/a\", methods=[\"POST\"])",
+        "@permission_required(Permission.MODERATE)",
+        "def a(): return \"\"",
+        "@app.route(\"/b\", methods=[\"POST\"])",
+        "@admin_required",
+        "def b(): return \"\"",
+        "@app.route(\"/c\", methods=[\"POST\"])",
+        "@role_required(\"admin\")",
+        "def c(): return \"\"",
+        "@app.route(\"/d\", methods=[\"POST\"])",
+        "@login_required",
+        "@role_required(\"admin\")",
+        "def d(): return \"\""
+      ]
+    },
+    "result": [
+      "POST /a protected",
+      "POST /b protected",
+      "POST /c protected",
+      "POST /d protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Flask with basic auth in a decorator",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "from flask import Flask, request, Response",
+        "from functools import wraps",
+        "app = Flask(__name__)",
+        "def check_auth(username, password):",
+        "    return username == 'admin' and password == 'secret'",
+        "def authenticate():",
+        "    return Response('Could not verify your access level', 401, {'WWW-Authenticate': 'Basic realm=\"Login Required\"'})",
+        "def requires_auth(f):",
+        "    @wraps(f)",
+        "    def decorated(*args, **kwargs):",
+        "        auth = request.authorization",
+        "        if not auth or not check_auth(auth.username, auth.password):",
+        "            return authenticate()",
+        "        return f(*args, **kwargs)",
+        "    return decorated",
+        "@app.route(\"/s\")",
+        "@requires_auth",
+        "def s(): return \"\""
+      ]
+    },
+    "result": [
+      "GET /s protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Echo KeyAuth with the key in the code",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"github.com/labstack/echo/v4/middleware\"",
+        ")",
+        "func main() {",
+        "\te := echo.New()",
+        "\te.Use(middleware.KeyAuth(func(key string, c echo.Context) (bool, error) {",
+        "\t\treturn key == \"valid-key\", nil",
+        "\t}))",
+        "\te.GET(\"/a\", h)",
+        "\te.Logger.Fatal(e.Start(\":1323\"))",
+        "}",
+        "func h(c echo.Context) error { return c.String(200, \"x\") }"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a status is set and the action goes on",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "G.cs": [
+        "public class GateFilter : IAsyncActionFilter {",
+        "    public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next) {",
+        "        if (!context.HttpContext.User.Identity.IsAuthenticated) { context.HttpContext.Response.StatusCode = 401; }",
+        "        await next();",
+        "    }",
+        "}",
+        "public class GateAttribute : ActionFilterAttribute {",
+        "    public override void OnActionExecuting(ActionExecutingContext context) {",
+        "        if (!context.HttpContext.User.Identity.IsAuthenticated) { context.HttpContext.Response.StatusCode = 401; }",
+        "    }",
+        "}",
+        "public class Gate2Attribute : ActionFilterAttribute {",
+        "    public override void OnActionExecuting(ActionExecutingContext context) {",
+        "        if (context.HttpContext.Session.GetString(\"user\") == null) { context.HttpContext.Response.Redirect(\"/login\"); }",
+        "    }",
+        "}"
+      ],
+      "C.cs": [
+        "[ApiController]",
+        "[Route(\"x\")]",
+        "public class CController : ControllerBase { [ServiceFilter(typeof(GateFilter))] [HttpPost(\"a\")] public IActionResult A() => Ok(); [Gate] [HttpPost(\"b\")] public IActionResult B() => Ok(); [Gate2] [HttpPost(\"c\")] public IActionResult C() => Ok(); }"
+      ]
+    },
+    "result": [
+      "POST /x/a unknown",
+      "POST /x/b unknown",
+      "POST /x/c unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: an interceptor that looks the token up in a Redis hash",
+    "want": "protected",
+    "files": {
+      "src/W.java": [
+        "@Configuration",
+        "public class W implements WebMvcConfigurer { public void addInterceptors(InterceptorRegistry r) { r.addInterceptor(new I()).addPathPatterns(\"/**\"); } }"
+      ],
+      "src/I.java": [
+        "public class I implements HandlerInterceptor {",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {",
+        "        String token = request.getHeader(\"authorization\");",
+        "        if (token == null) { response.setStatus(401); return false; }",
+        "        Map<Object, Object> userMap = stringRedisTemplate.opsForHash().entries(\"login:token:\" + token);",
+        "        if (userMap.isEmpty()) { response.setStatus(401); return false; }",
+        "        return true;",
+        "    }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "public class C { @PostMapping(\"/x\") public String a() { return \"\"; } }"
+      ]
+    },
+    "result": [
+      "POST /x protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: key of the settings",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return request.headers.get('X-Api-Key') == settings.API_KEY",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: key of a setting that may be missing",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return request.headers.get('X-Api-Key') == settings.OPT_KEY",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: a header that is no credential",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return request.headers.get('X-Requested-With') == settings.API_KEY",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: a lookup by a parameter of the page",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return Page.objects.filter(key=request.GET.get('k')).exists()",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: a lookup of the key",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return ApiKey.objects.filter(key=request.headers.get('X-Api-Key')).exists()",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: role in a list",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return request.user.role in ('admin','staff')",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: role compared",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return request.user.role != 'banned'",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: anonymous callers",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return request.user.is_anonymous or request.user.role == 'admin'",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: not in a group",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return not request.user.groups.filter(name='banned').exists()",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: an error lets the caller in",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        try:",
+        "            return request.user.profile.ok",
+        "        except Exception:",
+        "            return True",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: is_active",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return request.user.is_active",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: not blocked",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return not getattr(request.user, 'is_blocked', False)",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: safe methods or signed in, a POST",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return request.method in SAFE_METHODS or request.user.role == 'admin'",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: DRF permission class: the name is not empty",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.X.as_view())]"
+      ],
+      "p/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework.permissions import BasePermission, SAFE_METHODS",
+        "from django.conf import settings",
+        "class P1(BasePermission):",
+        "    def has_permission(self, request, view):",
+        "        return request.user.username != 'root'",
+        "class X(APIView):",
+        "    permission_classes = [P1]",
+        "    def post(self, request): return Response()"
+      ]
+    },
+    "result": [
+      "POST /x/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: role in a list",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.conf import settings",
+        "from functools import wraps",
+        "from django.http import HttpResponse, HttpResponseForbidden",
+        "from django.shortcuts import redirect",
+        "def guard(f):",
+        "    @wraps(f)",
+        "    def inner(request, *a, **k):",
+        "        if request.user.role not in ('a','b'):",
+        "            return HttpResponseForbidden()",
+        "        return f(request, *a, **k)",
+        "    return inner",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: role that is not wanted",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.conf import settings",
+        "from functools import wraps",
+        "from django.http import HttpResponse, HttpResponseForbidden",
+        "from django.shortcuts import redirect",
+        "def guard(f):",
+        "    @wraps(f)",
+        "    def inner(request, *a, **k):",
+        "        if request.user.role == 'guest':",
+        "            return HttpResponseForbidden()",
+        "        return f(request, *a, **k)",
+        "    return inner",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: a cart",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.conf import settings",
+        "from functools import wraps",
+        "from django.http import HttpResponse, HttpResponseForbidden",
+        "from django.shortcuts import redirect",
+        "def guard(f):",
+        "    @wraps(f)",
+        "    def inner(request, *a, **k):",
+        "        if 'cart' not in request.session:",
+        "            return redirect('/')",
+        "        return f(request, *a, **k)",
+        "    return inner",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: the key of the settings",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.conf import settings",
+        "from functools import wraps",
+        "from django.http import HttpResponse, HttpResponseForbidden",
+        "from django.shortcuts import redirect",
+        "def guard(f):",
+        "    @wraps(f)",
+        "    def inner(request, *a, **k):",
+        "        if request.headers.get('X-Api-Key') != settings.API_KEY:",
+        "            return HttpResponseForbidden()",
+        "        return f(request, *a, **k)",
+        "    return inner",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: the key of a setting that may be missing",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.conf import settings",
+        "from functools import wraps",
+        "from django.http import HttpResponse, HttpResponseForbidden",
+        "from django.shortcuts import redirect",
+        "def guard(f):",
+        "    @wraps(f)",
+        "    def inner(request, *a, **k):",
+        "        if request.headers.get('X-Api-Key') != settings.OPT_KEY:",
+        "            return HttpResponseForbidden()",
+        "        return f(request, *a, **k)",
+        "    return inner",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: has_perm",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.conf import settings",
+        "from functools import wraps",
+        "from django.http import HttpResponse, HttpResponseForbidden",
+        "from django.shortcuts import redirect",
+        "def guard(f):",
+        "    @wraps(f)",
+        "    def inner(request, *a, **k):",
+        "        if not request.user.has_perms(['a.b']):",
+        "            raise PermissionDenied",
+        "        return f(request, *a, **k)",
+        "    return inner",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: the id of a parameter",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.conf import settings",
+        "from functools import wraps",
+        "from django.http import HttpResponse, HttpResponseForbidden",
+        "from django.shortcuts import redirect",
+        "def guard(f):",
+        "    @wraps(f)",
+        "    def inner(request, *a, **k):",
+        "        if request.META.get('HTTP_X_USER_ID') is None:",
+        "            return HttpResponseForbidden()",
+        "        return f(request, *a, **k)",
+        "    return inner",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: only GET",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.conf import settings",
+        "from functools import wraps",
+        "from django.http import HttpResponse, HttpResponseForbidden",
+        "from django.shortcuts import redirect",
+        "def guard(f):",
+        "    @wraps(f)",
+        "    def inner(request, *a, **k):",
+        "        if not request.user.get_username:",
+        "            raise PermissionDenied",
+        "        return f(request, *a, **k)",
+        "    return inner",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: user_passes_test kept in a variable",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.contrib.auth.decorators import user_passes_test",
+        "guard = user_passes_test(lambda u: u.is_authenticated)",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: user_passes_test that asks nothing",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.contrib.auth.decorators import user_passes_test",
+        "guard = user_passes_test(lambda u: True)",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: user_passes_test, another way",
+    "want": "protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.contrib.auth.decorators import user_passes_test",
+        "def ok(u): return u.is_staff",
+        "guard = user_passes_test(ok)",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Django decorator: user_passes_test that lets others in",
+    "want": "not protected",
+    "files": {
+      "p/settings.py": [
+        "import os",
+        "ROOT_URLCONF = \"p.urls\"",
+        "MIDDLEWARE = ['django.contrib.auth.middleware.AuthenticationMiddleware']",
+        "API_KEY = os.environ['API_KEY']",
+        "OPT_KEY = os.getenv('OPT_KEY')"
+      ],
+      "p/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('x/', views.x)]"
+      ],
+      "p/views.py": [
+        "from django.contrib.auth.decorators import user_passes_test",
+        "guard = user_passes_test(lambda u: u.is_staff)",
+        "guard = lambda f: f",
+        "@guard",
+        "def x(request): return HttpResponse('')"
+      ]
+    },
+    "result": [
+      "ANY /x/ unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: @PreAuthorize with a bean that says true",
+    "want": "not protected",
+    "files": {
+      "src/SecurityConfig.java": [
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { @Bean SecurityFilterChain c(HttpSecurity http) throws Exception { return http.authorizeHttpRequests(a -> a.anyRequest().permitAll()).build(); } }"
+      ],
+      "src/Perm.java": [
+        "@Component(\"perm\")",
+        "public class Perm {",
+        "    public boolean always(Long id) { return true; }",
+        "    public boolean owner(Long id) { Authentication a = SecurityContextHolder.getContext().getAuthentication(); return repo.existsByIdAndOwner(id, a.getName()); }",
+        "    public boolean notLocked(Long id) { return !repo.findById(id).get().isLocked(); }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PreAuthorize(\"@perm.always(#id)\") @GetMapping(\"/a/{id}\") public String a() { return \"\"; }",
+        "}"
+      ],
+      "src/IsAdmin.java": [
+        "@Target({ElementType.METHOD, ElementType.TYPE}) @Retention(RetentionPolicy.RUNTIME) @PreAuthorize(\"hasRole('ADMIN')\") public @interface IsAdmin {}"
+      ],
+      "src/Loose.java": [
+        "@Target({ElementType.METHOD}) @Retention(RetentionPolicy.RUNTIME) public @interface Loose {}"
+      ]
+    },
+    "result": [
+      "GET /a/{id} unknown",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: @PreAuthorize with a bean that asks for the owner",
+    "want": "protected",
+    "files": {
+      "src/SecurityConfig.java": [
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { @Bean SecurityFilterChain c(HttpSecurity http) throws Exception { return http.authorizeHttpRequests(a -> a.anyRequest().permitAll()).build(); } }"
+      ],
+      "src/Perm.java": [
+        "@Component(\"perm\")",
+        "public class Perm {",
+        "    public boolean always(Long id) { return true; }",
+        "    public boolean owner(Long id) { Authentication a = SecurityContextHolder.getContext().getAuthentication(); return repo.existsByIdAndOwner(id, a.getName()); }",
+        "    public boolean notLocked(Long id) { return !repo.findById(id).get().isLocked(); }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PreAuthorize(\"@perm.owner(#id)\") @GetMapping(\"/b/{id}\") public String b() { return \"\"; }",
+        "}"
+      ],
+      "src/IsAdmin.java": [
+        "@Target({ElementType.METHOD, ElementType.TYPE}) @Retention(RetentionPolicy.RUNTIME) @PreAuthorize(\"hasRole('ADMIN')\") public @interface IsAdmin {}"
+      ],
+      "src/Loose.java": [
+        "@Target({ElementType.METHOD}) @Retention(RetentionPolicy.RUNTIME) public @interface Loose {}"
+      ]
+    },
+    "result": [
+      "GET /b/{id} protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: @PreAuthorize with a bean that does not ask who is calling",
+    "want": "not protected",
+    "files": {
+      "src/SecurityConfig.java": [
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class SecurityConfig { @Bean SecurityFilterChain c(HttpSecurity http) throws Exception { return http.authorizeHttpRequests(a -> a.anyRequest().permitAll()).build(); } }"
+      ],
+      "src/Perm.java": [
+        "@Component(\"perm\")",
+        "public class Perm {",
+        "    public boolean always(Long id) { return true; }",
+        "    public boolean owner(Long id) { Authentication a = SecurityContextHolder.getContext().getAuthentication(); return repo.existsByIdAndOwner(id, a.getName()); }",
+        "    public boolean notLocked(Long id) { return !repo.findById(id).get().isLocked(); }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PreAuthorize(\"@perm.notLocked(#id)\") @GetMapping(\"/c/{id}\") public String c() { return \"\"; }",
+        "}"
+      ],
+      "src/IsAdmin.java": [
+        "@Target({ElementType.METHOD, ElementType.TYPE}) @Retention(RetentionPolicy.RUNTIME) @PreAuthorize(\"hasRole('ADMIN')\") public @interface IsAdmin {}"
+      ],
+      "src/Loose.java": [
+        "@Target({ElementType.METHOD}) @Retention(RetentionPolicy.RUNTIME) public @interface Loose {}"
+      ]
+    },
+    "result": [
+      "GET /c/{id} unknown",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring: a handler that reads the session itself",
+    "want": "protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @GetMapping(\"/a\") public ResponseEntity<?> a(HttpServletRequest req) {",
+        "        User user = (User) req.getSession().getAttribute(\"user\");",
+        "        if (user == null) {",
+        "            return ResponseEntity.status(401).body(\"no\");",
+        "        }",
+        "        return ResponseEntity.ok(user);",
+        "    }",
+        "    @GetMapping(\"/b\") public ResponseEntity<?> b(@RequestHeader(\"Authorization\") String token) {",
+        "        if (!jwtUtil.validateToken(token)) {",
+        "            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();",
+        "        }",
+        "        return ResponseEntity.ok(\"x\");",
+        "    }",
+        "    @GetMapping(\"/c\") public ResponseEntity<?> c(@RequestHeader(\"Authorization\") String token) {",
+        "        if (token == null) { return ResponseEntity.status(401).build(); }",
+        "        return ResponseEntity.ok(\"x\");",
+        "    }",
+        "    @GetMapping(\"/d\") public String d(HttpSession session) {",
+        "        if (session.getAttribute(\"user\") == null) return \"redirect:/login\";",
+        "        return \"home\";",
+        "    }",
+        "}"
+      ],
+      "src/JwtUtil.java": [
+        "@Component",
+        "public class JwtUtil { public boolean validateToken(String t) { try { Jwts.parser().verifyWith(k).build().parseSignedClaims(t); return true; } catch (JwtException e) { return false; } } }"
+      ]
+    },
+    "result": [
+      "GET /a protected",
+      "GET /b protected",
+      "GET /c unknown",
+      "GET /d protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: 401 for a wrong password",
+    "want": "not protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/a\") public ResponseEntity<?> a(@RequestBody LoginDto request) { User user = userService.findUser(request); if (user == null) { return ResponseEntity.status(401).build(); } return ResponseEntity.ok(user); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /a unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: signs in with an AuthenticationManager",
+    "want": "not protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/b\") public ResponseEntity<?> b(@RequestBody LoginDto dto) { Authentication authentication = manager.authenticate(token(dto)); if (authentication.isAuthenticated()) { return ResponseEntity.ok(\"x\"); } return ResponseEntity.status(401).build(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /b unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: no cart in the session",
+    "want": "not protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/c\") public ResponseEntity<?> c(HttpSession session) { if (session.getAttribute(\"cart\") == null) return ResponseEntity.status(403).build(); return ResponseEntity.ok(\"x\"); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: refuses without a principal",
+    "want": "protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/d\") public ResponseEntity<?> d(Principal principal) { if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build(); return ResponseEntity.ok(\"x\"); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /d protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: saves before it asks",
+    "want": "not protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/e\") public ResponseEntity<?> e(HttpSession session) { orderRepository.save(new Order()); if (session.getAttribute(\"user\") == null) return ResponseEntity.status(401).build(); return ResponseEntity.ok(\"x\"); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /e unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: 403 for an order that is not there",
+    "want": "not protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/f\") public ResponseEntity<?> f(@PathVariable Long id) { Order o = orderRepository.findById(id).orElse(null); if (o == null) return ResponseEntity.status(403).build(); return ResponseEntity.ok(\"x\"); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /f unprotected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: page that also greets",
+    "want": "not protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/g\") public String g(HttpSession session, Model model) { User user = (User) session.getAttribute(\"loggedInUser\"); if (user != null) { model.addAttribute(\"u\", user); } return \"home\"; }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /g unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: sends others to the login page",
+    "want": "protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/h\") public String h(HttpSession session, Model model) { User user = (User) session.getAttribute(\"loggedInUser\"); if (user != null) { return \"home\"; } return \"redirect:/login\"; }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /h protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: a header that is no credential",
+    "want": "not protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/i\") public ResponseEntity<?> i(@RequestHeader(\"X-Lang\") String lang) { if (!langs.contains(lang)) return ResponseEntity.status(403).build(); return ResponseEntity.ok(\"x\"); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /i unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: only asks for the scheme",
+    "want": "not protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/j\") public ResponseEntity<?> j(HttpServletRequest request) { String t = request.getHeader(\"Authorization\"); if (t == null || !t.startsWith(\"Bearer \")) return ResponseEntity.status(401).build(); return ResponseEntity.ok(\"x\"); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /j unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: compares the key",
+    "want": "protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/k\") public ResponseEntity<?> k(@RequestHeader(\"X-Api-Key\") String key) { if (!apiKey.equals(key)) return ResponseEntity.status(401).build(); return ResponseEntity.ok(\"x\"); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /k protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Spring handler: looks up a user of the body",
+    "want": "not protected",
+    "files": {
+      "src/C.java": [
+        "@RestController",
+        "public class C {",
+        "    @PostMapping(\"/l\") public ResponseEntity<?> l(@RequestBody Dto dto) { User currentUser = userService.byName(dto.getName()); if (currentUser == null) return ResponseEntity.status(401).build(); return ResponseEntity.ok(\"x\"); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /l unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: an interceptor that reads something else in Redis",
+    "want": "not protected",
+    "files": {
+      "src/W.java": [
+        "@Configuration",
+        "public class W implements WebMvcConfigurer { public void addInterceptors(InterceptorRegistry r) { r.addInterceptor(new I()).addPathPatterns(\"/a/**\"); r.addInterceptor(new J()).addPathPatterns(\"/b/**\"); } }"
+      ],
+      "src/I.java": [
+        "public class I implements HandlerInterceptor {",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {",
+        "        String token = request.getHeader(\"authorization\");",
+        "        String user = stringRedisTemplate.opsForValue().get(\"banner\");",
+        "        if (user == null) { response.setStatus(401); return false; }",
+        "        return true;",
+        "    }",
+        "}"
+      ],
+      "src/J.java": [
+        "public class J implements HandlerInterceptor {",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {",
+        "        String token = request.getHeader(\"authorization\");",
+        "        String user = stringRedisTemplate.opsForValue().get(\"login:\" + token);",
+        "        if (StrUtil.isBlank(user)) { return true; }",
+        "        UserHolder.saveUser(user);",
+        "        return true;",
+        "    }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "public class C { @PostMapping(\"/a/x\") public String a() { return \"\"; } @PostMapping(\"/b/x\") public String b() { return \"\"; } }"
+      ]
+    },
+    "result": [
+      "POST /a/x unknown",
+      "POST /b/x unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: an interceptor that asks a UserHolder",
+    "want": "protected",
+    "files": {
+      "src/W.java": [
+        "@Configuration",
+        "public class W implements WebMvcConfigurer { public void addInterceptors(InterceptorRegistry r) { r.addInterceptor(new I()).addPathPatterns(\"/**\"); } }"
+      ],
+      "src/I.java": [
+        "public class I implements HandlerInterceptor {",
+        "    @Override",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "        if (UserHolder.getUser() == null) { response.setStatus(401); return false; }",
+        "        return true;",
+        "    }",
+        "",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "public class C { @PostMapping(\"/x\") public String a() { return \"\"; } }"
+      ]
+    },
+    "result": [
+      "POST /x protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a handler that asks for the session",
+    "want": "protected",
+    "files": {
+      "src/SecurityConfig.java": [
+        "@Configuration",
+        "@EnableGlobalMethodSecurity(prePostEnabled = true)",
+        "public class SecurityConfig { ",
+        "    @Bean public SecurityFilterChain f(HttpSecurity http) throws Exception { http.authorizeHttpRequests(a -> a.requestMatchers(\"/**\").permitAll()); return http.build(); }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "@RequestMapping(\"/api/test\")",
+        "@PreAuthorize(\"hasRole('USER')\")",
+        "public class C {",
+        "    @GetMapping(\"/user\") public String b() { return \"\"; }",
+        "    @PreAuthorize(\"permitAll\") @GetMapping(\"/all\") public String c() { return \"\"; }",
+        "}"
+      ],
+      "src/D.java": [
+        "@RestController",
+        "public class D {",
+        "    @GetMapping(\"/session\")",
+        "    public ResponseEntity<?> s(HttpSession session) {",
+        "        User u = (User) session.getAttribute(\"user\");",
+        "        if (u == null) { return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build(); }",
+        "        return ResponseEntity.ok(u);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /api/test/all unprotected",
+      "GET /api/test/user protected",
+      "GET /session protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: an interceptor with a helper that parses the token",
+    "want": "not protected",
+    "files": {
+      "src/WebConfig.java": [
+        "@Configuration",
+        "public class WebConfig implements WebMvcConfigurer {",
+        "    @Autowired private LoginInterceptor loginInterceptor;",
+        "    @Override",
+        "    public void addInterceptors(InterceptorRegistry registry) {",
+        "        registry.addInterceptor(loginInterceptor).addPathPatterns(\"/**\").excludePathPatterns(\"/user/login\", \"/user/register\");",
+        "    }",
+        "}"
+      ],
+      "src/LoginInterceptor.java": [
+        "@Component",
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "    @Override",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "        String token = request.getHeader(\"Authorization\");",
+        "        try {",
+        "            Map<String,Object> claims = JwtUtil.parseToken(token);",
+        "            ThreadLocalUtil.set(claims);",
+        "            return true;",
+        "        } catch (Exception e) {",
+        "            response.setStatus(401);",
+        "            return false;",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "src/JwtUtil.java": [
+        "public class JwtUtil {",
+        "    public static Map<String,Object> parseToken(String token) {",
+        "        return JWT.require(Algorithm.HMAC256(KEY)).build().verify(token).getClaim(\"claims\").asMap();",
+        "    }",
+        "}"
+      ],
+      "src/C.java": [
+        "@RestController",
+        "@RequestMapping(\"/user\")",
+        "public class C {",
+        "    @PostMapping(\"/login\") public String a() { return \"\"; }",
+        "    @GetMapping(\"/info\") public String b() { return \"\"; }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /user/info protected",
+      "POST /user/login unprotected"
+    ]
+  },
+  {
+    "name": "review 4 back2: a JAX-RS filter that aborts in a helper",
+    "want": "not protected",
+    "files": {
+      "src/main/java/AuthFilter.java": [
+        "import jakarta.ws.rs.container.*;",
+        "@Provider",
+        "@Secured",
+        "@Priority(Priorities.AUTHENTICATION)",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "    @Override",
+        "    public void filter(ContainerRequestContext requestContext) throws IOException {",
+        "        String authorizationHeader = requestContext.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "        if (!isTokenBasedAuthentication(authorizationHeader)) { abortWithUnauthorized(requestContext); return; }",
+        "        String token = authorizationHeader.substring(\"Bearer\".length()).trim();",
+        "        try { validateToken(token); } catch (Exception e) { abortWithUnauthorized(requestContext); }",
+        "    }",
+        "    private boolean isTokenBasedAuthentication(String h) { return h != null && h.toLowerCase().startsWith(\"bearer \"); }",
+        "    private void abortWithUnauthorized(ContainerRequestContext c) { c.abortWith(Response.status(Response.Status.UNAUTHORIZED).build()); }",
+        "    private void validateToken(String token) throws Exception { Jwts.parser().verifyWith(key).build().parseSignedClaims(token); }",
+        "}"
+      ],
+      "src/main/java/Loose.java": [
+        "@Provider",
+        "@LooseB",
+        "public class Loose implements ContainerRequestFilter {",
+        "    public void filter(ContainerRequestContext ctx) {",
+        "        String t = ctx.getHeaderString(\"Authorization\");",
+        "        try { Jwts.parser().verifyWith(key).build().parseSignedClaims(t); } catch (JwtException e) { log.warn(\"bad\"); }",
+        "    }",
+        "}"
+      ],
+      "src/main/java/Secured.java": [
+        "@NameBinding @Retention(RUNTIME) @Target({TYPE, METHOD}) public @interface Secured { }"
+      ],
+      "src/main/java/LooseB.java": [
+        "@NameBinding @Retention(RUNTIME) @Target({TYPE, METHOD}) public @interface LooseB { }"
+      ],
+      "src/main/java/A.java": [
+        "import jakarta.ws.rs.*;",
+        "@Path(\"/a\")",
+        "public class A {",
+        "    @GET @Secured public String a() { return \"\"; }",
+        "    @POST public String b() { return \"\"; }",
+        "    @DELETE @LooseB public String c() { return \"\"; }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /a unknown",
+      "GET /a protected",
+      "POST /a unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: net/http middleware: goes on for anonymous callers as well",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/golang-jwt/jwt/v5\"",
+        ")",
+        "func a(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tif user, err := findSession(r.Header.Get(\"Authorization\")); err == nil {",
+        "\t\tnext(w, r.WithContext(with(r.Context(), user)))",
+        "\t} else {",
+        "\t\tlog.Println(\"anonymous\")",
+        "\t\tnext(w, r)",
+        "\t}",
+        "} }",
+        "func b(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\t_, _, ok := r.BasicAuth()",
+        "\tif ok { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func c(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\ttok := r.Header.Get(\"Authorization\")",
+        "\tif tok != \"\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func d(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, _, ok := r.BasicAuth()",
+        "\tif ok && u == \"admin\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func e(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif !ok || u != \"admin\" || p != \"s3cret\" { http.Error(w, \"Unauthorized\", 401); return }",
+        "\tnext(w, r)",
+        "} }",
+        "func f(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif ok || u != \"admin\" || p != \"s3cret\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func g(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tif err == nil && claims != nil { next(w, r); return }",
+        "\tif r.Method == \"GET\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func i(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tswitch {",
+        "\tcase err != nil: http.Error(w, \"Unauthorized\", 401)",
+        "\tdefault: next(w, r.WithContext(with(r.Context(), claims)))",
+        "\t}",
+        "} }",
+        "func j(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tvar n int",
+        "\terr := db.QueryRow(\"SELECT count(*) FROM hits WHERE ip=$1\", r.RemoteAddr).Scan(&n)",
+        "\tif err == nil { next(w, r); return }",
+        "\thttp.Error(w, \"Unavailable\", 503)",
+        "} }",
+        "func h(w http.ResponseWriter, r *http.Request) {}",
+        "func main() {",
+        "\thttp.HandleFunc(\"POST /a\", a(h))",
+        "\thttp.ListenAndServe(\":80\", nil)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /a unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: net/http middleware: any basic auth is good",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/golang-jwt/jwt/v5\"",
+        ")",
+        "func a(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tif user, err := findSession(r.Header.Get(\"Authorization\")); err == nil {",
+        "\t\tnext(w, r.WithContext(with(r.Context(), user)))",
+        "\t} else {",
+        "\t\tlog.Println(\"anonymous\")",
+        "\t\tnext(w, r)",
+        "\t}",
+        "} }",
+        "func b(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\t_, _, ok := r.BasicAuth()",
+        "\tif ok { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func c(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\ttok := r.Header.Get(\"Authorization\")",
+        "\tif tok != \"\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func d(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, _, ok := r.BasicAuth()",
+        "\tif ok && u == \"admin\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func e(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif !ok || u != \"admin\" || p != \"s3cret\" { http.Error(w, \"Unauthorized\", 401); return }",
+        "\tnext(w, r)",
+        "} }",
+        "func f(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif ok || u != \"admin\" || p != \"s3cret\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func g(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tif err == nil && claims != nil { next(w, r); return }",
+        "\tif r.Method == \"GET\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func i(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tswitch {",
+        "\tcase err != nil: http.Error(w, \"Unauthorized\", 401)",
+        "\tdefault: next(w, r.WithContext(with(r.Context(), claims)))",
+        "\t}",
+        "} }",
+        "func j(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tvar n int",
+        "\terr := db.QueryRow(\"SELECT count(*) FROM hits WHERE ip=$1\", r.RemoteAddr).Scan(&n)",
+        "\tif err == nil { next(w, r); return }",
+        "\thttp.Error(w, \"Unavailable\", 503)",
+        "} }",
+        "func h(w http.ResponseWriter, r *http.Request) {}",
+        "func main() {",
+        "\thttp.HandleFunc(\"POST /b\", b(h))",
+        "\thttp.ListenAndServe(\":80\", nil)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /b unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: net/http middleware: any token is good",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/golang-jwt/jwt/v5\"",
+        ")",
+        "func a(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tif user, err := findSession(r.Header.Get(\"Authorization\")); err == nil {",
+        "\t\tnext(w, r.WithContext(with(r.Context(), user)))",
+        "\t} else {",
+        "\t\tlog.Println(\"anonymous\")",
+        "\t\tnext(w, r)",
+        "\t}",
+        "} }",
+        "func b(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\t_, _, ok := r.BasicAuth()",
+        "\tif ok { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func c(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\ttok := r.Header.Get(\"Authorization\")",
+        "\tif tok != \"\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func d(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, _, ok := r.BasicAuth()",
+        "\tif ok && u == \"admin\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func e(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif !ok || u != \"admin\" || p != \"s3cret\" { http.Error(w, \"Unauthorized\", 401); return }",
+        "\tnext(w, r)",
+        "} }",
+        "func f(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif ok || u != \"admin\" || p != \"s3cret\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func g(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tif err == nil && claims != nil { next(w, r); return }",
+        "\tif r.Method == \"GET\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func i(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tswitch {",
+        "\tcase err != nil: http.Error(w, \"Unauthorized\", 401)",
+        "\tdefault: next(w, r.WithContext(with(r.Context(), claims)))",
+        "\t}",
+        "} }",
+        "func j(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tvar n int",
+        "\terr := db.QueryRow(\"SELECT count(*) FROM hits WHERE ip=$1\", r.RemoteAddr).Scan(&n)",
+        "\tif err == nil { next(w, r); return }",
+        "\thttp.Error(w, \"Unavailable\", 503)",
+        "} }",
+        "func h(w http.ResponseWriter, r *http.Request) {}",
+        "func main() {",
+        "\thttp.HandleFunc(\"POST /c\", c(h))",
+        "\thttp.ListenAndServe(\":80\", nil)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: net/http middleware: basic auth without the password",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/golang-jwt/jwt/v5\"",
+        ")",
+        "func a(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tif user, err := findSession(r.Header.Get(\"Authorization\")); err == nil {",
+        "\t\tnext(w, r.WithContext(with(r.Context(), user)))",
+        "\t} else {",
+        "\t\tlog.Println(\"anonymous\")",
+        "\t\tnext(w, r)",
+        "\t}",
+        "} }",
+        "func b(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\t_, _, ok := r.BasicAuth()",
+        "\tif ok { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func c(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\ttok := r.Header.Get(\"Authorization\")",
+        "\tif tok != \"\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func d(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, _, ok := r.BasicAuth()",
+        "\tif ok && u == \"admin\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func e(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif !ok || u != \"admin\" || p != \"s3cret\" { http.Error(w, \"Unauthorized\", 401); return }",
+        "\tnext(w, r)",
+        "} }",
+        "func f(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif ok || u != \"admin\" || p != \"s3cret\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func g(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tif err == nil && claims != nil { next(w, r); return }",
+        "\tif r.Method == \"GET\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func i(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tswitch {",
+        "\tcase err != nil: http.Error(w, \"Unauthorized\", 401)",
+        "\tdefault: next(w, r.WithContext(with(r.Context(), claims)))",
+        "\t}",
+        "} }",
+        "func j(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tvar n int",
+        "\terr := db.QueryRow(\"SELECT count(*) FROM hits WHERE ip=$1\", r.RemoteAddr).Scan(&n)",
+        "\tif err == nil { next(w, r); return }",
+        "\thttp.Error(w, \"Unavailable\", 503)",
+        "} }",
+        "func h(w http.ResponseWriter, r *http.Request) {}",
+        "func main() {",
+        "\thttp.HandleFunc(\"POST /d\", d(h))",
+        "\thttp.ListenAndServe(\":80\", nil)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /d unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: net/http middleware: basic auth with a text",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/golang-jwt/jwt/v5\"",
+        ")",
+        "func a(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tif user, err := findSession(r.Header.Get(\"Authorization\")); err == nil {",
+        "\t\tnext(w, r.WithContext(with(r.Context(), user)))",
+        "\t} else {",
+        "\t\tlog.Println(\"anonymous\")",
+        "\t\tnext(w, r)",
+        "\t}",
+        "} }",
+        "func b(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\t_, _, ok := r.BasicAuth()",
+        "\tif ok { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func c(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\ttok := r.Header.Get(\"Authorization\")",
+        "\tif tok != \"\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func d(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, _, ok := r.BasicAuth()",
+        "\tif ok && u == \"admin\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func e(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif !ok || u != \"admin\" || p != \"s3cret\" { http.Error(w, \"Unauthorized\", 401); return }",
+        "\tnext(w, r)",
+        "} }",
+        "func f(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif ok || u != \"admin\" || p != \"s3cret\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func g(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tif err == nil && claims != nil { next(w, r); return }",
+        "\tif r.Method == \"GET\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func i(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tswitch {",
+        "\tcase err != nil: http.Error(w, \"Unauthorized\", 401)",
+        "\tdefault: next(w, r.WithContext(with(r.Context(), claims)))",
+        "\t}",
+        "} }",
+        "func j(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tvar n int",
+        "\terr := db.QueryRow(\"SELECT count(*) FROM hits WHERE ip=$1\", r.RemoteAddr).Scan(&n)",
+        "\tif err == nil { next(w, r); return }",
+        "\thttp.Error(w, \"Unavailable\", 503)",
+        "} }",
+        "func h(w http.ResponseWriter, r *http.Request) {}",
+        "func main() {",
+        "\thttp.HandleFunc(\"POST /e\", e(h))",
+        "\thttp.ListenAndServe(\":80\", nil)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /e protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: net/http middleware: basic auth with || instead of &&",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/golang-jwt/jwt/v5\"",
+        ")",
+        "func a(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tif user, err := findSession(r.Header.Get(\"Authorization\")); err == nil {",
+        "\t\tnext(w, r.WithContext(with(r.Context(), user)))",
+        "\t} else {",
+        "\t\tlog.Println(\"anonymous\")",
+        "\t\tnext(w, r)",
+        "\t}",
+        "} }",
+        "func b(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\t_, _, ok := r.BasicAuth()",
+        "\tif ok { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func c(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\ttok := r.Header.Get(\"Authorization\")",
+        "\tif tok != \"\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func d(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, _, ok := r.BasicAuth()",
+        "\tif ok && u == \"admin\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func e(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif !ok || u != \"admin\" || p != \"s3cret\" { http.Error(w, \"Unauthorized\", 401); return }",
+        "\tnext(w, r)",
+        "} }",
+        "func f(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif ok || u != \"admin\" || p != \"s3cret\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func g(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tif err == nil && claims != nil { next(w, r); return }",
+        "\tif r.Method == \"GET\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func i(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tswitch {",
+        "\tcase err != nil: http.Error(w, \"Unauthorized\", 401)",
+        "\tdefault: next(w, r.WithContext(with(r.Context(), claims)))",
+        "\t}",
+        "} }",
+        "func j(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tvar n int",
+        "\terr := db.QueryRow(\"SELECT count(*) FROM hits WHERE ip=$1\", r.RemoteAddr).Scan(&n)",
+        "\tif err == nil { next(w, r); return }",
+        "\thttp.Error(w, \"Unavailable\", 503)",
+        "} }",
+        "func h(w http.ResponseWriter, r *http.Request) {}",
+        "func main() {",
+        "\thttp.HandleFunc(\"POST /f\", f(h))",
+        "\thttp.ListenAndServe(\":80\", nil)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /f unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: net/http middleware: switch over the error",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/golang-jwt/jwt/v5\"",
+        ")",
+        "func a(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tif user, err := findSession(r.Header.Get(\"Authorization\")); err == nil {",
+        "\t\tnext(w, r.WithContext(with(r.Context(), user)))",
+        "\t} else {",
+        "\t\tlog.Println(\"anonymous\")",
+        "\t\tnext(w, r)",
+        "\t}",
+        "} }",
+        "func b(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\t_, _, ok := r.BasicAuth()",
+        "\tif ok { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func c(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\ttok := r.Header.Get(\"Authorization\")",
+        "\tif tok != \"\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func d(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, _, ok := r.BasicAuth()",
+        "\tif ok && u == \"admin\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func e(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif !ok || u != \"admin\" || p != \"s3cret\" { http.Error(w, \"Unauthorized\", 401); return }",
+        "\tnext(w, r)",
+        "} }",
+        "func f(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif ok || u != \"admin\" || p != \"s3cret\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func g(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tif err == nil && claims != nil { next(w, r); return }",
+        "\tif r.Method == \"GET\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func i(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tswitch {",
+        "\tcase err != nil: http.Error(w, \"Unauthorized\", 401)",
+        "\tdefault: next(w, r.WithContext(with(r.Context(), claims)))",
+        "\t}",
+        "} }",
+        "func j(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tvar n int",
+        "\terr := db.QueryRow(\"SELECT count(*) FROM hits WHERE ip=$1\", r.RemoteAddr).Scan(&n)",
+        "\tif err == nil { next(w, r); return }",
+        "\thttp.Error(w, \"Unavailable\", 503)",
+        "} }",
+        "func h(w http.ResponseWriter, r *http.Request) {}",
+        "func main() {",
+        "\thttp.HandleFunc(\"POST /i\", i(h))",
+        "\thttp.ListenAndServe(\":80\", nil)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /i protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: net/http middleware: a lookup that is not about the caller",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"github.com/golang-jwt/jwt/v5\"",
+        ")",
+        "func a(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tif user, err := findSession(r.Header.Get(\"Authorization\")); err == nil {",
+        "\t\tnext(w, r.WithContext(with(r.Context(), user)))",
+        "\t} else {",
+        "\t\tlog.Println(\"anonymous\")",
+        "\t\tnext(w, r)",
+        "\t}",
+        "} }",
+        "func b(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\t_, _, ok := r.BasicAuth()",
+        "\tif ok { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func c(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\ttok := r.Header.Get(\"Authorization\")",
+        "\tif tok != \"\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func d(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, _, ok := r.BasicAuth()",
+        "\tif ok && u == \"admin\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func e(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif !ok || u != \"admin\" || p != \"s3cret\" { http.Error(w, \"Unauthorized\", 401); return }",
+        "\tnext(w, r)",
+        "} }",
+        "func f(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tu, p, ok := r.BasicAuth()",
+        "\tif ok || u != \"admin\" || p != \"s3cret\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func g(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tif err == nil && claims != nil { next(w, r); return }",
+        "\tif r.Method == \"GET\" { next(w, r); return }",
+        "\thttp.Error(w, \"Unauthorized\", 401)",
+        "} }",
+        "func i(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tclaims, err := validateToken(r.Header.Get(\"Authorization\"))",
+        "\tswitch {",
+        "\tcase err != nil: http.Error(w, \"Unauthorized\", 401)",
+        "\tdefault: next(w, r.WithContext(with(r.Context(), claims)))",
+        "\t}",
+        "} }",
+        "func j(next http.HandlerFunc) http.HandlerFunc { return func(w http.ResponseWriter, r *http.Request) {",
+        "\tvar n int",
+        "\terr := db.QueryRow(\"SELECT count(*) FROM hits WHERE ip=$1\", r.RemoteAddr).Scan(&n)",
+        "\tif err == nil { next(w, r); return }",
+        "\thttp.Error(w, \"Unavailable\", 503)",
+        "} }",
+        "func h(w http.ResponseWriter, r *http.Request) {}",
+        "func main() {",
+        "\thttp.HandleFunc(\"POST /j\", j(h))",
+        "\thttp.ListenAndServe(\":80\", nil)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /j unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: Gin middleware: goes on when the token is good",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import \"github.com/gin-gonic/gin\"",
+        "func A() gin.HandlerFunc { return func(c *gin.Context) {",
+        "\tif claims, err := parseToken(c.GetHeader(\"Authorization\")); err == nil { c.Set(\"claims\", claims); c.Next(); return }",
+        "\tc.AbortWithStatusJSON(401, gin.H{})",
+        "} }",
+        "func B() gin.HandlerFunc { return func(c *gin.Context) {",
+        "\tif claims, err := parseToken(c.GetHeader(\"Authorization\")); err == nil { c.Set(\"claims\", claims); c.Next(); return }",
+        "\tc.JSON(401, gin.H{})",
+        "} }",
+        "func C() gin.HandlerFunc { return func(c *gin.Context) {",
+        "\tu, p, ok := c.Request.BasicAuth()",
+        "\tif ok && u == \"x\" && p == \"secret\" { c.Next(); return }",
+        "\tc.Header(\"WWW-Authenticate\", \"Basic\")",
+        "\tc.AbortWithStatus(401)",
+        "} }",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.POST(\"/a\", A(), h)",
+        "\tr.Run()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /a protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Gin middleware: answers 401 without Abort",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import \"github.com/gin-gonic/gin\"",
+        "func A() gin.HandlerFunc { return func(c *gin.Context) {",
+        "\tif claims, err := parseToken(c.GetHeader(\"Authorization\")); err == nil { c.Set(\"claims\", claims); c.Next(); return }",
+        "\tc.AbortWithStatusJSON(401, gin.H{})",
+        "} }",
+        "func B() gin.HandlerFunc { return func(c *gin.Context) {",
+        "\tif claims, err := parseToken(c.GetHeader(\"Authorization\")); err == nil { c.Set(\"claims\", claims); c.Next(); return }",
+        "\tc.JSON(401, gin.H{})",
+        "} }",
+        "func C() gin.HandlerFunc { return func(c *gin.Context) {",
+        "\tu, p, ok := c.Request.BasicAuth()",
+        "\tif ok && u == \"x\" && p == \"secret\" { c.Next(); return }",
+        "\tc.Header(\"WWW-Authenticate\", \"Basic\")",
+        "\tc.AbortWithStatus(401)",
+        "} }",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.POST(\"/b\", B(), h)",
+        "\tr.Run()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /b unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: Gin middleware: basic auth, goes on when it is right",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import \"github.com/gin-gonic/gin\"",
+        "func A() gin.HandlerFunc { return func(c *gin.Context) {",
+        "\tif claims, err := parseToken(c.GetHeader(\"Authorization\")); err == nil { c.Set(\"claims\", claims); c.Next(); return }",
+        "\tc.AbortWithStatusJSON(401, gin.H{})",
+        "} }",
+        "func B() gin.HandlerFunc { return func(c *gin.Context) {",
+        "\tif claims, err := parseToken(c.GetHeader(\"Authorization\")); err == nil { c.Set(\"claims\", claims); c.Next(); return }",
+        "\tc.JSON(401, gin.H{})",
+        "} }",
+        "func C() gin.HandlerFunc { return func(c *gin.Context) {",
+        "\tu, p, ok := c.Request.BasicAuth()",
+        "\tif ok && u == \"x\" && p == \"secret\" { c.Next(); return }",
+        "\tc.Header(\"WWW-Authenticate\", \"Basic\")",
+        "\tc.AbortWithStatus(401)",
+        "} }",
+        "func main() {",
+        "\tr := gin.Default()",
+        "\tr.POST(\"/c\", C(), h)",
+        "\tr.Run()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: basic auth of hashes, nested",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"crypto/subtle\"",
+        ")",
+        "func parseTok(s string) (*Claims, error) {",
+        "\tclaims := &Claims{}",
+        "\t_, err := jwt.ParseWithClaims(s, claims, kf)",
+        "\treturn claims, err",
+        "}",
+        "func guard(next http.HandlerFunc) http.HandlerFunc {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tusername, password, ok := r.BasicAuth()",
+        "\t\tif ok {",
+        "\t\t\tusernameHash := sha256.Sum256([]byte(username))",
+        "\t\t\tpasswordHash := sha256.Sum256([]byte(password))",
+        "\t\t\texpectedUsernameHash := sha256.Sum256([]byte(\"your expected username\"))",
+        "\t\t\texpectedPasswordHash := sha256.Sum256([]byte(\"your expected password\"))",
+        "\t\t\tusernameMatch := (subtle.ConstantTimeCompare(usernameHash[:], expectedUsernameHash[:]) == 1)",
+        "\t\t\tpasswordMatch := (subtle.ConstantTimeCompare(passwordHash[:], expectedPasswordHash[:]) == 1)",
+        "\t\t\tif usernameMatch && passwordMatch {",
+        "\t\t\t\tnext.ServeHTTP(w, r)",
+        "\t\t\t\treturn",
+        "\t\t\t}",
+        "\t\t}",
+        "\t\thttp.Error(w, \"Unauthorized\", http.StatusUnauthorized)",
+        "\t})",
+        "}",
+        "func h(w http.ResponseWriter, r *http.Request) {}",
+        "func main() {",
+        "\thttp.HandleFunc(\"GET /x\", guard(h))",
+        "\thttp.ListenAndServe(\":80\", nil)",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /x protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: goes on in the if, 401 in the else",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"crypto/subtle\"",
+        ")",
+        "func parseTok(s string) (*Claims, error) {",
+        "\tclaims := &Claims{}",
+        "\t_, err := jwt.ParseWithClaims(s, claims, kf)",
+        "\treturn claims, err",
+        "}",
+        "func guard(next http.HandlerFunc) http.HandlerFunc {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tc, err := r.Cookie(\"token\")",
+        "\t\tif err != nil {",
+        "\t\t\tw.WriteHeader(http.StatusUnauthorized)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tif claims, err := parseTok(c.Value); err == nil {",
+        "\t\t\tnext(w, r.WithContext(withClaims(r.Context(), claims)))",
+        "\t\t} else {",
+        "\t\t\tw.WriteHeader(http.StatusUnauthorized)",
+        "\t\t}",
+        "\t})",
+        "}",
+        "func h(w http.ResponseWriter, r *http.Request) {}",
+        "func main() {",
+        "\thttp.HandleFunc(\"GET /x\", guard(h))",
+        "\thttp.ListenAndServe(\":80\", nil)",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /x protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: session cookie looked up with QueryRow",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"strings\"",
+        "\t\"github.com/golang-jwt/jwt/v5\"",
+        "\t\"github.com/gorilla/sessions\"",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "var store = sessions.NewCookieStore([]byte(\"k\"))",
+        "func gate(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tc, err := r.Cookie(\"session\")",
+        "\t\tif err != nil {",
+        "\t\t\thttp.Redirect(w, r, \"/login\", http.StatusFound)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tvar userID int",
+        "\t\terr = db.QueryRow(\"SELECT user_id FROM sessions WHERE token=$1\", c.Value).Scan(&userID)",
+        "\t\tif err != nil {",
+        "\t\t\thttp.Redirect(w, r, \"/login\", http.StatusFound)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "func h(w http.ResponseWriter, r *http.Request) { w.Write(nil) }",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(gate)",
+        "\tr.Post(\"/x\", h)",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /x protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: token looked up in a map, goes on in the if",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"strings\"",
+        "\t\"github.com/golang-jwt/jwt/v5\"",
+        "\t\"github.com/gorilla/sessions\"",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "var store = sessions.NewCookieStore([]byte(\"k\"))",
+        "type amw struct { tokenUsers map[string]string }",
+        "func gate(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\ttoken := r.Header.Get(\"X-Session-Token\")",
+        "\t\tif user, found := tokenUsers[token]; found {",
+        "\t\t\tlog.Printf(\"Authenticated user %s\", user)",
+        "\t\t\tnext.ServeHTTP(w, r)",
+        "\t\t} else {",
+        "\t\t\thttp.Error(w, \"Forbidden\", http.StatusForbidden)",
+        "\t\t}",
+        "\t})",
+        "}",
+        "func h(w http.ResponseWriter, r *http.Request) { w.Write(nil) }",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(gate)",
+        "\tr.Post(\"/x\", h)",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /x protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: basic auth in two nested ifs",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"net/http\"",
+        "\t\"strings\"",
+        "\t\"github.com/golang-jwt/jwt/v5\"",
+        "\t\"github.com/gorilla/sessions\"",
+        "\t\"github.com/go-chi/chi/v5\"",
+        ")",
+        "var store = sessions.NewCookieStore([]byte(\"k\"))",
+        "func gate(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tu, p, ok := r.BasicAuth()",
+        "\t\tif ok {",
+        "\t\t\tif u == \"a\" && p == pass {",
+        "\t\t\t\tnext.ServeHTTP(w, r)",
+        "\t\t\t\treturn",
+        "\t\t\t}",
+        "\t\t}",
+        "\t\thttp.Error(w, \"Unauthorized\", http.StatusUnauthorized)",
+        "\t})",
+        "}",
+        "func h(w http.ResponseWriter, r *http.Request) { w.Write(nil) }",
+        "func main() {",
+        "\tr := chi.NewRouter()",
+        "\tr.Use(gate)",
+        "\tr.Post(\"/x\", h)",
+        "\thttp.ListenAndServe(\":80\", r)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /x protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Echo: KeyAuth takes any key",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"github.com/labstack/echo/v4/middleware\"",
+        ")",
+        "func main() {",
+        "\te := echo.New()",
+        "\ta := e.Group(\"/a\", middleware.KeyAuth(func(key string, c echo.Context) (bool, error) { return key != \"\", nil }))",
+        "\ta.POST(\"/x\", h)",
+        "\te.Start(\":1\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /a/x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: Echo: KeyAuth takes all but one key",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"github.com/labstack/echo/v4/middleware\"",
+        ")",
+        "func main() {",
+        "\te := echo.New()",
+        "\tb := e.Group(\"/b\", middleware.KeyAuth(func(key string, c echo.Context) (bool, error) { return key != \"valid-key\", nil }))",
+        "\tb.POST(\"/x\", h)",
+        "\te.Start(\":1\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /b/x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: Echo: BasicAuth compares name and password",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"github.com/labstack/echo/v4/middleware\"",
+        ")",
+        "func main() {",
+        "\te := echo.New()",
+        "\tc := e.Group(\"/c\", middleware.BasicAuth(func(user, pass string, c echo.Context) (bool, error) { return user == \"joe\" && pass == \"secret\", nil }))",
+        "\tc.POST(\"/x\", h)",
+        "\te.Start(\":1\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c/x protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Echo: BasicAuth is content with the name",
+    "want": "not protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"github.com/labstack/echo/v4/middleware\"",
+        ")",
+        "func main() {",
+        "\te := echo.New()",
+        "\td := e.Group(\"/d\", middleware.BasicAuth(func(user, pass string, c echo.Context) (bool, error) { return user == \"joe\" || pass == \"secret\", nil }))",
+        "\td.POST(\"/x\", h)",
+        "\te.Start(\":1\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /d/x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: Echo: BasicAuth with an if",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"github.com/labstack/echo/v4/middleware\"",
+        ")",
+        "func main() {",
+        "\te := echo.New()",
+        "\tf := e.Group(\"/f\", middleware.BasicAuth(func(user, pass string, c echo.Context) (bool, error) { if user == \"joe\" && pass == \"secret\" { return true, nil }; return false, nil }))",
+        "\tf.POST(\"/x\", h)",
+        "\te.Start(\":1\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /f/x protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Echo: KeyAuth compares with the environment",
+    "want": "protected",
+    "files": {
+      "main.go": [
+        "package main",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"github.com/labstack/echo/v4/middleware\"",
+        ")",
+        "func main() {",
+        "\te := echo.New()",
+        "\tg := e.Group(\"/g\", middleware.KeyAuthWithConfig(middleware.KeyAuthConfig{KeyLookup: \"query:api-key\", Validator: func(key string, c echo.Context) (bool, error) { return key == os.Getenv(\"API_KEY\"), nil }}))",
+        "\tg.POST(\"/x\", h)",
+        "\te.Start(\":1\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /g/x protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Symfony action: to the login page without a user",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/A.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class A extends AbstractController {",
+        "    #[Route('/a', methods: ['POST'])] public function a(): Response { if (!$this->getUser()) { return $this->redirectToRoute('app_login'); } return new Response(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /a protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Symfony action: redirect without a user",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/A.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class A extends AbstractController {",
+        "    #[Route('/b', methods: ['POST'])] public function b(): Response { $user = $this->getUser(); if (null === $user) { return $this->redirect('/login'); } return new Response(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /b protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: Symfony action: away when signed in",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/A.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class A extends AbstractController {",
+        "    #[Route('/c', methods: ['POST'])] public function c(): Response { if ($this->getUser()) { return $this->redirectToRoute('home'); } return $this->render('login.html.twig'); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: Symfony action: after a form",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/A.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class A extends AbstractController {",
+        "    #[Route('/d', methods: ['POST'])] public function d(Request $request): Response { $form = $this->createForm(X::class); if ($form->isSubmitted()) { return $this->redirectToRoute('done'); } return $this->render('x.html.twig'); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /d unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: Symfony action: removes before it asks",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/A.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class A extends AbstractController {",
+        "    #[Route('/e', methods: ['POST'])] public function e(EntityManagerInterface $em): Response { $em->remove($x); $em->flush(); if (!$this->getUser()) { return $this->redirectToRoute('app_login'); } return new Response(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /e unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: Symfony action: only under a condition",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/A.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class A extends AbstractController {",
+        "    #[Route('/f', methods: ['POST'])] public function f(Request $request): Response { if (!$this->getUser() && $request->get('x')) { return $this->redirectToRoute('app_login'); } return new Response(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /f unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: Symfony action: only a redirect",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"symfony/framework-bundle\":\"^7.0\",\"symfony/security-bundle\":\"^7.0\"}}"
+      ],
+      "src/Controller/A.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "use Symfony\\Component\\Routing\\Attribute\\Route;",
+        "class A extends AbstractController {",
+        "    #[Route('/g', methods: ['POST'])] public function g(): Response { return $this->redirectToRoute('home'); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /g unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET middleware for one path",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build();",
+        "app.Use(async (context, next) => {",
+        "    if (context.Request.Path.StartsWithSegments(\"/admin\") && context.User.Identity?.IsAuthenticated != true) { context.Response.StatusCode = 401; return; }",
+        "    await next(context);",
+        "});",
+        "app.MapGet(\"/x\", () => \"x\");"
+      ]
+    },
+    "result": [
+      "GET /x unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET middleware that sets a status and goes on",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build();",
+        "app.Use(async (context, next) => {",
+        "    if (context.User.Identity?.IsAuthenticated != true) { context.Response.StatusCode = 401; }",
+        "    await next(context);",
+        "});",
+        "app.MapGet(\"/x\", () => \"x\");"
+      ]
+    },
+    "result": [
+      "GET /x unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET middleware in production only",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build();",
+        "if (app.Environment.IsProduction()) {",
+        "    app.UseMiddleware<KeyMw>();",
+        "}",
+        "app.MapGet(\"/x\", () => \"x\");"
+      ],
+      "KeyMw.cs": [
+        "public class KeyMw(RequestDelegate next) {",
+        "    public async Task InvokeAsync(HttpContext context) {",
+        "        if (context.User.Identity?.IsAuthenticated != true) { context.Response.StatusCode = 401; return; }",
+        "        await next(context);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /x unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET middleware that goes on in the else",
+    "want": "protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build();",
+        "app.Use(async (context, next) => {",
+        "    if (context.User.Identity?.IsAuthenticated != true) { context.Response.StatusCode = 401; }",
+        "    else { await next(context); }",
+        "});",
+        "app.MapGet(\"/x\", () => \"x\");"
+      ]
+    },
+    "result": [
+      "GET /x protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET middleware that only asks for a header",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build();",
+        "app.UseMiddleware<KeyMw>();",
+        "app.MapGet(\"/x\", () => \"x\");"
+      ],
+      "KeyMw.cs": [
+        "public class KeyMw(RequestDelegate next) {",
+        "    public async Task InvokeAsync(HttpContext context) {",
+        "        if (!context.Request.Headers.TryGetValue(\"X-Api-Key\", out var key)) { context.Response.StatusCode = 401; return; }",
+        "        await next(context);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /x unknown"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET action: an order without an owner",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build(); app.MapControllers();"
+      ],
+      "C.cs": [
+        "[ApiController]",
+        "[Route(\"c\")]",
+        "public class CController : ControllerBase {",
+        "    [HttpPost(\"a\")] public async Task<IActionResult> A(int id) { var order = await _db.Orders.FindAsync(id); if (order == null) return NotFound(); if (order.OwnerId == null) return Forbid(); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c/a unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET action: an empty cart",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build(); app.MapControllers();"
+      ],
+      "C.cs": [
+        "[ApiController]",
+        "[Route(\"c\")]",
+        "public class CController : ControllerBase {",
+        "    [HttpPost(\"b\")] public IActionResult B() { var cart = HttpContext.Session.GetString(\"cart\"); if (cart == null) return RedirectToAction(\"Index\"); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c/b unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET action: saves before it asks",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build(); app.MapControllers();"
+      ],
+      "C.cs": [
+        "[ApiController]",
+        "[Route(\"c\")]",
+        "public class CController : ControllerBase {",
+        "    [HttpPost(\"c\")] public async Task<IActionResult> C() { await _db.SaveChangesAsync(); if (!User.Identity.IsAuthenticated) return Unauthorized(); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c/c unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET action: reads the id of the user",
+    "want": "protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build(); app.MapControllers();"
+      ],
+      "C.cs": [
+        "[ApiController]",
+        "[Route(\"c\")]",
+        "public class CController : ControllerBase {",
+        "    [HttpPost(\"d\")] public IActionResult D() { if (!int.TryParse(User.FindFirstValue(\"id\"), out var id)) return Unauthorized(); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c/d protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET action: asks the user manager",
+    "want": "protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build(); app.MapControllers();"
+      ],
+      "C.cs": [
+        "[ApiController]",
+        "[Route(\"c\")]",
+        "public class CController : ControllerBase {",
+        "    [HttpPost(\"e\")] public async Task<IActionResult> E(M m) { if (!ModelState.IsValid) return BadRequest(ModelState); var user = await _userManager.GetUserAsync(User); if (user is null) return Challenge(); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c/e protected"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET action: looks up a user of the body",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build(); app.MapControllers();"
+      ],
+      "C.cs": [
+        "[ApiController]",
+        "[Route(\"c\")]",
+        "public class CController : ControllerBase {",
+        "    [HttpPost(\"f\")] public async Task<IActionResult> F(L m) { var user = await _userManager.FindByEmailAsync(m.Email); if (user == null) return Unauthorized(); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c/f unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET action: unless it is a demo",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build(); app.MapControllers();"
+      ],
+      "C.cs": [
+        "[ApiController]",
+        "[Route(\"c\")]",
+        "public class CController : ControllerBase {",
+        "    [HttpPost(\"g\")] public IActionResult G() { var userId = User.FindFirstValue(\"id\"); if (userId == null && !Demo) return Unauthorized(); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c/g unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET action: only logs",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build(); app.MapControllers();"
+      ],
+      "C.cs": [
+        "[ApiController]",
+        "[Route(\"c\")]",
+        "public class CController : ControllerBase {",
+        "    [HttpPost(\"h\")] public IActionResult H() { var userId = User.FindFirstValue(\"id\"); if (userId == null) { _log.LogWarning(\"x\"); } return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c/h unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 4 back2: ASP.NET action: signs in",
+    "want": "not protected",
+    "files": {
+      "Program.cs": [
+        "var app = WebApplication.CreateBuilder(args).Build(); app.MapControllers();"
+      ],
+      "C.cs": [
+        "[ApiController]",
+        "[Route(\"c\")]",
+        "public class CController : ControllerBase {",
+        "    [HttpPost(\"i\")] public async Task<IActionResult> I(L m) { var r = await _signIn.PasswordSignInAsync(m.U, m.P); if (!r.Succeeded) return Unauthorized(); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /c/i unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]
