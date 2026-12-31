@@ -5,6 +5,7 @@ import { isPublicByDesign } from './engines/apiAuthScanner.js';
 import { diffRoutes, lostRequirements } from './routes/diff.js';
 import { colors } from './utils/colors.js';
 import { loadConfig } from './utils/config.js';
+import { isTestSource } from './utils/fileContext.js';
 import { changedSince, createRefSnapshot, createStagedSnapshot, findGateBase } from './utils/git.js';
 
 /**
@@ -26,6 +27,13 @@ const keyOf = (f) => `${f.ruleId}|${OPEN_ROUTE.has(f.ruleId) ? f.title : (f.snip
 /** The guard at the route is gone, and what its handler does by itself does not prove to turn anybody away. */
 const lostGuard = (d) => d.change === 'auth-unclear' && d.before.auth === 'protected' && d.after.auth === 'unknown' &&
   /middleware|dependenc|decorator|guard|^@|^auth: /i.test(d.before.evidence) && /\bcheck in (?:the )?(?:view|handler)\b/.test(d.after.evidence);
+
+/**
+ * Findings that are left to `authwarden scan`. A vulnerable package says nothing about who may call what, and going
+ * from one vulnerable version to a better one must not be stopped. In tests only the keys of a provider count.
+ */
+const notForGate = (f) => Boolean(f.package) ||
+  (isTestSource(f.file) && (!f.ruleId.startsWith('SEC-') || f.ruleId === 'SEC-008'));
 
 /** What of `after` blocks, compared with `before`. Both are results of runScan(). */
 export function judgeChange(before, after) {
@@ -55,6 +63,7 @@ export function judgeChange(before, after) {
   const known = new Map();
   for (const f of before.findings) known.set(keyOf(f), (known.get(keyOf(f)) || 0) + 1);
   for (const f of after.findings) {
+    if (notForGate(f)) continue;
     const left = known.get(keyOf(f)) || 0;
     if (left) { known.set(keyOf(f), left - 1); continue; }
     if (OPEN_ROUTE.has(f.ruleId) ? f.confidence === 'LOW' : !(GRAVE.has(f.severity) && f.confidence === 'HIGH')) continue;

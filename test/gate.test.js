@@ -199,3 +199,17 @@ test('gate: routes of a development server in a build configuration are no route
   const { status, out } = gate();
   assert.equal(status, 0, out);
 }));
+
+test('gate: vulnerable packages and keys made for tests are left to scan, the keys of a provider are not', () => repo(({ dir, write, gate }) => {
+  write('package.json', JSON.stringify({ dependencies: { lodash: '4.17.10' } }));
+  fs.mkdirSync(path.join(dir, 'tests'));
+  const pem = '-----BEGIN RSA ' + 'PRIVATE KEY-----\n' + 'MIIEpAIBAAKCAQEA1c7+9z5Pad7OejecsQ0buSC2KJ5pTzqvJH8kLwXyZ0aBcDeF'.repeat(4) + '\n-----END RSA PRIVATE KEY-----\n';
+  write('tests/key.pem', pem);
+  let r = gate();
+  assert.equal(r.status, 0, r.out);
+  write('key.pem', pem);
+  assert.equal(gate().status, 1);
+  fs.rmSync(path.join(dir, 'key.pem'));
+  write('tests/a.js', `const id = '${'AKIA' + 'Q3EGSTVWXJ5MZ7KD'}';\n`);
+  assert.equal(gate().status, 1);
+}));

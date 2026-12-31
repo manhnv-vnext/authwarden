@@ -106,6 +106,7 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- Comparing with a git ref works in a clone made with `--filter=blob:none`: the missing files are fetched together.
 - Routes of a development server in `webpack.config.js`, `vite.config.ts` and the like are no longer listed.
 - Switched-off TLS checks that only a setting of the environment turns on (`if (process.env.DB_ANY_CERT === 'true')`) are `MEDIUM` instead of `HIGH`. `NODE_ENV === 'production'` does not count as such a setting.
 - JavaScript: `if (req.user && req.user.blocked) return 403` is no check on guests; `if (req.user && req.user.isAdmin) return data; return 401` is one.

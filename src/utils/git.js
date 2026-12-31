@@ -128,11 +128,11 @@ export function createRefSnapshot(targetDir, ref) {
   };
   const tree = path.join(tmp, 'tree');
   // An index of its own: the one of the repository is not touched
-  const env = { ...process.env, GIT_INDEX_FILE: path.join(tmp, 'index') };
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(tmp, 'index'), GIT_WORK_TREE: tree };
   try {
     fs.mkdirSync(tree);
-    git(repoRoot, ['read-tree', commit], { env });
-    git(repoRoot, ['checkout-index', '-a', '-f', `--prefix=${tree}${path.sep}`], { env });
+    // In one step: a clone made with --filter=blob:none then fetches the missing files together
+    git(repoRoot, ['read-tree', '--reset', '-u', commit], { env, timeout: 300000 });
   } catch (err) {
     cleanup();
     return { error: `the files of "${ref}" could not be written: ${err.message}` };

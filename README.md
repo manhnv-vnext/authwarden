@@ -13,7 +13,7 @@
 [![Zero dependencies](assets/badges/dependencies.svg)](package.json)
 [![License](assets/badges/license.svg)](LICENSE)
 
-[Quick start](#quick-start) · [Route states](#route-states) · [Frameworks](#supported-frameworks) · [CI](#cicd) · [Accuracy](#how-accurate-is-it) · [Rules](#rule-catalog)
+[Quick start](#quick-start) · [The gate](#the-gate) · [Route states](#route-states) · [Frameworks](#supported-frameworks) · [CI](#cicd) · [Accuracy](#how-accurate-is-it) · [Rules](#rule-catalog)
 
 </div>
 
@@ -78,11 +78,32 @@ This compares the working tree with the commit where the branch began, or with a
 npx authwarden-cli gate
 ```
 
+```text
+AuthWarden gate: BLOCKED, 3 problems in this change
+  compared with main (564cfce), 4 routes, 0.1 s
+
+  ✖ POST /api/refunds lost its check
+    app.js:7
+    before: auth middleware in route chain. Now: no auth middleware found
+
+  ✖ DELETE /api/users/:id no longer asks for role:admin
+    app.js:6
+    more callers can use it than before
+
+  ✖ new: Express Admin Endpoint Missing Auth Middleware: POST /api/admin/export
+    app.js:8
+    Add your authentication middleware: router.post('/api/admin/export', requireAuth, requireRole('admin'), handler);
+
+  Meant to be like this? Say so on that line: authwarden-ignore: <reason>
+```
+
 One question, one answer: does this change make access worse? It has no levels to choose and no baseline to keep. It blocks (exit code 1) for three reasons:
 
 1. a route lost its check, or no longer asks for a role, permission, scope or policy;
 2. a new route changes data or administers something, and nothing checks the caller;
 3. a new finding is grave and exact, such as a live key or switched-off TLS checks.
+
+Vulnerable packages and most of what stands in tests are left to `scan`: going from one vulnerable version to a better one must not be stopped.
 
 What was there before never blocks. What could not be judged does not block either; the gate says how many routes that are. If it cannot compare, it stops with exit code 2 instead of passing.
 
@@ -200,6 +221,8 @@ For a check that only blocks what a pull request makes worse, use [the gate](#th
           gate: true
 ```
 
+Tags of an action can be moved. For a security check, pin the commit instead: `manhnv-vnext/authwarden@<full commit SHA>`.
+
 `diff: origin/${{ github.base_ref }}` lists every change of access instead, and `fail-on` then takes the names from [the table above](#what-a-change-does-to-access).
 
 Inputs: `path`, `gate`, `diff`, `format` (`terminal`, `html`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. The job summary always gets a Markdown table of the findings.
@@ -305,6 +328,7 @@ AuthWarden matches patterns. It does not parse or type-check your code, so a fin
 
 - **On vulnerable demo applications:** the [case studies](https://github.com/manhnv-vnext/authwarden/blob/main/docs/case-studies.md) compare its findings on OWASP Juice Shop, OWASP crAPI and VAmPI with the documented vulnerabilities, including what it misses and where it is noisy.
 - **On real projects:** about half of the findings needed no action when we went through eight public projects. The engines for the frameworks added last were run on 80 open-source projects; the wrong labels we found by hand are mostly fixed, and a project with an unusual setup will show others.
+- **The gate, on real histories:** we ran it over the last 9 or 10 code commits of eight open-source projects that were not used to write its rules. It blocked none in seven of them. In the eighth it stopped updates of a vulnerable package and keys made for tests; it no longer does. In seven projects we also took the guard off 27 routes, one at a time: it blocked 25, and the other two were still guarded by something else. The rules were adjusted with these 27.
 - **`protected` is a hint, not a guarantee.** In our last measured review, 3 of 40 open routes that were written to look guarded came out as `protected`, and 35 of 40 guarded ones did. Those three are fixed; a new set of cases would show others. When a route matters, read it.
 - **`unknown` is common** in projects with a permission system of their own.
 
@@ -317,7 +341,7 @@ AuthWarden is narrow on purpose and meant to run beside them.
 | | [Semgrep CE](https://github.com/semgrep/semgrep) | [OWASP Noir](https://github.com/owasp-noir/noir) | [TruffleHog](https://github.com/trufflesecurity/trufflehog) | **AuthWarden** |
 |:---|:---:|:---:|:---:|:---:|
 | Lists all routes | — | ✓ | — | ✓ |
-| Frameworks for routes | — | 294 | — | 34 |
+| Frameworks for routes | — | 294 | — | [about 100](#supported-frameworks) |
 | Says whether a route checks the caller | custom rules | ✓ with taggers | — | ✓ |
 | Roles that may call a route | — | ✓ | — | ✓ named at the route |
 | Access compared between two branches | — | ✓ | — | ✓ |
