@@ -108,6 +108,11 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- Rust: guards written by `macro_rules!`, and a token that the handler itself decodes. Ktor: an `intercept` that checks an API key. PHP: `validateAuthenticatedRequest()` of league/oauth2-server.
+- Next.js: helpers in an exported object or a static method (`authService.requireUser()`), `let user; user = await me()`, a mutation inside `if (user) { ... }` and an action wrapped in one `try` are followed.
+- Fewer false AUTH-003 in Django: `if order.owner == request.user: return ...` followed by `raise` counts as an ownership check.
+- Next.js: a parameter with the name of an imported helper is no longer taken for that helper.
+- Django: what replaces an earlier check is read: a later `def` of the same name, `View.permission_classes = [...]` after the class or under an `if`, `[...] if settings.X else []`, a `test_func` or `user_passes_test` that visitors pass, a `handle_no_permission()` that serves the page, a project function that is called `login_required`, and a write after `super().dispatch()`. These read as `protected` before.
 - Comparing with a git ref works in a clone made with `--filter=blob:none`: the missing files are fetched together.
 - Routes of a development server in `webpack.config.js`, `vite.config.ts` and the like are no longer listed.
 - Switched-off TLS checks that only a setting of the environment turns on (`if (process.env.DB_ANY_CERT === 'true')`) are `MEDIUM` instead of `HIGH`. `NODE_ENV === 'production'` does not count as such a setting.

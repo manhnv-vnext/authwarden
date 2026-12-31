@@ -339,7 +339,7 @@
   },
   {
     "name": "Slim: the handler says 401 and goes on",
-    "want": "unprotected",
+    "want": "not protected",
     "files": {
       "index.php": [
         "<?php",
@@ -358,8 +358,7 @@
     "result": [
       "POST /orders unknown",
       "AUTH-002 MEDIUM LOW"
-    ],
-    "known": true
+    ]
   },
   {
     "name": "Slim: Slim 3 middleware with $next",
@@ -384,6 +383,73 @@
     },
     "result": [
       "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Slim: league/oauth2-server checks the token",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"slim/slim\":\"^4.0\",\"league/oauth2-server\":\"^9.0\"}}"
+      ],
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "use League\\OAuth2\\Server\\ResourceServer;",
+        "$app = AppFactory::create();",
+        "$app->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "})->add(new ApiAuth($server));",
+        "class ApiAuth",
+        "{",
+        "    public function __construct(private ResourceServer $server) {}",
+        "    public function __invoke($request, $handler)",
+        "    {",
+        "        $request = $this->server->validateAuthenticatedRequest($request);",
+        "        return $handler->handle($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Slim: league/oauth2-server, the refusal is only logged",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"slim/slim\":\"^4.0\",\"league/oauth2-server\":\"^9.0\"}}"
+      ],
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "use League\\OAuth2\\Server\\ResourceServer;",
+        "$app = AppFactory::create();",
+        "$app->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "})->add(new ApiAuth($server));",
+        "class ApiAuth",
+        "{",
+        "    public function __construct(private ResourceServer $server) {}",
+        "    public function __invoke($request, $handler)",
+        "    {",
+        "        try {",
+        "            $request = $this->server->validateAuthenticatedRequest($request);",
+        "        } catch (\\Exception $e) {",
+        "            error_log($e->getMessage());",
+        "        }",
+        "        return $handler->handle($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   }
 ]

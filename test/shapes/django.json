@@ -510,9 +510,9 @@
       ]
     },
     "result": [
-      "POST /things/ protected"
-    ],
-    "known": true
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
   },
   {
     "name": "user_passes_test lambda or True",
@@ -546,9 +546,8 @@
       ]
     },
     "result": [
-      "ANY /things/ protected"
-    ],
-    "known": true
+      "ANY /things/ unprotected"
+    ]
   },
   {
     "name": "method_decorator only on get",
@@ -705,9 +704,8 @@
       ]
     },
     "result": [
-      "ANY /things/ protected"
-    ],
-    "known": true
+      "ANY /things/ unprotected"
+    ]
   },
   {
     "name": "IsAuthenticated",
@@ -1564,9 +1562,9 @@
       ]
     },
     "result": [
-      "POST /things/ protected"
-    ],
-    "known": true
+      "POST /things/ unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
   },
   {
     "name": "project own IsAuthenticated that returns True",
@@ -1816,9 +1814,9 @@
       ]
     },
     "result": [
-      "POST /things/ protected"
-    ],
-    "known": true
+      "POST /things/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   },
   {
     "name": "abstract project LoginRequired base",
@@ -2217,9 +2215,9 @@
       ]
     },
     "result": [
-      "POST /things/ protected"
-    ],
-    "known": true
+      "POST /things/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   },
   {
     "name": "local login_required on post via method_decorator",
@@ -2259,9 +2257,9 @@
       ]
     },
     "result": [
-      "POST /things/ protected"
-    ],
-    "known": true
+      "POST /things/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   },
   {
     "name": "local login_required, method_decorator name=dispatch on class",
@@ -2301,9 +2299,9 @@
       ]
     },
     "result": [
-      "POST /things/ protected"
-    ],
-    "known": true
+      "POST /things/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   },
   {
     "name": "user_passes_test open lambda on dispatch",
@@ -2421,9 +2419,8 @@
       ]
     },
     "result": [
-      "ANY /things/ protected"
-    ],
-    "known": true
+      "ANY /things/ unprotected"
+    ]
   },
   {
     "name": "urlconf: as_view(permission_classes=[])",
@@ -2501,9 +2498,9 @@
       ]
     },
     "result": [
-      "POST /things/ protected"
-    ],
-    "known": true
+      "POST /things/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   },
   {
     "name": "permission_classes += / list concat",
@@ -2540,9 +2537,9 @@
       ]
     },
     "result": [
-      "POST /things/ protected"
-    ],
-    "known": true
+      "POST /things/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   },
   {
     "name": "local IsAuthenticated beside api_view",
@@ -3161,9 +3158,8 @@
       ]
     },
     "result": [
-      "ANY /things/ unprotected"
-    ],
-    "known": true
+      "ANY /things/ unknown"
+    ]
   },
   {
     "name": "plain view",
@@ -5618,10 +5614,8 @@
       ]
     },
     "result": [
-      "GET /o/<int:pk>/ protected",
-      "AUTH-003 HIGH LOW"
-    ],
-    "known": true
+      "GET /o/<int:pk>/ protected"
+    ]
   },
   {
     "name": "owner check: nested owner, get()",
@@ -5698,10 +5692,8 @@
       ]
     },
     "result": [
-      "GET /o/<int:pk>/ protected",
-      "AUTH-003 HIGH LOW"
-    ],
-    "known": true
+      "GET /o/<int:pk>/ protected"
+    ]
   },
   {
     "name": "owner check: get: or not active",
@@ -5739,10 +5731,8 @@
       ]
     },
     "result": [
-      "GET /o/<int:pk>/ protected",
-      "AUTH-003 HIGH LOW"
-    ],
-    "known": true
+      "GET /o/<int:pk>/ protected"
+    ]
   },
   {
     "name": "owner check: get: not active or owner",
@@ -6341,10 +6331,8 @@
       ]
     },
     "result": [
-      "GET /o/<int:pk>/ protected",
-      "AUTH-003 HIGH LOW"
-    ],
-    "known": true
+      "GET /o/<int:pk>/ protected"
+    ]
   },
   {
     "name": "view re-exported by the package, guarded",
@@ -9525,6 +9513,391 @@
     "result": [
       "POST /orders/ unprotected",
       "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "owner check: positive ==, everybody gets it after all",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]"
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if order.owner == request.user:",
+        "            log(order)",
+        "        return Response({'id': order.id})"
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: positive == or a setting",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]"
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if order.owner == request.user or settings.OPEN:",
+        "            return Response({'id': order.id})",
+        "        raise PermissionDenied"
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "owner check: positive == and a raise for others under an if",
+    "want": "AUTH-003",
+    "files": {
+      "manage.py": [
+        ""
+      ],
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [",
+        "    path('o/<int:pk>/', views.V.as_view()),",
+        "]"
+      ],
+      "app/views.py": [
+        "from django.conf import settings",
+        "from django.shortcuts import get_object_or_404",
+        "from rest_framework.exceptions import PermissionDenied",
+        "from rest_framework.permissions import IsAuthenticated",
+        "from rest_framework.response import Response",
+        "from rest_framework.views import APIView",
+        "from .models import Order",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated]",
+        "",
+        "    def get(self, request, pk):",
+        "        order = get_object_or_404(Order, pk=pk)",
+        "        if order.owner == request.user:",
+        "            return Response({'id': order.id})",
+        "        if settings.STRICT:",
+        "            raise PermissionDenied",
+        "        return Response({'id': order.id})"
+      ]
+    },
+    "result": [
+      "GET /o/<int:pk>/ protected",
+      "AUTH-003 HIGH LOW"
+    ]
+  },
+  {
+    "name": "permission_classes: one list and another",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]"
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated] + EXTRA",
+        "    def post(self, request):",
+        "        pass"
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "permission_classes: open list and another",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]"
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [AllowAny] + EXTRA",
+        "    def post(self, request):",
+        "        pass"
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "permission_classes: list or another",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]"
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [IsAuthenticated] + EXTRA if settings.STRICT else []",
+        "    def post(self, request):",
+        "        pass"
+      ]
+    },
+    "result": [
+      "POST /things/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "permission_classes tightened after the class",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]"
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(APIView):",
+        "    permission_classes = [AllowAny]",
+        "    def post(self, request):",
+        "        pass",
+        "",
+        "V.permission_classes = [IsAuthenticated]"
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "Django login_required on post via method_decorator",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.V.as_view()),",
+        "]"
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class V(View):",
+        "    @method_decorator(login_required)",
+        "    def post(self, request):",
+        "        pass"
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "a method of a class named like the view",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]"
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "class Helper:",
+        "    def v(self):",
+        "        pass",
+        "",
+        "@login_required",
+        "def v(request):",
+        "    if request.method == 'POST':",
+        "        return create(request)",
+        "    return HttpResponse()"
+      ]
+    },
+    "result": [
+      "ANY /things/ protected"
+    ]
+  },
+  {
+    "name": "user_passes_test with is_anonymous",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "from django.contrib.auth.decorators import user_passes_test, login_required, permission_required",
+        "from rest_framework.permissions import AllowAny",
+        "urlpatterns = [",
+        "    path('things/', views.v),",
+        "]"
+      ],
+      "app/views.py": [
+        "from rest_framework.views import APIView",
+        "from rest_framework import generics, viewsets",
+        "from rest_framework.decorators import api_view, permission_classes",
+        "from rest_framework.permissions import AllowAny, IsAuthenticated, IsAdminUser",
+        "from django.contrib.auth.decorators import login_required, login_not_required, user_passes_test",
+        "from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin",
+        "from django.utils.decorators import method_decorator",
+        "from django.views.generic import TemplateView, View, CreateView",
+        "from django.http import JsonResponse, HttpResponse",
+        "from django.shortcuts import redirect, render",
+        "from django.core.exceptions import PermissionDenied",
+        "",
+        "def authorize(f):",
+        "    return f",
+        "",
+        "@authorize",
+        "def create(request):",
+        "    Post.objects.create(x=1)",
+        "",
+        "@user_passes_test(lambda u: u.is_anonymous)",
+        "def v(request):",
+        "    if request.method == 'POST':",
+        "        return create(request)",
+        "    return HttpResponse()"
+      ]
+    },
+    "result": [
+      "ANY /things/ unknown"
     ]
   }
 ]

@@ -208,7 +208,8 @@ export function scanDjango(files, ctx = {}) {
       const bodyCode = pyFunctionBody(code, index);
       const bodySkel = pyFunctionBody(skeleton, index);
       if (def) {
-        if (!info.functions.has(def[2])) {
+        // The last def of a name at the top of a module is the one that views.x means
+        if (!info.functions.has(def[2]) || indent === 0) {
           info.functions.set(def[2], { kind: 'function', name: def[2], rel, index, indent, decorators, bodyCode, bodySkel });
         }
       } else if (!info.classes.has(cls[2])) {
@@ -345,8 +346,10 @@ export function scanDjango(files, ctx = {}) {
     if (!/^[[(]/.test(trimmed)) return null;
     const open = skelText.indexOf(trimmed[0]);
     const [, close] = balancedRange(skelText, open, skelText.length);
-    if (skelText.slice(close + 1).trim()) return null;
-    return splitRanges(skelText, open + 1, close)
+    const more = skelText.slice(close + 1).trim();
+    // [IsAuthenticated] + others: more permissions never let anybody in
+    if (more && !/^\+(?![^\n]*\b(?:if|or)\b)/.test(more)) return null;
+    const names = splitRanges(skelText, open + 1, close)
       .map(([s, e]) => skelText.slice(s, e).trim())
       .filter(Boolean)
       // [IsAuthenticated & IsOwner] asks for both, like a list of two
@@ -361,6 +364,7 @@ export function scanDjango(files, ctx = {}) {
         }
         return /^[\w.]+$/.test(t) ? permissionName(t.split('.'), info) : null;
       });
+    return more ? (names.some(n => RESTRICTING.has(n)) ? names.filter(Boolean) : null) : names;
   };
   const permissionName = (parts, info) => {
     const last = parts[parts.length - 1];
@@ -546,9 +550,20 @@ export function scanDjango(files, ctx = {}) {
         const last = block.filter(l => indentOf(l) === indentOf(block[0])).at(-1) || '';
         if (/^\s*(?:return|raise)\b/.test(last)) return hasWrite(block.join('\n'), dispatchBody);
       }
+      const short = indentOf(lines[i]) === bodyIndent && lines[i].match(/^\s*if\s+(?:not\s+(?:self\.)?request\.user\.is_authenticated|(?:self\.)?request\.user\.is_anonymous)\s*:\s*((?:return|raise)\b.*)$/);
+      if (short) return hasWrite(short[1], dispatchBody);
       if (hasWrite(lines[i].replace(/\bkwargs\.update\s*\(/g, ''), dispatchBody)) return true;
     }
     return false;
+  };
+
+  /** response = super().dispatch(...); Visit.objects.create(...): the refusal of a mixin is only a response here */
+  const writesAfterSuperDispatch = (dispatchBody) => {
+    const call = [...dispatchBody.matchAll(SUPER_DISPATCH)].at(-1);
+    if (!call) return false;
+    const lines = dispatchBody.slice(call.index).split('\n').slice(1).filter(l => l.trim());
+    const level = Math.min(...dispatchBody.split('\n').slice(1).filter(l => l.trim()).map(indentOf));
+    return lines.some(l => indentOf(l) === level && !/^\s*(?:if|else|elif|return|def)\b/.test(l) && hasWrite(l, dispatchBody));
   };
 
   const SUPER_DISPATCH = /\bsuper\s*\(\s*\)\s*\.\s*dispatch\s*\(/g;
@@ -560,7 +575,7 @@ export function scanDjango(files, ctx = {}) {
   // name may be a real write.
   const plainCollections = (body) => {
     const plain = new Set();
-    for (const m of body.matchAll(/^[ \t]*(\w+)[ \t]*=(?!=)[ \t]*(?=(?:set|list|dict)\s*\(|[[{])/gm)) {
+    for (const m of body.matchAll(/^[ \t]*((?:self\.)?\w+)[ \t]*=(?!=)[ \t]*(?=(?:set|list|dict)\s*\(|[[{])/gm)) {
       const [, close] = balancedRange(body, m.index + m[0].length + body.slice(m.index + m[0].length).search(/[([{]/), body.length);
       if (!/^[ \t]*(?:;|\r?\n|$)/.test(body.slice(close + 1))) continue;
       const name = `(?<![\\w.])${m[1]}\\b`;
@@ -577,7 +592,7 @@ export function scanDjango(files, ctx = {}) {
   const WRITES = /\.(?:create|save|delete|update|bulk_create|bulk_update|get_or_create|update_or_create|add|remove|clear|set)\s*\(|\bsend_mail\s*\(/;
   const hasWrite = (text, body = text) => {
     const plain = plainCollections(body);
-    const rest = text.replace(/(?<![\w.])(\w+)\.(?:add|remove|clear|set|update)\s*\(/g,
+    const rest = text.replace(/(?<![\w.])((?:self\.)?\w+)\.(?:add|remove|clear|set|update)\s*\(/g,
       (call, name) => plain.has(name) ? '' : call);
     return WRITES.test(rest);
   };
@@ -740,6 +755,17 @@ export function scanDjango(files, ctx = {}) {
     return projectGuards.get(key);
   };
 
+  /** login_required, permission_required or staff_member_required of Django in the text, not a function of that name in the project */
+  const appliesGuard = (text, info) => {
+    const m = text.match(/(?<![\w.])((?:\w+\.)*(?:login_required|permission_required|staff_member_required))\b/);
+    if (!m) return null;
+    const kind = resolveChain(m[1].split('.'), info).kind;
+    return kind === 'function' || kind === 'class' ? null : [m[0], m[1].split('.').pop()];
+  };
+
+  /** A test that callers who are not signed in pass: True, not user.is_authenticated, ... or True */
+  const letsVisitorsIn = (test) => /^\s*True\s*$|\bor\s+True\s*$|^\s*(?:not\s+[\w.]+\.is_authenticated|[\w.]+\.is_anonymous)\s*$/.test(test);
+
   /** The guard a decorator declares, or null. `onClass` for class decorators. */
   const decoratorGuard = (dec, info, methods) => {
     const own = projectGuard(dec, info);
@@ -752,13 +778,13 @@ export function scanDjango(files, ctx = {}) {
       return { auth: 'protected', evidence: `@${last} decorator` };
     }
     if (last === 'user_passes_test' && !isLocalShadow) {
-      if (/^\s*lambda\s+\w+\s*:\s*True\s*$/.test(dec.argsSkel)) return null; // lets everyone in
+      if (letsVisitorsIn(dec.argsSkel.replace(/^\s*lambda\s+\w+\s*:/, ''))) return null;
       return /is_authenticated|is_staff|is_superuser|has_perm/.test(dec.argsSkel)
         ? { auth: 'protected', evidence: '@user_passes_test decorator' }
         : { auth: 'unknown', evidence: '@user_passes_test test could not be read' };
     }
     if (last === 'method_decorator' && !isLocalShadow) {
-      const inner = dec.argsSkel.match(/\b(login_required|permission_required|staff_member_required)\b/) || (listed && [listed, listed]);
+      const inner = appliesGuard(dec.argsSkel, info) || (listed && [listed, listed]);
       if (!inner) return null;
       const named = dec.argsCode.match(/\bname\s*=\s*['"](\w+)['"]/);
       if (!named || named[1] === 'dispatch') return { auth: 'protected', evidence: `@method_decorator(${inner[1]})` };
@@ -828,7 +854,7 @@ export function scanDjango(files, ctx = {}) {
     return null;
   };
 
-  const judgeFunction = (fn, methods) => {
+  const judgeFunction = (fn, methods, depth = 0) => {
     const info = infoOf(fn.rel);
     const apiViewAt = fn.decorators.findIndex(d => effectiveLast(d.name.split('.'), info) === 'api_view');
     const isApiView = apiViewAt !== -1;
@@ -858,6 +884,13 @@ export function scanDjango(files, ctx = {}) {
     if (isApiView) {
       if (!permissionDefault) return { auth: 'unknown', evidence: 'DRF DEFAULT_PERMISSION_CLASSES not found in settings' };
       return settlePartial(judgePermissions(defaultNames(), defaultSource()), methods);
+    }
+    // def item(request): if request.method == 'POST': return create_item(request)
+    if (depth < 3) for (const m of fn.bodySkel.matchAll(/^[ \t]*return\s+(\w+)\s*\(\s*request\b/gm)) {
+      const next = m[1] !== fn.name && info.functions.get(m[1]);
+      if (!next || !next.decorators.length) continue;
+      const verdict = judgeFunction(next, methods, depth + 1);
+      if (verdict.auth !== 'unprotected') return { auth: 'unknown', evidence: `${fn.name} (${fn.rel}) hands some requests to ${next.name}, which ${verdict.auth === 'protected' ? 'has a check' : 'may have a check'}` };
     }
     return { auth: 'unprotected', evidence: `no auth decorator on ${fn.name} (${fn.rel})` };
   };
@@ -889,14 +922,31 @@ export function scanDjango(files, ctx = {}) {
         const first = cls.bodySkel[from];
         if (first === '[' || first === '(' || first === '{') {
           const [, close] = balancedRange(cls.bodySkel, from, cls.bodySkel.length);
-          found = { code: cls.bodyCode.slice(from, close + 1), skel: cls.bodySkel.slice(from, close + 1) };
+          // [A] if settings.STRICT else []: the list is not all there is to it
+          const end = attr === 'permission_classes' ? cls.bodySkel.slice(close + 1).search(/\n|$/) : 0;
+          found = { code: cls.bodyCode.slice(from, close + 1 + end), skel: cls.bodySkel.slice(from, close + 1 + end) };
         } else {
           const lineEnd = cls.bodySkel.indexOf('\n', from);
           const to = lineEnd === -1 ? cls.bodySkel.length : lineEnd;
           found = { code: cls.bodyCode.slice(from, to), skel: cls.bodySkel.slice(from, to) };
         }
       }
+      // under an `if` in the body of the class: it may hold or not
+      if (attr === 'permission_classes' && !atClassLevel && new RegExp(`^[ \\t]*${attr}\\s*=(?!=)`).test(line)) {
+        let up = i - 1;
+        while (up > 0 && (!lines[up].trim() || indentOf(lines[up]) > bodyIndent)) up--;
+        if (/^\s*(?:if|elif|else|try|except|finally)\b/.test(lines[up])) found = { code: '', skel: '' };
+      }
       offset += line.length + 1;
+    }
+    // View.permission_classes = [AllowAny], after the class
+    if (attr === 'permission_classes') {
+      const { code, skeleton } = infoOf(cls.rel);
+      for (const m of skeleton.matchAll(new RegExp(`^${cls.name}\\.${attr}[ \\t]*=(?!=)[ \\t]*(.*)$`, 'gm'))) {
+        const from = m.index + m[0].length - m[1].length;
+        const to = /^[[(]/.test(m[1]) ? balancedRange(skeleton, from, skeleton.length)[1] + 1 : from + m[1].length;
+        found = { code: code.slice(from, to), skel: skeleton.slice(from, to) };
+      }
     }
     return found;
   };
@@ -1046,7 +1096,7 @@ export function scanDjango(files, ctx = {}) {
       bases.some(b => b.resolved.kind === 'class' && judgeClassIsDrf(b.resolved.def, depth, seen));
     // dispatch() decorated or checking the caller itself guards every method.
     if (classMethodDecorators(cls, 'dispatch')
-        .some(line => /\b(?:login_required|permission_required|staff_member_required)\b/.test(line))) {
+        .some(line => appliesGuard(line.slice(1), info))) {
       return { auth: 'protected', evidence: `auth decorator on ${cls.name}.dispatch (${cls.rel})` };
     }
     const dispatchIndex = classMethodIndex(cls, 'dispatch');
@@ -1063,11 +1113,13 @@ export function scanDjango(files, ctx = {}) {
     // DRF permission checks that live in dispatch: they cannot be shown to apply.
     // One that writes first has done so before those checks run.
     const skipsSuper = dispatchIndex !== -1 && dispatchBody.search(SUPER_DISPATCH) === -1;
-    const dispatchOverride = skipsSuper || writesBeforeSuperDispatch(dispatchBody);
+    const writesAfter = !skipsSuper && writesAfterSuperDispatch(dispatchBody);
+    const dispatchOverride = skipsSuper || writesAfter || writesBeforeSuperDispatch(dispatchBody);
     const overrideUnknown = {
       auth: 'unknown',
       evidence: skipsSuper
         ? `${cls.name}.dispatch overrides dispatch without calling super().dispatch() (${cls.rel})`
+        : writesAfter ? `${cls.name}.dispatch writes after super().dispatch(), for callers who were refused as well (${cls.rel})`
         : `${cls.name}.dispatch writes before it calls super().dispatch(), where the auth check runs (${cls.rel})`
     };
 
@@ -1116,6 +1168,16 @@ export function scanDjango(files, ctx = {}) {
           continue;
         }
         if (dispatchOverride) { unknown = unknown || overrideUnknown; continue; }
+        if (base.last === 'UserPassesTestMixin') {
+          const test = pyFunctionBody(cls.bodySkel, classMethodIndex(cls, 'test_func')).split('\n').slice(1).filter(l => l.trim());
+          if (test.length === 1 && letsVisitorsIn(test[0].replace(/^\s*return\b/, ''))) continue;
+        }
+        // handle_no_permission() that serves the page after all
+        const refusal = classHierarchy(cls).find(c => classMethodIndex(c, 'handle_no_permission') !== -1);
+        if (refusal && /\bself\s*\.\s*(?:get|post|put|patch|delete|dispatch)\s*\(|\bsuper\s*\([^()]*\)\s*\.\s*(?:get|post|put|patch|delete|dispatch)\s*\(/.test(pyFunctionBody(refusal.bodySkel, classMethodIndex(refusal, 'handle_no_permission')))) {
+          unknown = unknown || { auth: 'unknown', evidence: `${refusal.name}.handle_no_permission() goes on to the handler (${refusal.rel})` };
+          continue;
+        }
         if (!blockedBy) return { auth: 'protected', evidence: `${base.last} on ${cls.name} (${cls.rel})` };
         if (blockedBy === 'unknown') {
           unknown = unknown || { auth: 'unknown', evidence: `${base.last} on ${cls.name} sits behind a base class that could not be resolved` };
@@ -1215,7 +1277,7 @@ export function scanDjango(files, ctx = {}) {
         const m = line.match(/^@([\w.]+)\s*(\()?/);
         return m ? { name: m[1], expr: line.slice(1), argsSkel: m[2] ? line.slice(line.indexOf('(') + 1, line.lastIndexOf(')')) : '', argsCode: '' } : null;
       }).filter(Boolean);
-      if (lines.some(line => /\b(?:login_required|permission_required|staff_member_required)\b/.test(line)) || decs.some(d => listedGuard(d) || projectGuard(d, info))) {
+      if (lines.some(line => appliesGuard(line.slice(1), info)) || decs.some(d => listedGuard(d) || projectGuard(d, info))) {
         if (handler === 'dispatch') return { ...verdict, auth: 'protected', perMethod: undefined, evidence: `auth decorator on ${cls.name}.dispatch (${cls.rel})` };
         guarded.add(handler.toUpperCase());
         continue;
@@ -1370,7 +1432,7 @@ export function scanDjango(files, ctx = {}) {
         const viewCode = code.slice(o2 + 1, c2);
         if (last === 'user_passes_test' && !isLocalShadow) {
           const inner = judgeView(viewCode, viewSkel, info);
-          if (/^\s*lambda\s+\w+\s*:\s*True\s*$/.test(innerSkel)) return inner; // lets everyone in
+          if (letsVisitorsIn(innerSkel.replace(/^\s*lambda\s+\w+\s*:/, ''))) return inner;
           if (/is_authenticated|is_staff|is_superuser|has_perm/.test(innerSkel)) {
             return { ...inner, auth: 'protected', perMethod: undefined, evidence: 'user_passes_test(...) wrapper in URL conf' };
           }

@@ -712,6 +712,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       if (/^(?:validate|validatewith|dispatch|dispatchsync|middleware|render|view)$/.test(low)) return CHOICE;
       return outside(name, st, args);
     }
+    // league/oauth2-server: throws when the request has no valid access token
+    if (low === 'validateauthenticatedrequest' && !(o.cls && php.methodOf(o.cls, name).method)) return stop(st, 'throw');
     if (plain) {
       if (o.type === 'next' && low === 'handle') { st.passed.push({ doubt: st.doubt }); st.gone = true; return THING; }
       if (/^with(?:status|json|redirect|header)$|^setstatuscode$/.test(low)) {

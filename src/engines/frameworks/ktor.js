@@ -101,6 +101,12 @@ export function scanKtor(files, ctx) {
     return { vars: out, block: { name: last.name, isRoutes: /^(?:Route|Routing)\s*\.\s*\(/.test(last.type), file, body, vars, seen: false } };
   };
 
+  /** val key = call.request.headers["X-Api-Key"]; if (key == null || !keys.isValid(key)) { call.respond(Unauthorized); return@intercept finish() } */
+  const refusesAll = (text) => {
+    const m = /^\{\s*val\s+(\w+)\s*=\s*call\s*\.\s*(?:request\s*\.\s*(?:headers|cookies)\s*\[[^\]\n]*\]|request\s*\.\s*header\s*\([^()\n]*\))\s*;?\s*if\s*\(\s*\1\s*==\s*null\s*\|\|\s*(?:!\s*[\w.]+\(\s*\1\s*\)|\1\s*!=\s*\w+)\s*\)\s*\{([^{}]*)\}/.exec(text);
+    return Boolean(m) && REFUSES.test(m[2]) && /\bfinish\s*\(\s*\)\s*$/.test(m[2]);
+  };
+
   const visited = new Set();
   const walk = (file, [open, close], state, depth) => {
     const skel = getSkeleton(file);
@@ -132,7 +138,7 @@ export function scanKtor(files, ctx) {
       // intercept(ApplicationCallPipeline.Plugins) { if (...) { call.respond(Unauthorized); finish() } }
       if (name === 'intercept' && body && state.inside) {
         const text = getCode(file).slice(...body);
-        if (REFUSES.test(text) && /\bfinish\s*\(/.test(text)) state = { ...state, guard: strongest(state.guard, { auth: 'unknown', evidence: 'an interceptor refuses some requests, which was not judged' }) };
+        if (REFUSES.test(text) && /\bfinish\s*\(/.test(text)) state = { ...state, guard: strongest(state.guard, refusesAll(text) ? { auth: 'protected', evidence: 'an interceptor checks the key of every request' } : { auth: 'unknown', evidence: 'an interceptor refuses some requests, which was not judged' }) };
         i = body[1] + 1;
         continue;
       }

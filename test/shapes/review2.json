@@ -3085,10 +3085,8 @@
         ""
       ]
     },
-    "known": true,
     "result": [
-      "POST /api/devices unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /api/devices protected"
     ]
   },
   {
@@ -7171,6 +7169,205 @@
     },
     "result": [
       "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "ktor: the interceptor only asks for a key",
+    "want": "not protected",
+    "files": {
+      "build.gradle.kts": [
+        "plugins {",
+        "    kotlin(\"jvm\") version \"1.9.24\"",
+        "    id(\"io.ktor.plugin\") version \"2.3.12\"",
+        "}",
+        "",
+        "application { mainClass.set(\"devices.ServerKt\") }",
+        "",
+        "dependencies {",
+        "    implementation(\"io.ktor:ktor-server-core-jvm\")",
+        "    implementation(\"io.ktor:ktor-server-cio-jvm\")",
+        "}"
+      ],
+      "src/main/kotlin/devices/Server.kt": [
+        "package devices",
+        "",
+        "import io.ktor.http.*",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.cio.*",
+        "import io.ktor.server.engine.*",
+        "import io.ktor.server.request.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "import java.security.MessageDigest",
+        "",
+        "class ApiKeys(private val keys: Set<String>) {",
+        "    fun isValid(key: String): Boolean =",
+        "        keys.any { MessageDigest.isEqual(it.toByteArray(), key.toByteArray()) }",
+        "}",
+        "",
+        "fun main() {",
+        "    val keys = ApiKeys(System.getenv(\"API_KEYS\")!!.split(\",\").toSet())",
+        "    embeddedServer(CIO, port = 8080) { devices(keys) }.start(wait = true)",
+        "}",
+        "",
+        "fun Application.devices(keys: ApiKeys) {",
+        "    val registry = mutableListOf<String>()",
+        "",
+        "    routing {",
+        "        route(\"/api/devices\") {",
+        "            intercept(ApplicationCallPipeline.Plugins) {",
+        "                val key = call.request.headers[\"X-Api-Key\"]",
+        "                if (key == null) {",
+        "                    call.respond(HttpStatusCode.Unauthorized, \"invalid api key\")",
+        "                    return@intercept finish()",
+        "                }",
+        "            }",
+        "",
+        "            post {",
+        "                registry += call.receiveText()",
+        "                call.respond(HttpStatusCode.Created)",
+        "            }",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/devices unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "ktor: the interceptor goes on for some callers",
+    "want": "not protected",
+    "files": {
+      "build.gradle.kts": [
+        "plugins {",
+        "    kotlin(\"jvm\") version \"1.9.24\"",
+        "    id(\"io.ktor.plugin\") version \"2.3.12\"",
+        "}",
+        "",
+        "application { mainClass.set(\"devices.ServerKt\") }",
+        "",
+        "dependencies {",
+        "    implementation(\"io.ktor:ktor-server-core-jvm\")",
+        "    implementation(\"io.ktor:ktor-server-cio-jvm\")",
+        "}"
+      ],
+      "src/main/kotlin/devices/Server.kt": [
+        "package devices",
+        "",
+        "import io.ktor.http.*",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.cio.*",
+        "import io.ktor.server.engine.*",
+        "import io.ktor.server.request.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "import java.security.MessageDigest",
+        "",
+        "class ApiKeys(private val keys: Set<String>) {",
+        "    fun isValid(key: String): Boolean =",
+        "        keys.any { MessageDigest.isEqual(it.toByteArray(), key.toByteArray()) }",
+        "}",
+        "",
+        "fun main() {",
+        "    val keys = ApiKeys(System.getenv(\"API_KEYS\")!!.split(\",\").toSet())",
+        "    embeddedServer(CIO, port = 8080) { devices(keys) }.start(wait = true)",
+        "}",
+        "",
+        "fun Application.devices(keys: ApiKeys) {",
+        "    val registry = mutableListOf<String>()",
+        "",
+        "    routing {",
+        "        route(\"/api/devices\") {",
+        "            intercept(ApplicationCallPipeline.Plugins) {",
+        "                val key = call.request.headers[\"X-Api-Key\"]",
+        "                if (call.request.headers[\"X-Internal\"] != null) return@intercept",
+        "                if (key == null || !keys.isValid(key)) {",
+        "                    call.respond(HttpStatusCode.Unauthorized, \"invalid api key\")",
+        "                    return@intercept finish()",
+        "                }",
+        "            }",
+        "",
+        "            post {",
+        "                registry += call.receiveText()",
+        "                call.respond(HttpStatusCode.Created)",
+        "            }",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/devices unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "ktor: both have to be wrong",
+    "want": "not protected",
+    "files": {
+      "build.gradle.kts": [
+        "plugins {",
+        "    kotlin(\"jvm\") version \"1.9.24\"",
+        "    id(\"io.ktor.plugin\") version \"2.3.12\"",
+        "}",
+        "",
+        "application { mainClass.set(\"devices.ServerKt\") }",
+        "",
+        "dependencies {",
+        "    implementation(\"io.ktor:ktor-server-core-jvm\")",
+        "    implementation(\"io.ktor:ktor-server-cio-jvm\")",
+        "}"
+      ],
+      "src/main/kotlin/devices/Server.kt": [
+        "package devices",
+        "",
+        "import io.ktor.http.*",
+        "import io.ktor.server.application.*",
+        "import io.ktor.server.cio.*",
+        "import io.ktor.server.engine.*",
+        "import io.ktor.server.request.*",
+        "import io.ktor.server.response.*",
+        "import io.ktor.server.routing.*",
+        "import java.security.MessageDigest",
+        "",
+        "class ApiKeys(private val keys: Set<String>) {",
+        "    fun isValid(key: String): Boolean =",
+        "        keys.any { MessageDigest.isEqual(it.toByteArray(), key.toByteArray()) }",
+        "}",
+        "",
+        "fun main() {",
+        "    val keys = ApiKeys(System.getenv(\"API_KEYS\")!!.split(\",\").toSet())",
+        "    embeddedServer(CIO, port = 8080) { devices(keys) }.start(wait = true)",
+        "}",
+        "",
+        "fun Application.devices(keys: ApiKeys) {",
+        "    val registry = mutableListOf<String>()",
+        "",
+        "    routing {",
+        "        route(\"/api/devices\") {",
+        "            intercept(ApplicationCallPipeline.Plugins) {",
+        "                val key = call.request.headers[\"X-Api-Key\"]",
+        "                if (key == null && !keys.isValid(key)) {",
+        "                    call.respond(HttpStatusCode.Unauthorized, \"invalid api key\")",
+        "                    return@intercept finish()",
+        "                }",
+        "            }",
+        "",
+        "            post {",
+        "                registry += call.receiveText()",
+        "                call.respond(HttpStatusCode.Created)",
+        "            }",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/devices unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   }
 ]

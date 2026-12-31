@@ -503,7 +503,25 @@ export function scanApiAuth(file, ctx = {}) {
   const forget = () => { viaHelper = null; lateCheck = null; viaWrapper = null; doubt = null; floating = null; };
   const partlyChecked = () => doubt || `${viaWrapper.label} checks the caller, but not provably on every path to the handler; if it does, list its name under "authIdentifiers"`;
   const judgeBody = createBodyJudge(file, code, project, extraAuth, { follow: JS_ROUTE_EXTS.has(file.ext) });
+  /** (user) => user.whoami() with an import of that name as well: the parameter is meant. Its name is blanked in the body. */
+  const withoutShadowed = (skel, start) => {
+    const head = /\)\s*(?::[^{}=;]*)?(?:=>\s*)?$/.exec(skeleton.slice(Math.max(0, start - 400), start));
+    if (!head || !/\bimport\b/.test(skeleton)) return skel;
+    const close = Math.max(0, start - 400) + head.index;
+    let open = close;
+    for (let depth = 0; open >= 0; open--) {
+      if (skeleton[open] === ')') depth++;
+      else if (skeleton[open] === '(' && --depth === 0) break;
+    }
+    for (const name of paramNames(skeleton.slice(open, close + 1))) {
+      const id = `(?<![\\w$.])${name.replace(/\$/g, '\\$')}(?![\\w$])`;
+      if (!new RegExp(`\\bimport\\b[^;'"]*${id}[^;'"]*\\bfrom\\b`).test(skeleton)) continue;
+      skel = skel.replace(new RegExp(`${id}(?=\\s*(?:\\(|\\??\\.))`, 'g'), n => '_'.repeat(n.length));
+    }
+    return skel;
+  };
   const enforces = (skel, text, start, routePath = null) => {
+    skel = withoutShadowed(skel, start);
     const verdict = judgeBody(skel, text, start, routePath ? { routePath } : {});
     ({ helper: viaHelper, late: lateCheck, doubt, floating } = verdict);
     return verdict.checked;
@@ -1880,6 +1898,18 @@ export function scanApiAuth(file, ctx = {}) {
       return reps.reduce((t, re) => t.replace(re, ' '), l);
     }).join('\n');
   };
+  /** Python: what follows the `if` on line n, its else branch passed over, is a raise */
+  const raisesNext = (n) => {
+    const skel = getSkeletonLines(file);
+    const level = skel[n].match(/^\s*/)[0].length;
+    for (let k = n + 1; k < skel.length; k++) {
+      const l = skel[k] || '';
+      if (!l.trim() || l.match(/^\s*/)[0].length > level || /^\s*[)\]}]/.test(l)) continue;
+      if (/^\s*else\s*:/.test(l)) continue;
+      return l.match(/^\s*/)[0].length === level && /^\s*raise\b/.test(l);
+    }
+    return false;
+  };
   const ownerCheckAt = (i) => {
     const [from, to] = ownerRange(i);
     const args = callerChosenAt(i);
@@ -1916,7 +1946,7 @@ export function scanApiAuth(file, ctx = {}) {
       // Any other `and` (`and settings.STRICT`) can switch the check off, on either side.
       const owner = `(?:${ns})(?:\\s*\\.\\s*\\w+)+`;
       const staff = 'not\\s+request\\.user\\.(?:is_staff|is_superuser)';
-      const guard = asks && raw.match(new RegExp(`^\\s*if\\b\\s*\\(?\\s*(?:[^:()]*\\bor\\s+)?(?:${staff}\\s+and\\s+)*(?:${owner}\\s*(?:!=|is\\s+not)\\s*request\\.user\\b(?:\\s*\\.\\s*(?:id|pk))?|request\\.user\\s*(?:!=|is\\s+not)\\s*${owner})\\s*(?:and\\s+${staff}\\s*)*\\)?\\s*:(.*)$`));
+      const guard = asks && raw.match(new RegExp(`^\\s*if\\b\\s*\\(?\\s*(?:[^:()]*\\bor\\s+)?(?:${staff}\\s+and\\s+)*(?:${owner}\\s*(?:!=|is\\s+not)\\s*request\\.user\\b(?:\\s*\\.\\s*(?:id|pk))?|request\\.user\\s*(?:!=|is\\s+not)\\s*${owner})\\s*(?:and\\s+${staff}\\s*)*(?:\\bor\\b[^:]*)?\\)?\\s*:(.*)$`));
       if (guard) {
         // The branch has to end in raise/return at its own level: a log line, a return after
         // the branch, or a raise under a nested `if` does not reject every other user.
@@ -1931,7 +1961,12 @@ export function scanApiAuth(file, ctx = {}) {
         }
         const last = (body[body.length - 1] || '').split(';').map(s => s.trim()).filter(Boolean).pop() || '';
         if (/^(?:raise|return)\b/.test(last)) return { ok: true };
+        // Everybody else goes on to a raise: if order.owner != request.user: log() else: return ...; raise PermissionDenied
+        if (!body.some(l => varRe.test(l)) && raisesNext(end + 1 + k)) return { ok: true };
       }
+      // if order.owner == request.user: return ...; raise PermissionDenied
+      const mine = asks && new RegExp(`^\\s*if\\s*\\(?\\s*(?:${owner}\\s*(?:==|is)\\s*request\\.user\\b(?:\\s*\\.\\s*(?:id|pk))?|request\\.user\\s*(?:==|is)\\s*${owner})\\s*(?:or\\s+request\\.user\\.(?:is_staff|is_superuser)\\s*)*\\)?\\s*:`).test(raw);
+      if (mine && raisesNext(end + 1 + k)) return { ok: true };
       for (const stmt of raw.split(';')) {
         const assign = stmt.match(/^\s*(?:(?:const|let|var|val)\s+|[\w<>\[\],.?]+\s+)?([A-Za-z_$][\w$]*|\{[^}=]*\}|\[[^\]=]*\])\s*(?::[^=]+)?=(?![=>])(.*)$/);
         if (!assign || !varRe.test(assign[2])) continue;

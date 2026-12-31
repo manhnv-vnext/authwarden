@@ -461,9 +461,9 @@
       ]
     },
     "result": [
-      "POST /things/ protected"
-    ],
-    "known": true
+      "POST /things/ unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   },
   {
     "name": "write in dispatch for a signed-in user only",
@@ -648,10 +648,8 @@
       ]
     },
     "result": [
-      "POST /things/ unknown",
-      "AUTH-002 MEDIUM LOW"
-    ],
-    "known": true
+      "POST /things/ protected"
+    ]
   },
   {
     "name": "kwargs.update() in dispatch",
@@ -832,9 +830,114 @@
       ]
     },
     "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "header set after super().dispatch()",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]"
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        response = super().dispatch(request, *args, **kwargs)",
+        "        response['X-Frame'] = 'DENY'",
+        "        return response",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')"
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "write after super().dispatch() for signed in callers",
+    "want": "protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]"
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        response = super().dispatch(request, *args, **kwargs)",
+        "        if request.user.is_authenticated:",
+        "            Order.objects.create(note='x')",
+        "        return response",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')"
+      ]
+    },
+    "result": [
+      "POST /things/ protected"
+    ]
+  },
+  {
+    "name": "set.add() on a name that is a queryset",
+    "want": "not protected",
+    "files": {
+      "app/urls.py": [
+        "from django.urls import path",
+        "from . import views",
+        "urlpatterns = [path('things/', views.V.as_view())]"
+      ],
+      "app/views.py": [
+        "import logging",
+        "import time",
+        "from django.contrib.auth.mixins import LoginRequiredMixin",
+        "from django.core.exceptions import PermissionDenied",
+        "from django.db import transaction",
+        "from django.http import HttpResponse",
+        "from django.views import View",
+        "from .models import Order",
+        "",
+        "logger = logging.getLogger(__name__)",
+        "",
+        "class V(LoginRequiredMixin, View):",
+        "    def dispatch(self, request, *args, **kwargs):",
+        "        self.seen = Order.objects.all()",
+        "        self.seen.add(1)",
+        "        return super().dispatch(request, *args, **kwargs)",
+        "",
+        "    def post(self, request, **kwargs):",
+        "        return HttpResponse('ok')"
+      ]
+    },
+    "result": [
       "POST /things/ unknown",
       "AUTH-002 MEDIUM LOW"
-    ],
-    "known": true
+    ]
   }
 ]

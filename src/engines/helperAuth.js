@@ -104,6 +104,30 @@ function findFunction(skel, name) {
   return functionFrom(skel, decl.index + decl[0].length, { async: Boolean(decl[1]), keyword: Boolean(decl[2]), single: decl[3] });
 }
 
+/** h of `export const svc = { async h() {} }`, `{ h: async () => {} }` and `class Svc { static async h() {} }`, or null. */
+function findMember(skel, owner, name) {
+  const head = new RegExp(`\\b(?:const\\s+${esc(owner)}\\s*(?::[^=;{]+)?=\\s*|class\\s+${esc(owner)}\\b[^{;]*)\\{`).exec(skel);
+  if (!head) return null;
+  const [open, close] = rangeOf(skel, head.index + head[0].length - 1);
+  const isClass = head[0].startsWith('class');
+  const inner = withoutNested(skel.slice(open + 1, close));
+  const m = new RegExp(`(?:^|[,;{}\\n])\\s*${isClass ? '(?:public\\s+)?static\\s+' : ''}(?:(async\\s+)?${esc(name)}\\s*${TYPE_PARAMS}\\(|${esc(name)}\\s*[:=]\\s*(async\\s*)?(function\\s*[\\w$]*\\s*)?\\()`).exec(inner);
+  if (!m) return null;
+  const arrow = m[2] !== undefined || m[3] !== undefined || /[:=]\s*\($/.test(m[0]);
+  return functionFrom(skel, open + 1 + m.index + m[0].length, { async: Boolean(m[1] || m[2]), keyword: !arrow || Boolean(m[3]), single: null });
+}
+
+/** The text of an object or class with the contents of its inner braces and parentheses blanked. */
+function withoutNested(text) {
+  let depth = 0;
+  return text.replace(/[^\n]/g, ch => {
+    if (/[)}\]]/.test(ch)) depth--;
+    const out = depth > 0 ? ' ' : ch;
+    if (/[({[]/.test(ch)) depth++;
+    return out;
+  });
+}
+
 /** The function whose head ends at `end`: after its "(", or after "x => " for a `single` parameter. */
 export function functionFrom(skel, end, { async, keyword, single }) {
   let at = end;
@@ -772,12 +796,17 @@ function createResolver(project, extraAuth) {
   };
 
   /** Where a function is declared, following imports and barrel files: { file, from, to, async } or null. */
+  const memberOf = (file, owner, name) => {
+    const fn = findMember(getSkeleton(file) || '', owner, name);
+    return fn ? { file, ...fn } : null;
+  };
   const locate = (file, name, depth = 0) => {
     if (depth > 4) return null;
     // user.whoami(): only a namespace import makes the member a helper of another file
     const member = name?.match(/^([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)$/);
     if (member) {
       const imported = importsOf(file).get(member[1]);
+      if (imported?.exported && imported.exported !== '*') return memberOf(imported.file, imported.exported, member[2]);
       if (!imported || imported.exported !== '*') return null;
       return locate(imported.file, member[2] === 'default' ? null : member[2], depth + 1);
     }
@@ -918,6 +947,14 @@ function createResolver(project, extraAuth) {
   };
 
   /** Calls in a body to helpers that say something about the caller: [{ name, kind, file, start }]. */
+  /** After the try block that closes at `c` comes only its catch, which does no work, and then the body ends. */
+  const endsAfter = (skel, c) => {
+    const head = skel.slice(c + 1).match(/^\s*catch\s*(?:\([^)]*\))?\s*\{/);
+    if (!head) return false;
+    const [open, close] = rangeOf(skel, c + head[0].length);
+    return !/\bawait\b/.test(skel.slice(open, close)) && firstWrite(skel.slice(open, close)) === null && /^\s*\{/.test(skel) && /^\s*(?:return\b[^;()]*;?\s*)?\}\s*$/.test(skel.slice(close + 1));
+  };
+
   const calls = (file, skel, hops, self = null, stops = undefined, swallowed = null, given = null) => {
     const out = [];
     let tries = swallowed;
@@ -944,7 +981,7 @@ function createResolver(project, extraAuth) {
         // helper().catch(() => null), or a try whose catch carries on: the caller runs anyway
         if (/^\s*\.\s*catch\s*\(/.test(after)) kind = 'answers';
         tries = tries || swallowingTries(skel, stops);
-        if (tries.some(([o, c]) => o < m.index && m.index < c)) kind = 'answers';
+        if (tries.some(([o, c]) => o < m.index && m.index < c && (stops || !endsAfter(skel, c)))) kind = 'answers';
         // An async helper that is not awaited rejects after the caller has moved on
         const stmt = skel.slice(Math.max(skel.lastIndexOf(';', m.index), skel.lastIndexOf('{', m.index), skel.lastIndexOf('}', m.index)) + 1, m.index);
         if (v.async && !/\bawait\b|\breturn\b|=>/.test(stmt) && !/^\s*\.\s*then\s*\(/.test(after) && stmt.trim() !== '') kind = 'answers';
@@ -994,6 +1031,10 @@ function createResolver(project, extraAuth) {
       m[2] = m[2].replace(/\s+/g, '');
       if (names.has(m[2])) out.push(...patternBindings(m[1]));
     }
+    // let user; user = await me();
+    for (const m of skel.matchAll(/(?:^|[;{}\n])\s*([A-Za-z_$][\w$]*)\s*=(?![=>])\s*await\s+([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)?)\s*\(/g)) {
+      if (names.has(m[2].replace(/\s+/g, '')) && new RegExp(`\\blet\\s+${esc(m[1])}\\s*(?::[^=;\\n]+)?(?:;|\\n)`).test(skel)) out.push(m[1]);
+    }
     return out;
   };
 
@@ -1023,6 +1064,12 @@ function createResolver(project, extraAuth) {
    * The helper whose check protects a body: "currentUserId()" or "currentUserId() (lib/user.ts)".
    * null when the body calls none, or calls one and ignores its answer.
    */
+  const restIsInside = (skel, call, ids) => {
+    const rest = skel.slice(rangeOf(skel, skel.indexOf('(', call.start))[1] + 1);
+    const m = rest.match(/^\s*;?\s*if\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*\{/);
+    if (!m || !ids.includes(m[1])) return false;
+    return /^\s*\}?\s*$/.test(rest.slice(rangeOf(rest, m[0].length - 1)[1] + 1));
+  };
   const check = (file, body, code, options = {}) => {
     const skel = withoutDeferred(body, { work: true });
     const found = calls(file, unconditional(skel), MAX_HOPS, null, undefined, options.swallowed, options.given);
@@ -1037,6 +1084,7 @@ function createResolver(project, extraAuth) {
       if (!ids.length) continue;
       if (bodyEnforces(skel, code, extraAuth, { ...options, identities: ids })) return label(c);
       if (c.kind === 'responds' && passesOn(skel, ids)) return label(c);
+      if (c.kind === 'answers' && restIsInside(skel, c, ids)) return label(c);
     }
     return null;
   };

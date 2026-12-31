@@ -245,15 +245,57 @@ export function createRustCaller(project, extraAuth) {
   };
   const declared = (name) => project.files.some(f => new RegExp(`\\b(?:struct|enum|type)\\s+${name}\\b`).test(getSkeleton(f)));
 
+  /**
+   * macro_rules! guard { ($name:ident, $need:expr) => { impl FromRequest for $name { ... } } }
+   * guard!(ManageUsers, Permission::Users);
+   * Where the macro writes the impl for this type: { file, found }, or null.
+   */
+  const byMacro = (name) => {
+    for (const file of project.files) {
+      const skel = getSkeleton(file);
+      for (const m of skel.matchAll(/\bmacro_rules!\s*(\w+)\s*\{/g)) {
+        const start = m.index + m[0].length;
+        const body = skel.slice(start, closeOf(skel, start - 1));
+        const written = /\bimpl\b[^{;]*?\b(?:FromRequest|FromRequestParts)\b(?:\s*<[^{;]*?>)?\s+for\s+\$(\w+)\b[^{;]*\{/.exec(body);
+        if (!written) continue;
+        const pattern = body.slice(0, body.indexOf('=>')).replace(/\$\([^)]*\)[*+?]/g, '');
+        const place = pattern.split(',').findIndex(p => p.includes(`$${written[1]}:`));
+        if (place === -1) continue;
+        for (const other of project.files) {
+          const text = getSkeleton(other);
+          for (const c of text.matchAll(new RegExp(`\\b${m[1]}!\\s*[({[]`, 'g'))) {
+            const open = c.index + c[0].length;
+            const arg = split(text, open, closeOf(text, open - 1))[place];
+            if (arg && text.slice(...arg).replace(/#\[[^\]]*\]/g, '').trim() === name) return { file, found: { 0: written[0], index: start + written.index } };
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  /** The types a helper asks for whose refusal is passed on: try_outcome!(member_of(request).await) */
+  const behind = (file, body) => {
+    const out = [];
+    for (const m of body.matchAll(/\btry_outcome!\s*\(\s*((?:\w+::)*[a-z_]\w*)\s*\(/g)) {
+      const fn = project.resolve(file, m[1]);
+      if (!fn?.body) continue;
+      for (const x of getSkeleton(fn.file).slice(...fn.body).matchAll(/\btry_outcome!\s*\(\s*(\w+)::from_request\s*\(/g)) out.push(x[1]);
+    }
+    return out;
+  };
+
   /** impl FromRequestParts for CurrentUser; undefined when there is none */
   const impl = (name) => {
     const key = `type:${name}`;
     if (memo.has(key)) return memo.get(key);
     memo.set(key, null); // one that asks for itself
     let out;
-    for (const file of project.files) {
+    const direct = new RegExp(`\\bimpl\\b[^{;]*?\\b(?:FromRequest|FromRequestParts)\\b(?:\\s*<[^{;]*?>)?\\s+for\\s+(?:\\w+::)*${name}\\b[^{;]*\\{`);
+    const macro = project.files.some(f => direct.test(getSkeleton(f))) ? null : byMacro(name);
+    for (const file of macro ? [macro.file] : project.files) {
       const skel = getSkeleton(file);
-      const m = new RegExp(`\\bimpl\\b[^{;]*?\\b(?:FromRequest|FromRequestParts)\\b(?:\\s*<[^{;]*?>)?\\s+for\\s+(?:\\w+::)*${name}\\b[^{;]*\\{`).exec(skel);
+      const m = macro ? macro.found : direct.exec(skel);
       if (!m) continue;
       const fn = /\bfn\s+from_request(?:_parts)?\b[^{;]*\{/.exec(skel.slice(m.index + m[0].length - 1));
       if (!fn) { out = null; break; }
@@ -261,9 +303,10 @@ export function createRustCaller(project, extraAuth) {
       const range = [open, closeOf(skel, open)];
       const text = deep(file, range);
       const body = skel.slice(...range);
-      const lets = ANYBODY.test(withoutPatterns(getCode(file).slice(...range)));
+      // User::from_request(req).await.ok(): asked, but nobody is turned away
+      const lets = ANYBODY.test(withoutPatterns(getCode(file).slice(...range))) || /::from_request(?:_parts)?\s*\([^;{}]*\)\s*(?:\.\s*await\s*)?\.\s*(?:ok|succeeded|unwrap_or\w*)\s*\(/.test(body);
       // let user = CurrentUser::from_request_parts(parts, state).await?;
-      const through = [...body.matchAll(/\b(\w+)::from_request(?:_parts)?\s*\(/g)].map(x => x[1]).concat([...body.matchAll(/\bextract\s*::<\s*(\w+)/g)].map(x => x[1])).filter(x => x !== name && x !== 'Self');
+      const through = [...body.matchAll(/\b(\w+)::from_request(?:_parts)?\s*\(/g)].map(x => x[1]).concat([...body.matchAll(/\bextract\s*::<\s*(\w+)/g)].map(x => x[1])).concat(behind(file, body)).filter(x => x !== name && x !== 'Self');
       const asked = through.map(x => impl(x)).filter(Boolean);
       const inner = asked.find(x => x.auth === 'protected');
       if (inner && !lets) { out = found('protected', `${name} (${relOf(file)})`); break; }
@@ -279,11 +322,28 @@ export function createRustCaller(project, extraAuth) {
     return out;
   };
 
+  /** The first thing a handler does with bearer.token() is to decode or verify it, and an error ends the request there: `?` */
+  const verifies = (fn) => {
+    const skel = getSkeleton(fn.file);
+    const [open, close] = fn.body;
+    const m = /(?<![\w.])(?:\w+::)*(?:decode|verify\w*|validate\w*)\s*(?:::<[^;()]*>)?\s*\(\s*&?\s*\w+(?:\.0)?\s*\.\s*token\s*\(\s*\)/.exec(skel.slice(open + 1, close));
+    if (!m) return false;
+    const at = open + 1 + m.index;
+    const before = skel.slice(open + 1, at);
+    if (/[{}]|\breturn\b|\.\s*await\b/.test(before) || !/(?:^|;)\s*(?:let\s+[^=;]+=\s*)?$/.test(before)) return false;
+    const end = closeOf(skel, skel.indexOf('(', at + m[0].search(/\(/)));
+    if (!/^\s*(?:\.\s*await\s*)?(?:\.\s*(?:map_err|ok_or|ok_or_else|context|with_context)\s*\([^;]*?\)\s*)?\?/.test(skel.slice(end + 1, end + 300))) return false;
+    const called = /^(?:\w+::)*\w+/.exec(m[0])[0];
+    if (!/^(?:jsonwebtoken::)?decode$/.test(called) && !project.resolve(fn.file, called)?.body) return false;
+    return !loophole(fn.file, fn.body, deep(fn.file, fn.body));
+  };
   const handler = (fn) => {
     const skel = getSkeleton(fn.file);
     const answers = split(skel, fn.params[0] + 1, fn.params[1]).map(p => typed(fn.file, paramType(skel.slice(...p)))).filter(Boolean);
     const sure = answers.find(a => a.auth === 'protected');
-    if (sure || answers.length) return sure || answers[0];
+    if (sure) return sure;
+    if (fn.body && answers.some(a => /^takes the (?:Authorization header|credential),/.test(a.evidence)) && verifies(fn)) return found('protected', `the token is verified in ${fn.name}()`);
+    if (answers.length) return answers[0];
     if (!fn.body) return null;
     const text = deep(fn.file, fn.body);
     if (refusals(fn.file, fn.body).length && ASKS.test(text)) return found('unknown', `${fn.name}() has a refusal in it that was not judged`);
