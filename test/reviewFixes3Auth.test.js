@@ -109,7 +109,7 @@ test('Express routes on a custom-named express.Router() variable are inventoried
       'api.use(requireAuth);',
       "api.delete('/admin/items/:id', (req, res) => res.end());"
     ),
-    'routes/auth.js': L('exports.requireAuth = (req, res, next) => next();'),
+    'routes/auth.js': L('exports.requireAuth = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };'),
     'server.js': L(
       "const fastify = require('fastify');",
       'const server = fastify();',
