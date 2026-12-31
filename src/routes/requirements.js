@@ -54,14 +54,14 @@ function withoutBodies(skel) {
 }
 
 /** The parts of a file that say something about the route on a line: [[from, to], ...]. */
-function regionsOf(file, line) {
+function regionsOf(file, line, method) {
   const skel = getSkeleton(file);
   const lines = skel.split('\n');
   const starts = [];
   for (let i = 0, at = 0; i < lines.length; at += lines[i].length + 1, i++) starts.push(at);
   const row = Math.min(line, lines.length) - 1;
   const at = starts[row] + (lines[row].match(/^\s*/)[0].length);
-  if (file.ext === '.py') return pythonRegions(skel, lines, starts, row);
+  if (file.ext === '.py') return pythonRegions(skel, lines, starts, row, method);
   const out = [];
   const from = startOf(skel, at);
   // Down to the body of the method, or the end of the call
@@ -99,7 +99,7 @@ function regionsOf(file, line) {
   return out;
 }
 
-function pythonRegions(skel, lines, starts, row) {
+function pythonRegions(skel, lines, starts, row, method) {
   const indent = (l) => l.match(/^\s*/)[0].length;
   const out = [];
   const decorated = (r) => {
@@ -124,6 +124,24 @@ function pythonRegions(skel, lines, starts, row) {
     return [starts[top], starts[r] + lines[r].length];
   };
   out.push(decorated(row));
+  // api.add_resource(WidgetResource, '/widgets'), add_url_rule('/widgets', view_func=WidgetResource.as_view('w'))
+  const named = lines[row].match(/\badd_\w*resource\s*\(\s*(\w+)|\badd_url_rule\s*\(.*?(\w+)\.as_view\s*\(/);
+  if (named) {
+    const at = lines.findIndex(l => new RegExp(`^\\s*class\\s+${named[1] || named[2]}\\b`).test(l));
+    if (at !== -1) return pythonRegions(skel, lines, starts, at, method);
+  }
+  // class WidgetResource(Resource): the route stands at the class, and its method has decorators of its own
+  if (method && /^\s*class\b/.test(lines[row])) {
+    const own = indent(lines[row]);
+    const def = new RegExp(`^\\s*(?:async\\s+)?def\\s+(?:on_)?${method.toLowerCase()}\\s*\\(`);
+    for (let i = row + 1, inner = 0; i < lines.length; i++) {
+      if (!lines[i].trim() || /^\s*[)\]}]/.test(lines[i])) continue;
+      const depth = indent(lines[i]);
+      if (depth <= own) break;
+      if (!inner) inner = depth;
+      if (depth === inner && def.test(lines[i])) { out.push(decorated(i)); break; }
+    }
+  }
   // The class a method stands in
   for (let i = row - 1, own = indent(lines[row]); own > 0 && i >= 0; i--) {
     if (!lines[i].trim() || indent(lines[i]) >= own) continue;
@@ -206,9 +224,9 @@ export function attachRequirements(routes, filesByRel) {
     if (route.auth === 'unprotected') continue;
     const file = filesByRel.get(route.file);
     if (!file || !getLines(file).length) continue;
-    const key = `${route.file}:${route.line}`;
+    const key = `${route.file}:${route.line}${file.ext === '.py' ? ` ${route.method}` : ''}`;
     if (!memo.has(key)) {
-      try { memo.set(key, requirementsAt(file, route.line)); } catch { memo.set(key, []); }
+      try { memo.set(key, requirementsAt(file, route.line, route.method)); } catch { memo.set(key, []); }
     }
     let list = memo.get(key);
     if (route.framework === 'Django') list = djangoRequirements(route.evidence);
@@ -231,7 +249,7 @@ function assignedIn(file) {
   return assigned.get(file);
 }
 
-function requirementsAt(file, line) {
+function requirementsAt(file, line, method) {
   const code = getCode(file);
   const skel = getSkeleton(file);
   const out = new Set();
@@ -243,7 +261,7 @@ function requirementsAt(file, line) {
     else for (const v of clean) out.add(`${kind}:${v}`);
   };
   const found = { names: new Set() };
-  const regions = regionsOf(file, line);
+  const regions = regionsOf(file, line, method);
   for (const [from, to] of regions) readRegion(code.slice(from, to), skel.slice(from, to), found, add, file.ext === '.go');
   // const managers = [requireAuth, requireRole('manager')]: the name is used on the route
   for (const name of found.names) {

@@ -23,6 +23,10 @@ const GRAVE = new Set(['CRITICAL', 'HIGH']);
 /** The same finding after its file was renamed, or its line was edited without changing the route. */
 const keyOf = (f) => `${f.ruleId}|${OPEN_ROUTE.has(f.ruleId) ? f.title : (f.snippet || '').trim().replace(/\s+/g, ' ')}`;
 
+/** The guard at the route is gone, and what its handler does by itself does not prove to turn anybody away. */
+const lostGuard = (d) => d.change === 'auth-unclear' && d.before.auth === 'protected' && d.after.auth === 'unknown' &&
+  /middleware|dependenc|decorator|guard|^@|^auth: /i.test(d.before.evidence) && /\bcheck in (?:the )?(?:view|handler)\b/.test(d.after.evidence);
+
 /** What of `after` blocks, compared with `before`. Both are results of runScan(). */
 export function judgeChange(before, after) {
   const problems = [];
@@ -36,10 +40,10 @@ export function judgeChange(before, after) {
   let acceptedCount = 0;
   let signIn = 0;
   for (const d of changes) {
-    if (d.change !== 'auth-removed' && d.change !== 'access-widened') continue;
+    if (d.change !== 'auth-removed' && d.change !== 'access-widened' && !lostGuard(d)) continue;
     if (accepted.has(`${d.file}:${d.line}`)) { acceptedCount++; continue; }
     // The next step of signing in: what its handler asks for is no session, and a renamed variable changes how it reads
-    if (d.change === 'auth-removed' && isPublicByDesign(d.path) && !/middleware/.test(d.before.evidence)) { signIn++; continue; }
+    if (d.change === 'auth-removed' && isPublicByDesign(d.path) && /check in handler/.test(d.before.evidence)) { signIn++; continue; }
     const lost = d.change === 'access-widened' ? lostRequirements(d.before.requires, d.after.requires) : [];
     block({
       file: d.file, line: d.line,
@@ -57,7 +61,7 @@ export function judgeChange(before, after) {
     block({ file: f.file, line: f.line, what: `new: ${f.title}`, why: f.remediation || f.description });
   }
 
-  const unclear = changes.filter(d => d.change === 'auth-unclear' || (d.change === 'added-open' && d.after.auth === 'unknown')).length + signIn;
+  const unclear = changes.filter(d => (d.change === 'auth-unclear' && !lostGuard(d)) || (d.change === 'added-open' && d.after.auth === 'unknown')).length + signIn;
   return { problems, unclear, accepted: acceptedCount, gone: changes.filter(d => d.change === 'removed').length };
 }
 

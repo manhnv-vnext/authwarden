@@ -152,8 +152,11 @@ export function isTestSource(relPath) {
 }
 
 const bundledMemo = new WeakMap();
+// webpack.config.js, vite.config.ts, setupProxy.js: a development server with made-up answers, on nobody's machine but the author's
+const BUILD_CONFIG = /^(?:(?:webpack|rspack|rsbuild|rollup|vite|vitest|craco|vue|snowpack)[\w.-]*\.(?:config|conf|dev|common|prod)(?:\.[\w-]+)*|gulpfile(?:\.babel)?|gruntfile|setupProxy)\.[cm]?[jt]s$/i;
 /** swagger-ui.bundle.js, scalar.standalone.js: a library in one file, with lines nobody wrote by hand. */
 export function isBundled(file) {
+  if (BUILD_CONFIG.test(file.name || '')) return true;
   if (!/^\.[cm]?js$/.test(file.ext || '')) return false;
   if (!bundledMemo.has(file)) {
     const text = readText(file) || '';

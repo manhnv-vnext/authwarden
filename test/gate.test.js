@@ -161,3 +161,41 @@ test('gate: TLS checks that only a setting turns off do not block', () => repo((
   write('db.js', "export const ssl = process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false;\n");
   assert.equal(gate().status, 1);
 }));
+
+test('gate: a decorator taken off a sign-in route blocks', () => repo(({ write, git, gate }) => {
+  const view = "from flask import Flask\nfrom flask_login import login_required\napp = Flask(__name__)\n\n@app.route('/oauth2/authorize', methods=['POST'])\n@login_required\ndef authorize():\n    db.session.add(Grant())\n    return ''\n";
+  write('app.py', view);
+  git('add', '.');
+  git('commit', '-qm', 'view');
+  write('app.py', view.replace('@login_required\n', ''));
+  assert.equal(gate(['--base', 'HEAD']).status, 1);
+}));
+
+test('gate: a guard taken off the route blocks, also when its handler still looks at the user', () => repo(({ write, git, gate }) => {
+  const api = "from fastapi import APIRouter, Depends\nfrom auth import get_verified_user\nrouter = APIRouter()\n\n@router.delete('/comments/{id}')\nasync def remove(id: str, user=Depends(get_verified_user)):\n    if user.role != 'admin' and not owns(user, id):\n        raise HTTPException(status_code=403)\n    Comments.delete(id)\n";
+  write('api.py', api);
+  write('auth.py', "from fastapi import HTTPException, Request\ndef get_verified_user(request: Request):\n    if not request.state.user:\n        raise HTTPException(status_code=401)\n    return request.state.user\n");
+  git('add', '.');
+  git('commit', '-qm', 'api');
+  write('api.py', api.replace('Depends(get_verified_user)', 'None'));
+  const { status, out } = gate(['--base', 'HEAD']);
+  assert.equal(status, 1, out);
+  assert.match(out, /DELETE \/comments\/\{id\}/);
+}));
+
+test('gate: a permission taken off one method of a view class blocks', () => repo(({ write, git, gate }) => {
+  const view = "from flask import Flask\nfrom flask_restful import Api, Resource\napp = Flask(__name__)\napi = Api(app)\n\nclass Widget(Resource):\n    decorators = [login_required]\n\n    def get(self, id):\n        return find(id)\n\n    @require_permission('edit_dashboard')\n    def post(self, id):\n        db.session.add(id)\n\napi.add_resource(Widget, '/widgets/<int:id>')\n";
+  write('app.py', view);
+  git('add', '.');
+  git('commit', '-qm', 'view');
+  write('app.py', view.replace("    @require_permission('edit_dashboard')\n", ''));
+  const { status, out } = gate(['--base', 'HEAD']);
+  assert.equal(status, 1, out);
+  assert.match(out, /POST \/widgets\/<int:id> no longer asks for permission:edit_dashboard/);
+}));
+
+test('gate: routes of a development server in a build configuration are no routes', () => repo(({ write, gate }) => {
+  write('webpack.config.js', "module.exports = { devServer: { setupMiddlewares: (m, dev) => { dev.app.delete('/api/groups/:name', (req, res) => { groups.delete(req.params.name); res.end(); }); return m; } } };\n");
+  const { status, out } = gate();
+  assert.equal(status, 0, out);
+}));
