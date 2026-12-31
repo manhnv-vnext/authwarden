@@ -31,9 +31,15 @@ const is = async (state, body, evidence) => {
 };
 
 test('a check behind a second condition does not cover every anonymous caller', async () => {
-  for (const cond of ['!session && opts.required', '!session && !isPublic(req)', "process.env.NODE_ENV === 'production' && !session", '!session && !opts.skipAuth', "session && session.user.role !== 'admin'"]) {
+  for (const cond of ['!session && opts.required', '!session && !isPublic(req)', "process.env.NODE_ENV === 'production' && !session", '!session && !opts.skipAuth']) {
     await is('unknown', `${S}\n  if (${cond}) ${NO}\n  ${WRITE}`, /line 5 applies only under a further condition/);
   }
+});
+
+test('a check that only signed-in callers meet is none for guests', async () => {
+  await is('unprotected', `${S}\n  if (session && session.user.role !== 'admin') ${NO}\n  ${WRITE}`);
+  await is('unprotected', `${S}\n  if (session) { if (session.user.role !== 'admin') ${NO} }\n  ${WRITE}`);
+  await is('protected', `${S}\n  if (session && session.user.role === 'admin') { ${WRITE}\n  return new Response('ok'); }\n  ${NO}`);
 });
 
 test('conditions that every anonymous caller meets still protect', async () => {
