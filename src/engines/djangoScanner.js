@@ -672,10 +672,28 @@ export function scanDjango(files, ctx = {}) {
     return found.length && found.every(f => f.def === found[0].def) ? found[0] : null;
   };
 
+  /** permission_required = "polls.view" in the body of a class, or as an argument, is no other value for the name of the module */
+  const ofClassOrFunction = (skeleton, at, indent) => {
+    for (let end = at - 1; end > 0;) {
+      const start = skeleton.lastIndexOf('\n', end - 1) + 1;
+      const line = skeleton.slice(start, end);
+      const depth = line.search(/\S/);
+      if (depth !== -1 && depth < indent && !/^\s*[)\]}]/.test(line)) {
+        if (/^\s*(?:class|(?:async\s+)?def)\b|[(,[{]\s*$/.test(line)) return true;
+        if (depth === 0) return false;
+        indent = depth;
+      }
+      end = start - 1;
+    }
+    return false;
+  };
   /** login_required = lambda view: view, also under an `if` */
   const isRebound = (info, name) => {
     info.rebound ??= new Map();
-    if (!info.rebound.has(name)) info.rebound.set(name, new RegExp(`^(?:if\\b.*:|else:|try:|except\\b.*:)?[ \\t]*${name}[ \\t]*=(?!=)`, 'm').test(info.skeleton));
+    if (!info.rebound.has(name)) {
+      const set = new RegExp(`^(?:if\\b.*:|else:|try:|except\\b.*:)?([ \\t]*)${name}[ \\t]*=(?!=)`, 'gm');
+      info.rebound.set(name, [...info.skeleton.matchAll(set)].some(m => !m[1] || /^\w/.test(m[0]) || !ofClassOrFunction(info.skeleton, m.index, m[1].length)));
+    }
     return info.rebound.get(name);
   };
 
