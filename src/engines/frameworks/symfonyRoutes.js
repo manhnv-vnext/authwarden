@@ -1,5 +1,6 @@
 import { isTestPath, readText } from '../../utils/fileContext.js';
 import { parseYaml } from '../../utils/miniYaml.js';
+import { safeRegex } from '../../utils/safeRegex.js';
 import { relOf } from './jsSource.js';
 import { joinUrl } from './report.js';
 
@@ -66,7 +67,7 @@ export function readSymfonyRoutes(files, php) {
   });
 
   const normal = (path) => { const out = []; for (const p of path.split('/')) { if (p === '..') out.pop(); else if (p && p !== '.') out.push(p); } return out.join('/'); };
-  const pattern = (path) => new RegExp(`^${path.replace(/[.+^$()|\\]/g, '\\$&').replace(/\{([^}]*)\}/g, (all, one) => `(?:${one.replace(/,/g, '|')})`).replace(/\*\*\/?|\*|\?/g, m => (m[1] === '*' ? '.*' : m === '*' ? '[^/]*' : '[^/]'))}`);
+  const pattern = (path) => safeRegex(`^${path.replace(/[.+^$()|\\]/g, '\\$&').replace(/\{([^}]*)\}/g, (all, one) => `(?:${one.replace(/,/g, '|')})`).replace(/\*\*\/?|\*|\?/g, m => (m[1] === '*' ? '.*' : m === '*' ? '[^/]*' : '[^/]'))}`);
   /** The place a resource names: '../src/Controller/', '@AcmeBundle/Resources/config/routes.yaml', '%kernel.project_dir%/src' */
   const placesOf = (resource, dir, root) => {
     const text = String(resource).replace(/^%kernel\.(?:project|root)_dir%/, (all) => (all.includes('root') ? `/${root}app` : `/${root}`));

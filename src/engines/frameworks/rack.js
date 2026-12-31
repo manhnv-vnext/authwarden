@@ -1,4 +1,5 @@
 import { getCode, isTestSource, lineAt, readText } from '../../utils/fileContext.js';
+import { safeRegex } from '../../utils/safeRegex.js';
 import { relOf } from './jsSource.js';
 import { createReporter, joinUrl } from './report.js';
 import { createRubyCaller, singular } from './rubyCaller.js';
@@ -210,7 +211,7 @@ export function scanRack(files, ctx) {
     if (/[()[\]|\\+]/.test(pattern)) {
       // A regular expression: only sure of what it does with a path that has no parameters
       if (/[:*({\\]/.test(path)) return null;
-      try { return new RegExp(pattern).test(path) ? true : false; } catch { return null; }
+      return safeRegex(pattern).test(path);
     }
     const a = tidy(pattern).split('/').filter(Boolean);
     const b = tidy(path).split('/').filter(Boolean);

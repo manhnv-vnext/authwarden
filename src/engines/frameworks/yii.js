@@ -1,4 +1,5 @@
 import { getCode, isTestSource, lineAt } from '../../utils/fileContext.js';
+import { matchesStars } from '../../utils/safeRegex.js';
 import { relOf } from './jsSource.js';
 import { createPhpCaller } from './phpCaller.js';
 import { outsideGuard } from './phpGuards.js';
@@ -27,7 +28,6 @@ const HUMHUB_RULES = { RULE_LOGGED_IN_ONLY: 'login', RULE_ADMIN_ONLY: 'admin', R
 const idOf = (name) => name.replace(/([a-z\d])([A-Z])|([A-Z])([A-Z][a-z])/g, '$1$3-$2$4').toLowerCase();
 const plural = (w) => (/[^aeiou]y$/.test(w) ? `${w.slice(0, -1)}ies` : /(?:s|x|z|ch|sh)$/.test(w) ? `${w}es` : `${w}s`);
 const pathOf = (pattern) => joinUrl(pattern.replace(/<(\w+)(?::(?:[^<>\\]|\\.)*)?>/g, '{$1}'));
-const wild = (pattern, id) => new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(id);
 
 export function scanYii(files, ctx) {
   const { route, findings } = createReporter(ctx);
@@ -191,7 +191,7 @@ export function scanYii(files, ctx) {
 
   // ── filters ──
   const names = (item) => words(item) || [];
-  const has = (list, ids) => list.some(p => p !== GAP && ids.some(id => wild(p, id)));
+  const has = (list, ids) => list.some(p => p !== GAP && ids.some(id => matchesStars(p, id)));
   /** What the rules of yii\filters\AccessControl say to somebody who has not signed in */
   const byRules = (set, a) => {
     const said = set.get('rules');
@@ -335,9 +335,9 @@ export function scanYii(files, ctx) {
     for (const name of ['__construct', 'init']) {
       const found = php.methodOf(a.cls, name);
       if (!found.method || /^(?:craft\\web|humhub\\components)\\/.test(found.cls.full)) continue;
-      const v = say(caller.handler(found.cls.file, a.cls, [], php.bodyOf(found.cls.file, found.method), a), `${found.cls.name}::${name}()`);
-      if (v?.auth === 'protected') return v;
-      other = other || v;
+      const v = caller.before(found.cls.file, a.cls, [], php.bodyOf(found.cls.file, found.method), a);
+      const said = take({ ...v, label: `${found.cls.name}::${name}()` }, 'auth check in');
+      if (said) return said;
     }
     const open = other || (a.known ? null : { auth: 'unknown', evidence: `its base class ${a.base} is not in this project` });
     if (a.method_) return say(caller.handler(a.method_.cls.file, a.cls, a.method_.method.params, php.bodyOf(a.method_.cls.file, a.method_.method), a), 'the action') || open || { auth: 'unprotected', evidence: 'no auth check found' };

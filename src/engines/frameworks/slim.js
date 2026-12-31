@@ -42,7 +42,7 @@ export function scanSlim(files, ctx) {
   const php = phpProject(files);
   const values = createPhpValues(php);
   const { follow, text, list } = values;
-  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, plain: true });
+  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, plain: true, lenient: true });
 
   const routes = [];
   const opened = new Set();

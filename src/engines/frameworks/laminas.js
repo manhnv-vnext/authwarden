@@ -1,4 +1,5 @@
 import { getCode, isTestSource, lineAt } from '../../utils/fileContext.js';
+import { matchesStars, safeRegex } from '../../utils/safeRegex.js';
 import { relOf } from './jsSource.js';
 import { createPhpCaller } from './phpCaller.js';
 import { phpProject } from './phpSource.js';
@@ -30,7 +31,7 @@ export function scanLaminas(files, ctx) {
   const php = phpProject(files.filter(f => !isTestSource(relOf(f))));
   const values = createPhpValues(php);
   const { follow, text, list } = values;
-  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, plain: true, laminas: true });
+  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, plain: true, lenient: true, laminas: true });
   const rel = (f) => relOf(f).replace(/\\/g, '/');
 
   // ── the configuration files, and what is in them ──
@@ -119,9 +120,9 @@ export function scanLaminas(files, ctx) {
     if (/deny$/i.test(said(last(at(c, key, 'protection_policy'))) || '') || /POLICY_DENY/.test(at(c, key, 'protection_policy').map(i => i.e.name || '').join())) closed = true;
     for (const g of at(c, key, 'guards').flatMap(items)) for (const rule of items(g)) {
       const guard = (g.key || '').split('\\').pop();
-      if (guard === 'RouteGuard' && rule.key) guards.push({ route: rule.key, roles: words(rule) });
-      else if (guard === 'RoutePermissionsGuard' && rule.key) guards.push({ route: rule.key, roles: words(rule).map(w => (w === '*' ? '*' : `permission ${w}`)) });
-      else if (guard === 'ControllerGuard') for (const n of words(last(at(rule, 'controller')))) guards.push({ controller: n, actions: at(rule, 'actions').flatMap(words).map(a => a?.toLowerCase()), roles: at(rule, 'roles').flatMap(words) });
+      if (guard === 'RouteGuard' && rule.key) guards.push({ kind: guard, route: rule.key, roles: words(rule) });
+      else if (guard === 'RoutePermissionsGuard' && rule.key) guards.push({ kind: guard, route: rule.key, roles: words(rule).map(w => (w === '*' ? '*' : `permission ${w}`)) });
+      else if (guard === 'ControllerGuard') for (const n of words(last(at(rule, 'controller')))) guards.push({ kind: guard, controller: n, actions: at(rule, 'actions').flatMap(words).map(a => a?.toLowerCase()), roles: at(rule, 'roles').flatMap(words) });
     }
   }
   let bjy = false;
@@ -130,21 +131,26 @@ export function scanLaminas(files, ctx) {
     for (const rule of items(g)) {
       bjy = bjy || /^(?:Route|Controller)$/.test(guard);
       const roles = at(rule, 'roles').flatMap(words);
-      if (guard === 'Route') guards.push({ route: said(last(at(rule, 'route'))), roles });
-      else if (guard === 'Controller') for (const n of at(rule, 'controller').flatMap(words)) guards.push({ controller: n, actions: at(rule, 'action').flatMap(words).map(a => a?.toLowerCase()), roles });
+      if (guard === 'Route') guards.push({ kind: guard, route: said(last(at(rule, 'route'))), roles });
+      else if (guard === 'Controller') for (const n of at(rule, 'controller').flatMap(words)) guards.push({ kind: guard, controller: n, actions: at(rule, 'action').flatMap(words).map(a => a?.toLowerCase()), roles });
     }
   }
   const byGuards = (r) => {
     let open = false;
-    for (const g of guards) {
-      if (g.route ? !new RegExp(`^${g.route.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`).test(r.name) : g.controller !== r.defaults.controller || (g.actions.length && !g.actions.includes((r.action || '').toLowerCase()))) continue;
+    let doubt = null;
+    // Every kind of guard has to agree. In LmcRbac the first rule that fits the route decides, and one for the action before one for the controller; in BjyAuthorize every rule lets more in.
+    for (const kind of new Set(guards.map(g => g.kind))) {
+      const fits = guards.filter(g => g.kind === kind && (g.route ? matchesStars(g.route.toLowerCase(), r.name.toLowerCase()) : g.controller === r.defaults.controller && (!g.actions.length || g.actions.includes((r.action || '').toLowerCase()))));
+      if (!fits.length) continue;
+      const g = fits.find(x => x.actions?.length) || fits[0];
+      const roles = /^(?:Route|Controller)$/.test(kind) ? fits.flatMap(x => x.roles) : g.roles;
       const label = `the guard for ${g.route || g.controller}`;
       // No role: LmcRbac lets nobody in, BjyAuthorize as well
-      if (g.roles.some(x => x === null || x === GAP)) return { auth: 'unknown', evidence: `${label} names roles that could not be read` };
-      if (!g.roles.some(x => GUEST.test(x))) return { auth: 'protected', evidence: `${label} asks for ${g.roles.join(' or ') || 'a role'}` };
-      open = true;
+      if (roles.some(x => GUEST.test(x || ''))) open = true;
+      else if (roles.some(x => x === null || x === GAP)) doubt = doubt || { auth: 'unknown', evidence: `${label} names roles that could not be read` };
+      else return { auth: 'protected', evidence: `${label} asks for ${roles.join(' or ') || 'a role'}` };
     }
-    return open ? { auth: 'unprotected', evidence: 'a guard lets everybody in' } : closed || bjy ? { auth: 'protected', evidence: 'the guards refuse every route that they do not name' } : null;
+    return doubt || (open ? { auth: 'unprotected', evidence: 'a guard lets everybody in' } : closed || bjy ? { auth: 'protected', evidence: 'the guards refuse every route that they do not name' } : null);
   };
 
   // ── listeners of the modules ──
@@ -246,7 +252,7 @@ export function scanLaminas(files, ctx) {
     }
     return out;
   };
-  const within = (constraint, word) => { if (!constraint) return true; try { return new RegExp(`^(?:${constraint})$`).test(word); } catch { return true; } };
+  const within = (constraint, word) => !constraint || safeRegex(`^(?:${constraint})$`).test(word) !== false;
 
   for (const r of routes) for (const t of reached(r)) {
     // [/:action] stands for many: the place is the action, not the line of the route

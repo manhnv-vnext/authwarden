@@ -21,7 +21,7 @@ export function scanMezzio(files, ctx) {
   const php = phpProject(files.filter(f => !isTestSource(relOf(f))));
   const values = createPhpValues(php);
   const { follow, text, list } = values;
-  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, plain: true });
+  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, plain: true, lenient: true });
 
   const routes = [];
   const pipes = [];

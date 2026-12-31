@@ -35,7 +35,7 @@ export function scanCakephp(files, ctx) {
   const php = phpProject(files);
   const values = createPhpValues(php);
   const { follow, text, list } = values;
-  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, plain: true, cake: true });
+  const caller = createPhpCaller(php, { extraAuth: ctx.project?.extraAuth || null, plain: true, lenient: true, cake: true });
   const usable = php.files.filter(isPhp);
   const each = (e, scope) => (e ? list(e, scope) || (text(e, scope) !== null ? [{ key: null, e, scope }] : []) : []);
   const words = (e, scope) => { const all = each(e, scope); return all.length || !e || follow(e, scope).e.k === 'arr' ? all.map(i => text(i.e, i.scope) ?? GAP) : [GAP]; };
