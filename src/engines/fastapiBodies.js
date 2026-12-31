@@ -471,7 +471,8 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
         if (isCredential(name, CREDENTIAL) || words((text.match(/alias\s*=\s*['"]?([\w-]+)/) || [])[1]?.replace(/-/g, '_')).some(w => CREDENTIAL.has(w))) st.cred.add(name);
       } else if (/\b(?:Depends|Security)\s*\(/.test(rest)) {
         const on = (rest.match(/\b(?:Depends|Security)\s*\(\s*([\w.]*)/) || [])[1];
-        if (isCredential(name, PLAIN_CREDENTIAL) || /HTTPAuthorizationCredentials/.test(rest) || hasWord(on, CARRIER)) st.cred.add(name);
+        if (isCredential(name, PLAIN_CREDENTIAL) || /HTTP(?:Authorization|Basic)Credentials/.test(rest) || hasWord(on, CARRIER)) st.cred.add(name);
+        if (/HTTPBasicCredentials/.test(rest)) (st.basic ??= []).push(name);
         else if (hasWord(on, PERSON)) st.id.add(name);
       } else if (isCredential(name, PLAIN_CREDENTIAL)) st.cred.add(name);
     }
@@ -726,6 +727,9 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     return Boolean(m && (st.django ? isDjangoUser(m[1], st) : isId(m[1], st)));
   };
 
+  /** credentials.username of HTTP Basic: anybody knows that name, only the password shows who is calling */
+  const withoutName = (text, st) => st.basic ? text.replace(new RegExp(`(?<![\\w.])(?:${st.basic.join('|')})\\.username\\b`, 'g'), '_') : text;
+
   /** 'lookup' for find_user(token), 'verify' for verify_key(token); null for anything else, also bearer(header). */
   const asks = (text, st) => {
     const t = bare(text).replace(/^await\s+/, '');
@@ -742,7 +746,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     // flask_allows: Permission(CanBanUser, identity=current_user) is true when the signed-in user may
     if ((st.view || st.flask) && PERMITS.test(`${name}(${last.args}`) && !resolve(st.file, name, st.at).some(d => d?.index !== undefined)) return verdict('verify');
     if (hasWord(name, UNRELATED) || calls.some(c => hasWord(c.callee, UNVERIFIED))) return null;
-    const args = calls.map(c => c.args).join(' , ');
+    const args = withoutName(calls.map(c => c.args).join(' , '), st);
     if (GUEST.test(args)) return null; // get_user(request, default=GUEST) finds somebody for every caller
     // load_prefs(user) may well return something for no user; find_member(user) does not
     const person = (hasWord(name, PERSON) || hasWord(name, VERIFY)) && mentions(args, new Set([...st.id].filter(n => !st.bad.has(n))));
@@ -1064,7 +1068,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     if (!m) return;
     const names = m[1].split(',').map(n => n.replace(/\*/g, '').trim()).filter(Boolean);
     const given = withoutNone(m[2]);
-    const value = given.replace(/^await\s+/, '');
+    const value = withoutName(given.replace(/^await\s+/, ''), st);
     const mixed = splitWord(value, 'or').length > 1 || splitWord(value, 'if').length > 1;
     names.forEach(n => st.filled?.delete(n));
     if (/^None$/.test(value)) return;
