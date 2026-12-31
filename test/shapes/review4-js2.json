@@ -1,0 +1,1503 @@
+[
+  {
+    "name": "js2: form token compared with the session under the name verifyToken",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "function verifyToken(req,res,next){ if(req.body._csrf !== req.session.csrf) return res.sendStatus(403); next(); }",
+        "app.post('/a', verifyToken, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "POST /a unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "js2: csrf cookie compared with a header under the name verifyToken",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const verifyToken=(req,res,next)=>{ if(!req.cookies.csrf || req.cookies.csrf !== req.headers['x-csrf-token']) return res.status(403).json({error:'Invalid token'}); next(); };",
+        "app.post('/a', verifyToken, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "POST /a unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "js2: csrf cookie compared with a header",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const doubleSubmit=(req,res,next)=>{ if(!req.cookies.csrf || req.cookies.csrf !== req.headers['x-csrf-token']) return res.status(403).json({error:'Invalid token'}); next(); };",
+        "app.post('/a', doubleSubmit, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "POST /a unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "js2: XSRF-TOKEN cookie compared with a header for the whole app",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "app.use((req,res,next)=>{ if(req.headers['x-xsrf-token'] !== req.cookies['XSRF-TOKEN']) return res.status(403).send('bad'); next(); });",
+        "app.post('/a',(q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "POST /a unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "js2: form token compared with the session for the whole app",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "app.use((req,res,next)=>{ if (req.body._csrf !== req.session.csrfToken) { return res.status(403).send('bad csrf'); } next(); });",
+        "app.post('/a',(q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "POST /a unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "js2: Fastify hook that compares a csrf cookie",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const f=require('fastify')();",
+        "f.addHook('onRequest', async (req,reply)=>{ if (req.cookies.csrf !== req.headers['x-csrf-token']) { return reply.code(403).send({e:'csrf'}); } });",
+        "f.delete('/a',async()=>1);"
+      ]
+    },
+    "result": [
+      "DELETE /a unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "js2: Hono middleware that compares a csrf cookie",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.ts": [
+        "import { Hono } from 'hono'; import { getCookie } from 'hono/cookie'; const app=new Hono();",
+        "app.use('*', async (c,next)=>{ if (getCookie(c,'csrf') !== c.req.header('x-csrf-token')) return c.json({e:'csrf'},403); await next(); });",
+        "app.delete('/a',c=>c.json(1));"
+      ]
+    },
+    "result": [
+      "DELETE /a unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "js2: Koa middleware that compares a csrf cookie",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const Koa=require('koa');const Router=require('@koa/router');const app=new Koa();const router=new Router();",
+        "app.use(async (ctx,next)=>{ if (ctx.cookies.get('csrf') !== ctx.get('x-csrf-token')) { ctx.throw(403,'csrf'); } await next(); });",
+        "router.get('/a',ctx=>{ctx.body=1}); app.use(router.routes());"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: Origin header compared with a setting",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "app.use((req,res,next)=>{ if(req.headers.origin !== process.env.APP_ORIGIN) return res.status(403).end(); next(); });",
+        "app.get('/a', (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: Host header compared with a setting",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "app.use((req,res,next)=>{ if(req.headers.host !== process.env.HOST) return res.status(403).end(); next(); });",
+        "app.get('/a', (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: site looked up by the Host header",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "app.use(async (req,res,next)=>{ const site = await Site.findOne({ domain: req.headers.host }); if (!site) return res.status(403).send('Unknown site'); req.site = site; next(); });",
+        "app.get('/a',(q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: tenant looked up by a header",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const requireTenant=async(req,res,next)=>{ const tenant=await db.tenant.findUnique({where:{slug:req.headers['x-tenant']}}); if(!tenant) return res.status(403).end(); req.tenant=tenant; next(); };",
+        "app.get('/a', requireTenant, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: Fastify hook that looks up a tenant by a header",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const f=require('fastify')();",
+        "f.addHook('onRequest', async (req,reply)=>{ const tenant=await tenants.find(req.headers['x-tenant']); if(!tenant) { return reply.code(404).send({e:'tenant'}); } req.tenant=tenant; });",
+        "f.delete('/a',async()=>1);"
+      ]
+    },
+    "result": [
+      "DELETE /a unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "js2: organisation looked up by a header",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "app.use(async(req,res,next)=>{ const org=await orgs.bySlug(req.headers['x-org']); if(!org) return res.status(403).json({e:'unknown org'}); req.org=org; next(); });",
+        "app.get('/a', (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: only a captcha flag in the session",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const human=(req,res,next)=>{ if(!req.session.captchaPassed) return res.status(403).end(); next(); };",
+        "app.post('/a', human, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "POST /a unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "js2: only asks for a session object",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "function requireAuth(req,res,next){ if(!req.session) return res.sendStatus(401); next(); }",
+        "app.use(require('express-session')({secret:'x'}));",
+        "app.get('/a', requireAuth, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: only asks for a session object, positive form",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const isLoggedIn=(req,res,next)=>{ if(req.session) { next(); } else { res.status(401).end(); } };",
+        "app.get('/a', isLoggedIn, (req,res)=>{ res.json(1); });"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: only asks for a session id",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const isLoggedIn=(req,res,next)=>{ if(!req.sessionID) return res.status(401).end(); next(); };",
+        "app.get('/a', isLoggedIn, (req,res)=>{ res.json(1); });"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: twin: asks for the user id in the session",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const requireAuth=(req,res,next)=>{ if(!req.session.userId) return next(new ApiError(401,'x')); next(); };",
+        "app.get('/a', requireAuth, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: next(new AppError()) without a user",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const g=(req,res,next)=>{ if(!req.user) return next(new AppError('Login first',401)); next(); };",
+        "app.get('/a', g, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: next(new UnauthorizedError()) without a user",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const g=(req,res,next)=>{ if(!req.user) return next(new UnauthorizedError()); next(); };",
+        "app.get('/a', g, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: next(createError(401)) without a user",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const g=(req,res,next)=>{ if(!req.user) { return next(createError(401)); } return next(); };",
+        "app.get('/a', g, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: next(new AppError()) without a token, then jwt.verify",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const protect=async (req,res,next)=>{ const token = req.cookies.t; if (!token) return next(new AppError('no', 401)); req.user = jwt.verify(token, process.env.S); next(); };",
+        "app.get('/a', protect, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: next(new AppError()) without a token, then jwt.verify and a lookup",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const protect=async (req,res,next)=>{",
+        "  const token = req.cookies.t;",
+        "  if (!token) return next(new AppError('You are not logged in!', 401));",
+        "  const d = jwt.verify(token, process.env.S);",
+        "  req.user = await User.findById(d.id);",
+        "  next();",
+        "};",
+        "app.get('/a', protect, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: requireRole(...roles) asks for the role of the caller",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const requireRole=(...roles)=>(req,res,next)=>{ if(!roles.includes(req.user?.role)) return res.status(403).end(); next(); };",
+        "app.get('/a', requireRole('admin'), (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: requireRole(role) compares the role of the caller",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const requireRole=(r)=>(req,res,next)=>{ if(req.user.role !== r) return res.status(403).end(); next(); };",
+        "app.get('/a', requireRole('admin'), (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: twin: requireRole() without a role lets everyone pass",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const requireRole=(...roles)=>(req,res,next)=>{ if(roles.length && !roles.includes(req.user?.role)) return res.sendStatus(403); next(); };",
+        "app.get('/a', requireRole(), (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: verifyIdToken().then(next).catch(401)",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "function auth(req, res, next) {",
+        "  admin.auth().verifyIdToken(req.headers.authorization).then((p) => { req.user = p; next(); }).catch(() => res.sendStatus(401));",
+        "}",
+        "app.get('/t', auth, (req, res) => res.json({}));"
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "js2: verifyIdToken().then(next).catch({ 401 })",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "function auth(req, res, next) {",
+        "  admin.auth().verifyIdToken(req.headers.authorization).then((p) => { req.user = p; next(); }).catch(() => { res.sendStatus(401); });",
+        "}",
+        "app.get('/t', auth, (req, res) => res.json({}));"
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "js2: verifyIdToken().then(next, 401)",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "function auth(req,res,next){ admin.auth().verifyIdToken(req.headers.authorization).then(u=>{ req.user=u; next(); }, ()=>res.sendStatus(401)); }",
+        "app.get('/a', auth, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: mounted middleware that skips req.path /login",
+    "want": "mixed",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "app.use('/api', (req,res,next)=>{ if(req.path === '/login') return next(); if(!req.user) return res.sendStatus(401); next(); });",
+        "app.post('/api/login', (q,r)=>r.json(1)); app.get('/api/b', (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /api/b protected",
+      "POST /api/login unprotected",
+      "AUTH-006 HIGH LOW"
+    ]
+  },
+  {
+    "name": "js2: mounted middleware that skips a list of req.path",
+    "want": "mixed",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const OPEN=['/login','/health'];",
+        "app.use('/api', (req,res,next)=>{ if(OPEN.includes(req.path)) return next(); if(!req.user) return res.sendStatus(401); next(); });",
+        "app.post('/api/login', (q,r)=>r.json(1)); app.get('/api/b', (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /api/b protected",
+      "POST /api/login unprotected",
+      "AUTH-006 HIGH LOW"
+    ]
+  },
+  {
+    "name": "js2: router.use that skips req.path /login",
+    "want": "mixed",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')(); const router=require('express').Router();",
+        "router.use((req,res,next)=>{ if(req.path === '/login') return next(); if(!req.user) return res.sendStatus(401); next(); });",
+        "router.post('/login', (q,r)=>r.json(1)); router.get('/b', (q,r)=>r.json(1)); app.use('/api',router);"
+      ]
+    },
+    "result": [
+      "GET /api/b protected",
+      "POST /api/login unprotected",
+      "AUTH-006 HIGH LOW"
+    ]
+  },
+  {
+    "name": "js2: mounted guard by name that skips a req.path prefix",
+    "want": "mixed",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "app.use('/api', requireAuth);",
+        "function requireAuth(req,res,next){ if(req.path.startsWith('/public')) return next(); if(!req.user) return res.sendStatus(401); next(); }",
+        "app.get('/api/public/a', (q,r)=>r.json(1)); app.get('/api/b', (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /api/b protected",
+      "GET /api/public/a unprotected"
+    ]
+  },
+  {
+    "name": "js2: requireAuth of an exported object lets everyone pass",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const {requireAuth}=require('./auth'); app.get('/a',requireAuth,(q,r)=>r.json(1));"
+      ],
+      "auth.js": [
+        "const mw={ requireAuth:(req,res,next)=>next() };",
+        "module.exports=mw;"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: requireAuth of a made object lets everyone pass",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const {requireAuth}=require('./auth');",
+        "app.get('/a', requireAuth, (q,r)=>r.json(1));"
+      ],
+      "auth.js": [
+        "function make(){ return { requireAuth:(req,res,next)=>next() }; }",
+        "module.exports = make();"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: requireAuth of a file that has no code",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const {requireAuth}=require('./auth');",
+        "app.get('/a', requireAuth, (q,r)=>r.json(1));"
+      ],
+      "auth.js": [
+        "// TODO"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: requireAuth exported under a condition",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "import express from 'express'; import { requireAuth } from './auth.js'; const app=express();",
+        "app.get('/a', requireAuth, (q,r)=>r.json(1));"
+      ],
+      "auth.js": [
+        "const real=(req,res,next)=>{ if(!req.user) return res.sendStatus(401); next(); };",
+        "export const requireAuth = process.env.NO_AUTH ? (req,res,next)=>next() : real;"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: auth() of Auth.js without await",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/api/x/route.ts": [
+        "import { auth } from '@/auth';",
+        "export async function POST() { const s = auth(); if (!s) return new Response(null,{status:401}); await db.x.create({}); return Response.json(1); }"
+      ]
+    },
+    "result": [
+      "POST /api/x unknown",
+      "AUTH-002 HIGH LOW"
+    ]
+  },
+  {
+    "name": "js2: getServerSession() without await",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/api/x/route.ts": [
+        "import { getServerSession } from 'next-auth';",
+        "export async function GET() { const session = getServerSession(authOptions); if (!session) { return Response.json({ error: 'x' }, { status: 401 }); } return Response.json(await db.x.findMany()); }"
+      ]
+    },
+    "result": [
+      "GET /api/x unknown"
+    ]
+  },
+  {
+    "name": "js2: getSession() of Better Auth without await",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.ts": [
+        "import { auth } from './auth'; const app=require('express')();",
+        "app.get('/a', async (req,res)=>{ const s = auth.api.getSession({ headers: req.headers }); if (!s) return res.status(401).end(); res.json(1); });"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: auth() of Clerk is always an object",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/api/x/route.ts": [
+        "import { auth } from '@clerk/nextjs/server';",
+        "export async function GET() { const user = await auth(); if (!user) return new Response(null,{status:401}); return Response.json(1); }"
+      ]
+    },
+    "result": [
+      "GET /api/x unknown"
+    ]
+  },
+  {
+    "name": "js2: data of Supabase getUser() is always an object",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/api/x/route.ts": [
+        "import { createClient } from '@/lib/s';",
+        "export async function GET() { const sb = await createClient(); const { data } = await sb.auth.getUser(); if (!data) return new Response(null,{status:401}); return Response.json(1); }"
+      ]
+    },
+    "result": [
+      "GET /api/x unknown"
+    ]
+  },
+  {
+    "name": "js2: getUserSession() of Nuxt is always an object",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "server/api/x.get.ts": [
+        "export default defineEventHandler(async (event) => { const session = await getUserSession(event); if (!session) throw createError({ statusCode: 401 }); return db.all(); });"
+      ]
+    },
+    "result": [
+      "GET /api/x unknown"
+    ]
+  },
+  {
+    "name": "js2: getSession() of Remix is always an object",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/routes/x.tsx": [
+        "import { json } from '@remix-run/node'; import { getSession } from '~/sessions'; export const loader = async ({request}) => { const s = await getSession(request.headers.get('Cookie')); if (!s) throw new Response(null,{status:401}); return json(await db.all()); };"
+      ],
+      "app/sessions.ts": [
+        "import { createCookieSessionStorage } from '@remix-run/node'; export const { getSession, commitSession } = createCookieSessionStorage({});"
+      ]
+    },
+    "result": [
+      "GET /x unknown"
+    ]
+  },
+  {
+    "name": "js2: cached validateRequest() gives user or null",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import { validateRequest } from '@/lib/auth'; import { redirect } from 'next/navigation';",
+        "export async function save(fd: FormData) { const { user } = await validateRequest(); if (!user) return redirect('/login'); await db.x.update({}); }"
+      ],
+      "lib/auth.ts": [
+        "import { cache } from 'react'; import { cookies } from 'next/headers'; import { lucia } from './l';",
+        "export const validateRequest = cache(async () => { const id = (await cookies()).get(lucia.sessionCookieName)?.value ?? null; if (!id) return { user: null, session: null }; const result = await lucia.validateSession(id); return result; });"
+      ]
+    },
+    "result": [
+      "ACTION save() protected"
+    ]
+  },
+  {
+    "name": "js2: expressjwt as jwt with unless",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const {expressjwt:jwt}=require('express-jwt'); app.use(jwt({secret:process.env.S,algorithms:['HS256']}).unless({path:['/token']}));",
+        "app.get('/a',(q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: expressjwt as jwt on a path",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const {expressjwt:jwt}=require('express-jwt'); app.use('/a', jwt({secret:process.env.S,algorithms:['HS256']}));",
+        "app.get('/a',(q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: express-jwt as a function with unless",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const jwt=require('express-jwt'); app.use(jwt({secret:process.env.S,algorithms:['HS256']}).unless({path:['/token']}));",
+        "app.get('/a',(q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: expressjwt as jwt in the route",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const {expressjwt:jwt}=require('express-jwt');",
+        "app.get('/a',jwt({secret:'x',algorithms:['HS256']}),(q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: twin: expressjwt as jwt with credentialsRequired false",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const {expressjwt:jwt}=require('express-jwt');",
+        "app.get('/a',jwt({secret:'x',algorithms:['HS256'],credentialsRequired:false}),(q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: expressjwt with a regex for the start of a path in unless",
+    "want": "mixed",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const {expressjwt}=require('express-jwt'); app.use(expressjwt({secret:process.env.S,algorithms:['HS256']}).unless({path:['/token',/^\\/pub\\//]}));",
+        "app.get('/pub/x',(q,r)=>r.json(1));",
+        "app.get('/a',(q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected",
+      "GET /pub/x unprotected"
+    ]
+  },
+  {
+    "name": "js2: twin: expressjwt with a regex in unless that is not read",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const {expressjwt}=require('express-jwt'); app.use(expressjwt({secret:process.env.S,algorithms:['HS256']}).unless({path:[/pub|a/]}));",
+        "app.get('/pub/x',(q,r)=>r.json(1));",
+        "app.get('/a',(q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unknown",
+      "GET /pub/x unknown"
+    ]
+  },
+  {
+    "name": "js2: koa-jwt with a regex in unless",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const Koa=require('koa');const Router=require('@koa/router');const jwt=require('koa-jwt');const app=new Koa();const router=new Router();",
+        "router.get('/b', async (ctx,next)=>{ if(!ctx.state.user) ctx.throw(401,'login'); await next(); }, ctx=>{ctx.body=1});",
+        "app.use(jwt({ secret: process.env.S }).unless({ path: [/^\\/public/] }));",
+        "router.get('/api/a', ctx=>{ctx.body=1});",
+        "app.use(router.routes()).use(router.allowedMethods());"
+      ]
+    },
+    "result": [
+      "GET /api/a protected",
+      "GET /b protected"
+    ]
+  },
+  {
+    "name": "js2: destructured user of req",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "app.get('/a', (req,res)=>{ const {user}=req; if(!user) return res.status(401).end(); res.json(user); });"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: destructured userId of req.session",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "app.get('/a', (req,res)=>{ const {userId}=req.session; if(!userId) return res.status(401).json({}); res.json(1); });"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: res.locals.user in the handler",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "app.get('/a', (req,res)=>{ if(!res.locals.user) return res.status(401).json({}); res.json(1); });"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: res.locals.session in the handler",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "app.get('/a', (req,res)=>{ if(!res.locals.session) return res.redirect('/login'); res.json(1); });"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: twin: destructured user of the query",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "app.get('/a', (req,res)=>{ const {user}=req.query; if(!user) return res.status(401).end(); res.json(user); });"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: twin: destructured cart of the session",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "app.get('/a', (req,res)=>{ const {cart}=req.session; if(!cart) return res.status(401).end(); res.json(1); });"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: twin: res.locals.tenant in the handler",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "app.get('/a', (req,res)=>{ if(!res.locals.tenant) return res.status(401).end(); res.json(1); });"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: handler in withUser() that refuses",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const withUser=h=>async(req,res)=>{ if(!req.user) return res.status(401).end(); return h(req,res); };",
+        "app.get('/a', withUser((q,r)=>r.json(1)));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: handler kept in a constant made by withUser()",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const withUser=h=>async(req,res)=>{ if(!req.user) return res.status(401).end(); return h(req,res); };",
+        "const list=withUser(async (q,r)=>r.json(1));",
+        "app.get('/a', list);"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: twin: withUser() that only logs a guest",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const withUser=h=>async(req,res)=>{ if(!req.user) console.log('guest'); return h(req,res); };",
+        "app.get('/a', withUser((q,r)=>r.json(1)));"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: twin: withUser() that refuses only when asked to",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const withUser=(h,opt)=>async(req,res)=>{ if(!req.user && opt.required) return res.status(401).end(); return h(req,res); };",
+        "app.get('/a', withUser((q,r)=>r.json(1),{required:false}));"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: twin: wrapper that asks for a tenant header",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const withTenant=h=>async(req,res)=>{ if(!req.headers['x-tenant']) return res.status(401).end(); return h(req,res); };",
+        "app.get('/a', withTenant((q,r)=>r.json(1)));"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: CognitoJwtVerifier in the handler",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "import express from 'express'; import { CognitoJwtVerifier } from 'aws-jwt-verify';",
+        "const verifier = CognitoJwtVerifier.create({ userPoolId: 'x', tokenUse: 'access', clientId: 'y' });",
+        "const app = express();",
+        "app.get('/x', async (req, res) => {",
+        "  try {",
+        "    const payload = await verifier.verify(req.header('authorization'));",
+        "    res.json({ sub: payload.sub });",
+        "  } catch { res.status(401).json({ e: 1 }); }",
+        "});"
+      ]
+    },
+    "result": [
+      "GET /x protected"
+    ]
+  },
+  {
+    "name": "js2: twin: captcha verifier in the handler",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "const captchaVerifier=require('./c');",
+        "app.get('/a', async (req,res)=>{ try { await captchaVerifier.verify(req.body.token); res.json(1);} catch(e){ res.status(401).end(); } });"
+      ]
+    },
+    "result": [
+      "GET /a unprotected"
+    ]
+  },
+  {
+    "name": "js2: jwt.verify with a callback in the handler",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')(); const jwt=require('jsonwebtoken');",
+        "app.get('/a', (req,res)=>{ jwt.verify(req.headers.token, 'k', (err, data)=>{ if(err){ res.sendStatus(403); } else { res.json({data}); } }); });"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: token read with atob",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();",
+        "function verifyToken(t){ try { return JSON.parse(atob(t.split('.')[1])); } catch { return null; } }",
+        "function requireAuth(req,res,next){ const u = verifyToken(req.cookies.t); if(!u) return res.sendStatus(401); req.user=u; next(); }",
+        "app.get('/a', requireAuth, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: token read with decodeJwt in a Next.js handler",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/api/x/route.ts": [
+        "import { getUser } from '@/lib/u';",
+        "export async function GET() { const user = await getUser(); if (!user) return new Response('no', { status: 401 }); return Response.json(1); }"
+      ],
+      "lib/u.ts": [
+        "import { cookies } from 'next/headers'; import { decodeJwt } from 'jose';",
+        "export async function getUser() { const t=(await cookies()).get('t')?.value; return t ? decodeJwt(t) : null; }"
+      ]
+    },
+    "result": [
+      "GET /api/x unknown"
+    ]
+  },
+  {
+    "name": "js2: jwt.verify that accepts the algorithm none",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "function requireAuth(req,res,next){ try { req.user = jwt.verify(req.cookies.t, null, {algorithms:['none']}); next(); } catch(e){ res.sendStatus(401); } }",
+        "app.get('/a', requireAuth, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: promisify(jwt.verify) that is awaited",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const { promisify } = require('util');const jwt = require('jsonwebtoken');",
+        "const chk = async (req, res, next) => {",
+        "  const decoded = await promisify(jwt.verify)(req.cookies.jwt, process.env.JWT_SECRET);",
+        "  req.user = decoded; next();",
+        "};",
+        "app.get('/a', chk, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: promisify(jwt.verify) in try and catch",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app=require('express')();const jwt=require('jsonwebtoken');",
+        "const {promisify}=require('util'); const requireAuth=async(req,res,next)=>{ try { req.user=await promisify(jwt.verify)(req.cookies.t, process.env.S); return next(); } catch(e) { return next(new AppError('x',401)); } };",
+        "app.get('/a', requireAuth, (q,r)=>r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: Nest interceptor that is only known by its name",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "c.ts": [
+        "import { Controller, Get, UseInterceptors } from '@nestjs/common';",
+        "@Controller('c') @UseInterceptors(AuthInterceptor) export class C { @Get() a(){ return 1; } }"
+      ]
+    },
+    "result": [
+      "GET /c unknown"
+    ]
+  },
+  {
+    "name": "js2: Nest guard that returns the user id of the session",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "c.ts": [
+        "import { Controller, Get, UseGuards, CanActivate, ExecutionContext } from '@nestjs/common';",
+        "export class SignedIn implements CanActivate { canActivate(context: ExecutionContext) { const request = context.switchToHttp().getRequest(); return !!request.session.userId; } }",
+        "@Controller('cats') @UseGuards(SignedIn) export class C { @Get() all() { return []; } }"
+      ]
+    },
+    "result": [
+      "GET /cats protected"
+    ]
+  },
+  {
+    "name": "js2: SvelteKit sequence of two hooks",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "src/hooks.server.ts": [
+        "import { redirect, type Handle } from '@sveltejs/kit'; import { sequence } from '@sveltejs/kit/hooks';",
+        "const authentication: Handle = async ({ event, resolve }) => { event.locals.user = await getUser(event.cookies.get('sid')); return resolve(event); };",
+        "const authorization: Handle = async ({ event, resolve }) => { if (!event.locals.user) { redirect(303, '/login'); } return resolve(event); };",
+        "export const handle = sequence(authentication, authorization);"
+      ],
+      "src/routes/api/x/+server.ts": [
+        "import { json } from '@sveltejs/kit'; export const GET = async () => json(1);"
+      ]
+    },
+    "result": [
+      "GET /api/x protected"
+    ]
+  },
+  {
+    "name": "js2: typed arrow in a Fastify plugin file, passed on with done()",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "auth.ts": [
+        "export const verifyAuth =",
+        "  (modes: string[], options: { org: boolean } = { org: true }) =>",
+        "  <TReq extends FastifyRequest, TRes extends FastifyReply>(req: TReq, _res: TRes, done: Done) => {",
+        "    if (req.readOnly && req.method !== \"GET\") {",
+        "      return done();",
+        "    }",
+        "    if (!req.auth) throw new UnauthorizedError({ message: \"Token missing\" });",
+        "    done();",
+        "  };"
+      ],
+      "app.ts": [
+        "import Fastify from \"fastify\";",
+        "import { verifyAuth } from \"./auth\";",
+        "const app = Fastify();",
+        "app.decorateRequest(\"readOnly\", Boolean(options.readOnly));",
+        "app.get(\"/a\", { onRequest: verifyAuth([\"jwt\"]) }, async () => 1);"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: twin: typed arrow that lets a request pass by a header",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "auth.ts": [
+        "export const verifyAuth =",
+        "  (modes: string[]) =>",
+        "  <TReq extends FastifyRequest, TRes extends FastifyReply>(req: TReq, _res: TRes, done: Done) => {",
+        "    if (req.headers[\"x-debug\"]) return done();",
+        "    if (!req.auth) throw new UnauthorizedError({ message: \"Token missing\" });",
+        "    done();",
+        "  };"
+      ],
+      "app.ts": [
+        "import Fastify from \"fastify\";",
+        "import { verifyAuth } from \"./auth\";",
+        "const app = Fastify();",
+        "app.get(\"/a\", { onRequest: verifyAuth([\"jwt\"]) }, async () => 1);"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: guard behind a getter export, with the record of an API key",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "auth/index.js": [
+        "module.exports = {",
+        "  get authorize() { return require('./authorize'); }",
+        "};"
+      ],
+      "auth/authorize.js": [
+        "exports.authorizeApi = function (req, res, next) {",
+        "  const hasUser = req.user && req.user.id;",
+        "  const hasKey = req.api_key && req.api_key.id;",
+        "  if (hasUser || hasKey) return next();",
+        "  return next(new errors.NoPermissionError({ message: 'no' }));",
+        "};"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "const auth = require('./auth');",
+        "app.get('/a', auth.authorize.authorizeApi, (q, r) => r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  },
+  {
+    "name": "js2: twin: guard behind a getter export that only looks at a tenant",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "auth/index.js": [
+        "module.exports = {",
+        "  get authorize() { return require('./authorize'); }",
+        "};"
+      ],
+      "auth/authorize.js": [
+        "exports.authorizeApi = function (req, res, next) {",
+        "  const hasUser = req.user && req.user.id;",
+        "  const hasKey = req.api_key && req.api_key.id;",
+        "  if (req.tenant) return next();",
+        "  return next(new errors.NoPermissionError({ message: 'no' }));",
+        "};"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "const auth = require('./auth');",
+        "app.get('/a', auth.authorize.authorizeApi, (q, r) => r.json(1));"
+      ]
+    },
+    "result": [
+      "GET /a unknown"
+    ]
+  },
+  {
+    "name": "js2: session.email of the caller",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "app.get('/a', checkAuth, (q, r) => r.json(1));",
+        "function checkAuth(req, res, next) {",
+        "  if (!req.session.email) res.status(401).send('sign in');",
+        "  else next();",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /a protected"
+    ]
+  }
+]
