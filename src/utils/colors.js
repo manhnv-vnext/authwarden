@@ -43,3 +43,7 @@ export const colors = {
 };
 
 export const badge = (text, bgFn, fgFn = colors.bold) => fgFn(bgFn(` ${text} `));
+
+/** Text of the scanned code: no control characters or line breaks, so that it can neither colour nor command anything. */
+// eslint-disable-next-line no-control-regex
+export const plain = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+/g, ' ');

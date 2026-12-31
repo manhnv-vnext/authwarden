@@ -129,6 +129,9 @@ export function walkDirectory(targetDir, options = {}) {
   // In untrusted mode the repository does not get to choose what is skipped
   const gitignoreRules = options.untrusted ? [] : loadGitignoreRules(options.gitignoreFrom || root);
 
+  // Exact paths that are no part of what is compared: submodules, files that git ignores
+  const foreign = options.foreign || new Set();
+
   function recurse(currentPath) {
     let entries;
     try {
@@ -140,6 +143,7 @@ export function walkDirectory(targetDir, options = {}) {
     for (const entry of entries) {
       const fullPath = path.join(currentPath, entry.name);
       const relativePath = path.relative(root, fullPath);
+      if (foreign.has(relativePath.replace(/\\/g, '/'))) continue;
 
       if (entry.isDirectory()) {
         // "env" is skipped as a Python virtualenv only when it is one: config/env/ holds real settings

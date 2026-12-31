@@ -1,12 +1,13 @@
 import fs from 'fs';
 import path from 'path';
-import { runScan } from './index.js';
 import { isPublicByDesign } from './engines/apiAuthScanner.js';
 import { diffRoutes, lostRequirements } from './routes/diff.js';
-import { colors } from './utils/colors.js';
-import { loadConfig } from './utils/config.js';
+import { compareWithRef } from './routes/compare.js';
+import { emptiedGuards } from './routes/guards.js';
+import { getRule } from './rules/catalog.js';
+import { colors, plain } from './utils/colors.js';
 import { isTestSource } from './utils/fileContext.js';
-import { changedSince, createRefSnapshot, createStagedSnapshot, findGateBase } from './utils/git.js';
+import { findGateBase } from './utils/git.js';
 
 /**
  * `authwarden gate`: does this change make access worse? Yes (1), no (0) or could not be told (2).
@@ -14,8 +15,9 @@ import { changedSince, createRefSnapshot, createStagedSnapshot, findGateBase } f
  * It blocks for three reasons and has no settings for them:
  *   1. a route lost its check, or no longer asks for a role, permission, scope or policy
  *   2. a new route that changes data or administers something, and nothing checks the caller
- *   3. a new finding that is grave and exact, such as a live key
- * What was there before never blocks, and neither does what could not be judged.
+ *   3. a new finding that is grave and exact, such as a live key, or grave by a rule of the project's own
+ * What was there before never blocks, and neither does what could not be judged. But where a check was seen
+ * before and cannot be shown any more, the answer says so in a line of its own.
  */
 
 const OPEN_ROUTE = new Set(['AUTH-001', 'AUTH-002', 'AUTH-004', 'AUTH-008']);
@@ -35,8 +37,8 @@ const lostGuard = (d) => d.change === 'auth-unclear' && d.before.auth === 'prote
 const notForGate = (f) => Boolean(f.package) ||
   (isTestSource(f.file) && (!f.ruleId.startsWith('SEC-') || f.ruleId === 'SEC-008'));
 
-/** What of `after` blocks, compared with `before`. Both are results of runScan(). */
-export function judgeChange(before, after) {
+/** What of `after` blocks, compared with `before`. Both are results of runScan(); `emptied` is what emptiedGuards() found. */
+export function judgeChange(before, after, emptied = () => []) {
   const problems = [];
   const at = new Set();
   const block = (p) => {
@@ -47,6 +49,13 @@ export function judgeChange(before, after) {
   const changes = diffRoutes(before.routes, after.routes);
   let acceptedCount = 0;
   let signIn = 0;
+  let faded = changes.filter(d => d.change === 'auth-unclear' && d.before.auth === 'protected' && !lostGuard(d) && !accepted.has(`${d.file}:${d.line}`));
+  const fadedCount = faded.length;
+  for (const g of emptied(faded)) {
+    faded = faded.filter(d => !g.routes.includes(d));
+    if (g.accepted) { acceptedCount++; continue; }
+    block({ file: g.file, line: g.line, what: `${g.name} turns nobody away any more`, why: `it is in front of ${g.routes.length} route${g.routes.length > 1 ? 's' : ''}, such as ${g.routes[0].method} ${g.routes[0].path}` });
+  }
   for (const d of changes) {
     if (d.change !== 'auth-removed' && d.change !== 'access-widened' && !lostGuard(d)) continue;
     if (accepted.has(`${d.file}:${d.line}`)) { acceptedCount++; continue; }
@@ -66,17 +75,14 @@ export function judgeChange(before, after) {
     if (notForGate(f)) continue;
     const left = known.get(keyOf(f)) || 0;
     if (left) { known.set(keyOf(f), left - 1); continue; }
-    if (OPEN_ROUTE.has(f.ruleId) ? f.confidence === 'LOW' : !(GRAVE.has(f.severity) && f.confidence === 'HIGH')) continue;
+    if (OPEN_ROUTE.has(f.ruleId) ? f.confidence === 'LOW' : !(GRAVE.has(f.severity) && (f.confidence === 'HIGH' || !getRule(f.ruleId)))) continue;
     block({ file: f.file, line: f.line, what: `new: ${f.title}`, why: f.remediation || f.description });
   }
 
-  const unclear = changes.filter(d => (d.change === 'auth-unclear' && !lostGuard(d)) || (d.change === 'added-open' && d.after.auth === 'unknown')).length + signIn;
-  return { problems, unclear, accepted: acceptedCount, gone: changes.filter(d => d.change === 'removed').length };
+  const unclear = changes.filter(d => (d.change === 'auth-unclear' && !lostGuard(d)) || (d.change === 'added-open' && d.after.auth === 'unknown')).length - fadedCount + signIn;
+  return { problems, unclear, faded, accepted: acceptedCount, gone: changes.filter(d => d.change === 'removed').length };
 }
 
-/** Text of the scanned code: no control characters, so that it can neither colour nor command anything. */
-// eslint-disable-next-line no-control-regex
-const plain = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ');
 const inCommand = (text) => plain(text).replace(/%/g, '%25');
 const inProperty = (text) => inCommand(text).replace(/:/g, '%3A').replace(/,/g, '%2C');
 const inMarkdown = (text) => '`' + plain(text).replace(/`/g, "'") + '`';
@@ -84,7 +90,7 @@ const inMarkdown = (text) => '`' + plain(text).replace(/`/g, "'") + '`';
 export async function runGate(targetDir, { base = null, staged = false, untrusted = false } = {}) {
   const started = Date.now();
   const stop = (why) => {
-    console.error(colors.red(`AuthWarden gate: COULD NOT COMPARE. ${why}`));
+    console.error(colors.red(`AuthWarden gate: COULD NOT COMPARE. ${plain(why)}`));
     return 2;
   };
   const from = findGateBase(targetDir, staged ? 'HEAD' : base);
@@ -94,48 +100,24 @@ export async function runGate(targetDir, { base = null, staged = false, untruste
     return 0;
   }
 
-  let now = null;
-  let snapshot = null;
   try {
-    if (staged) {
-      now = createStagedSnapshot(targetDir);
-      if (!now) return stop('The staged files could not be read.');
-      if (!now.scanDir) {
-        console.log(colors.green('AuthWarden gate: PASSED, nothing is staged.'));
-        return 0;
-      }
+    const { error, nothing, before, after, commit, textsBefore, textsAfter } = await compareWithRef(targetDir, from.ref, { staged, untrusted });
+    if (error) return stop(error);
+    if (nothing) {
+      console.log(colors.green('AuthWarden gate: PASSED, nothing is staged.'));
+      return 0;
     }
-    snapshot = createRefSnapshot(targetDir, from.ref);
-    if (snapshot.error) return stop(`${snapshot.error}.`);
-
-    // The settings are those of the base: a change cannot loosen the gate it has to pass
-    const config = untrusted ? {} : loadConfig(snapshot.scanDir, { otherwise: snapshot.root }).config;
-    const options = {
-      untrusted, authIdentifiers: config.authIdentifiers || [], ignoreRules: config.ignoreRules || [],
-      ignorePaths: config.ignorePaths || [], allowSecrets: config.allowSecrets || [],
-      gitignoreFrom: snapshot.scanDir, lookInto: changedSince(targetDir, snapshot.commit, { staged })
-    };
-    const before = await runScan(snapshot.scanDir, options);
-    const after = await runScan(now ? now.scanDir : targetDir, options);
-
-    // Routes that a crash has hidden must not look like routes that are fine
-    const unread = after.unread.filter(e => !before.unread.includes(e));
-    if (unread.length) return stop(`The routes of ${unread.join(', ')} could not be read any more. Please open an issue.`);
-
-    const result = judgeChange(before, after);
-    report(result, { since: `${from.ref} (${snapshot.commit.slice(0, 7)})`, total: after.routes.length, ms: Date.now() - started });
+    const result = judgeChange(before, after, (faded) => emptiedGuards(faded, textsBefore, textsAfter, untrusted));
+    report(result, { base: from.ref, since: `${from.ref} (${commit.slice(0, 7)})`, total: after.routes.length, ms: Date.now() - started });
     return result.problems.length ? 1 : 0;
   } catch (err) {
     return stop(err.message);
-  } finally {
-    snapshot?.cleanup?.();
-    now?.cleanup();
   }
 }
 
 const HOW_TO_ACCEPT = 'Meant to be like this? Say so on that line: authwarden-ignore: <reason>';
 
-function report({ problems, unclear, accepted, gone }, { since, total, ms }) {
+function report({ problems, unclear, faded, accepted, gone }, { base, since, total, ms }) {
   const n = problems.length;
   console.log(n
     ? colors.red(colors.bold(`AuthWarden gate: BLOCKED, ${n} problem${n > 1 ? 's' : ''} in this change`))
@@ -147,6 +129,17 @@ function report({ problems, unclear, accepted, gone }, { since, total, ms }) {
     console.log(colors.gray(`    ${plain(p.why)}`));
   }
   if (n) console.log(`\n  ${HOW_TO_ACCEPT}`);
+  const look = faded.length && `LOOK AT THIS: ${faded.length} route${faded.length > 1 ? 's' : ''} had a check that can no longer be shown`;
+  const list = faded.slice(0, 5).map(d => ({ ...d, what: `${d.method} ${d.path}`, why: `before: ${d.before.evidence}. Now: ${d.after.evidence}` }));
+  const rest = faded.length > list.length ? `and ${faded.length - list.length} more: authwarden routes --diff ${plain(base)}` : null;
+  if (look) {
+    console.log(`\n  ${colors.yellow(colors.bold(look))}`);
+    for (const d of list) {
+      console.log(`    ${plain(d.what)}  ${colors.gray(`${plain(d.file)}:${d.line}`)}`);
+      console.log(colors.gray(`      ${plain(d.why)}`));
+    }
+    if (rest) console.log(`    ${rest}`);
+  }
   const notes = [
     unclear && `${unclear} new or changed route${unclear > 1 ? 's' : ''} could not be judged; "authwarden routes" lists them`,
     gone && `${gone} route${gone > 1 ? 's are' : ' is'} no longer there`,
@@ -156,10 +149,12 @@ function report({ problems, unclear, accepted, gone }, { since, total, ms }) {
 
   if (process.env.GITHUB_ACTIONS === 'true') {
     for (const p of problems) console.log(`::error file=${inProperty(p.file)},line=${p.line},title=AuthWarden::${inCommand(`${p.what}. ${p.why}`)}`);
+    for (const d of list) console.log(`::warning file=${inProperty(d.file)},line=${d.line},title=AuthWarden::${inCommand(`${d.what} had a check that can no longer be shown. ${d.why}`)}`);
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
     const text = [`## AuthWarden gate: ${n ? 'blocked' : 'passed'}`, '', `Compared with ${inMarkdown(since)}.`, '',
       ...problems.map(p => `- ${inMarkdown(p.what)} in ${inMarkdown(`${p.file}:${p.line}`)}`), ...(n ? ['', HOW_TO_ACCEPT.replace(/<reason>/, 'reason') + '.'] : []),
+      ...(look ? ['', `**${look}:**`, '', ...list.map(d => `- ${inMarkdown(d.what)} in ${inMarkdown(`${d.file}:${d.line}`)}`), ...(rest ? [`- and ${faded.length - list.length} more`] : [])] : []),
       ...(notes.length ? ['', `Not blocking: ${notes.join('; ')}.`] : []), ''].join('\n');
     try {
       fs.appendFileSync(path.resolve(process.env.GITHUB_STEP_SUMMARY), text, 'utf8');

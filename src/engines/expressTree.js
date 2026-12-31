@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { isBundled, getCode, getSkeleton, balancedRange, braceBlocks, enclosingBlock, isTestSource, lineAt, filesWithWord, regexOf } from '../utils/fileContext.js';
+import { isBundled, isPacked, getCode, getSkeleton, balancedRange, braceBlocks, enclosingBlock, isTestSource, lineAt, filesWithWord, regexOf } from '../utils/fileContext.js';
 import { JS_EXTS, argsOf, chainFrom, classesOf, escapeRe, expressionEnd, functionAt, literalAt, methodAt, propertiesOf, relOf, skipSpace, skipTypeArgs, startOfChain } from './frameworks/jsSource.js';
 import { createJsGuards } from './frameworks/jsGuards.js';
 import { walkRouters, stateOf } from './frameworks/routerTree.js';
@@ -44,9 +44,6 @@ export function expressTree(project, routedElsewhere = new Set(), ctx = null) {
   }
   return trees.get(project);
 }
-
-/** The output of a bundler: a library or a web page in it may well call something `app.get`. */
-const isBundle = (name, code) => /\.(?:min|bundle|chunk)\.[cm]?js$/.test(name) || (code.length > 50_000 && code.length / (code.split('\n').length) > 500);
 
 const joinPaths = (a, b) => `${a.replace(/\/+$/, '')}/${b.replace(/^\/+/, '')}`;
 
@@ -955,7 +952,7 @@ function buildTree(project, routedElsewhere) {
   /* ── read everything ── */
 
   const hasSignal = files.some(f => /['"](?:express|fastify|express-promise-router)['"]/.test(getCode(f) || ''));
-  const read = files.filter(f => !routedElsewhere.has(f) && !isBundle(f.relative, getCode(f) || '') && (hasSignal || SIGNAL.test(getCode(f) || '')));
+  const read = files.filter(f => !routedElsewhere.has(f) && !isPacked(f) && (hasSignal || SIGNAL.test(getCode(f) || '')));
   for (const file of read) readCalls(file);
   // A function that registers a route for its caller: every call of it is a route
   const helpers = createRouteHelpers({ infoOf, names, files: read, functionsAround, classAt, classesIn, baseOf, valueAt, textAt, loopAt, judge, fieldNode: (info, cls, name) => nodeOfName(info, name, cls.open + 1, true) });

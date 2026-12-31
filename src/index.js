@@ -12,7 +12,7 @@ import { scanApiSpecs } from './engines/apiSpecScanner.js';
 import { verifySecret } from './verifier/secretVerifier.js';
 import { enrichFinding } from './rules/catalog.js';
 import { loadCustomRules, runCustomRules } from './utils/customRules.js';
-import { getLines, getCodeLines, isBundled, readText } from './utils/fileContext.js';
+import { getLines, getCodeLines, isBundled, isPacked, hidesRoutes, readText } from './utils/fileContext.js';
 import { buildProjectAuthContext } from './engines/authContext.js';
 import { scanOsv } from './engines/osvScanner.js';
 import { scanConnexion } from './engines/connexionScanner.js';
@@ -242,9 +242,10 @@ export async function runScan(targetPath = '.', options = {}) {
   // They live in the scanned repository, so they are validated, run in a worker with a
   // time limit, and skipped entirely in untrusted mode unless a rules directory was given.
   const warnings = (authCtx.failed || []).map(f => `The routes of ${f.engine} could not be read (${f.message}); they are missing from this report. Please open an issue.`);
+  for (const f of files) if (hidesRoutes(f)) warnings.push(`${f.relative} looks like the output of a bundler and its routes were not read.`);
   if (!options.untrusted || options.rulesDir) {
     const rulesDir = path.resolve(rootDir, options.rulesDir || 'rules');
-    const loaded = loadCustomRules(rulesDir);
+    const loaded = loadCustomRules(rulesDir, options.rulesWithin ?? (options.rulesDir ? null : rootDir));
     warnings.push(...loaded.warnings);
     const custom = await runCustomRules(loaded.rules, files, options.customRuleTimeoutMs);
     warnings.push(...custom.warnings);
@@ -424,7 +425,7 @@ export async function runScan(targetPath = '.', options = {}) {
 
   const durationMs = Date.now() - startTime;
 
-  return Object.defineProperty({
+  return Object.defineProperties({
     targetDir: rootDir,
     findings: activeFindings,
     routes,
@@ -438,5 +439,9 @@ export async function runScan(targetPath = '.', options = {}) {
       ...(osvStatus ? { osv: osvStatus } : {}),
       durationMs
     }
-  }, 'unread', { value: (authCtx.failed || []).map(f => f.engine) });
+  }, {
+    // For comparisons, in no report: engines that failed, and the files whose routes were looked for
+    unread: { value: (authCtx.failed || []).map(f => f.engine) },
+    seen: { value: new Set(files.filter(f => !isPacked(f)).map(f => f.relative.replace(/\\/g, '/'))) }
+  });
 }
