@@ -186,7 +186,7 @@ export function createJvmGuards(names) {
     const skel = getSkeleton(file);
     const code = getCode(file);
     const kotlin = isKotlin(file);
-    const st = { cred: new Set(carried || []), id: new Set(), paths: new Map(), verbs: new Set(), open: false, refused: false, doubt: false, presence: false, touched: false, undecided: false, asked: false, nil: new Set(), marks: new Map(), bools: new Map(), answers: new Set() };
+    const st = { cred: new Set(carried || []), id: new Set(), paths: new Map(), verbs: new Set(), open: false, refused: false, doubt: false, presence: false, touched: false, undecided: false, held: false, asked: false, nil: new Set(), marks: new Map(), bools: new Map(), answers: new Set() };
     const text = (r) => skel.slice(...r);
     const has = (t, set) => set.size > 0 && [...t.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some(m => set.has(m[0]));
     // A header against forged requests is not about who is calling
@@ -519,10 +519,12 @@ export function createJvmGuards(names) {
           if (s.last && sub(s.last, true).open) { st.open = true; return false; }
           const handled = caught.every(c => (c.stops || passes) && !c.open);
           if (caught.some(c => c.refused)) st.touched = true;
-          if (body.stops && body.refused && !body.open) { if (handled) return closed(false); st.doubt = true; }
+          // catch (JwtException e) { log.warn("bad token"); }: what stands after the try runs for a wrong token too
+          const goesOn = caught.some(c => !c.stops && !c.open);
+          if (body.stops && body.refused && !body.open) { if (handled && !goesOn) return closed(false); if (handled) st.held = true; else st.doubt = true; }
           else if (body.refused) st.touched = true;
           if (body.open || caught.some(c => c.open)) st.open = true;
-          if (body.stops && handled) return true;
+          if (body.stops && handled && !goesOn) return true;
           continue;
         }
         if (s.body) { const inner = sub(s.body); if (inner.refused || inner.doubt) st.doubt = true; if (inner.open) st.open = true; continue; }
@@ -554,7 +556,7 @@ export function createJvmGuards(names) {
       return out;
     };
     const stops = run(statementsOf(range));
-    const checked = (stops || (passes && !st.open)) && st.refused && st.asked && !st.open && !st.worked;
+    const checked = (stops || (passes && !st.open)) && (st.refused || st.held) && st.asked && !st.open && !st.worked;
     const result = { checked, doubt: !checked && (st.doubt || st.presence || ((st.refused || st.touched) && (st.asked || st.cred.size > 0 || st.id.size > 0))), idle: !checked && !st.refused && !st.touched && !st.doubt && !st.presence && !st.undecided };
     memo.set(key, result);
     return result;
