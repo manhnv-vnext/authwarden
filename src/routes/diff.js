@@ -89,9 +89,9 @@ export function diffRoutes(before, after) {
     for (const r of left) pairs.push([rest.shift() || null, r]);
     for (const [a, b] of pairs) {
       if (!a) {
-        // Declared once more in the same application: whoever comes first answers
+        // Declared once more in the same application: whoever comes first answers. '/' is often a path whose prefix is not known
         const late = list.some(x => x.file === b.file && x.line < b.line && x.auth === 'protected');
-        const guarded = !late && b.auth !== 'protected' && was.find(x => sameApp(x, b) && x.auth === 'protected');
+        const guarded = !late && b.path !== '/' && b.auth !== 'protected' && was.find(x => sameApp(x, b) && x.auth === 'protected');
         if (guarded) entry(compare(guarded, b).change, guarded, b); else fresh.push(b);
         continue;
       }
