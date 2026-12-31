@@ -231,6 +231,8 @@ export function methodsLeftOut(skel, code, goesOn) {
 
 /** if (c.req.path === '/health') return next(); */
 const NEXT_FOR_SOME = /\bif\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*return\s+(?:await\s+)?next\s*\(\s*\)/g;
+// Packages whose function makes a middleware that turns strangers away
+const GUARD_PACKAGES = /^(?:express-jwt|koa-jwt|express-oauth2-jwt-bearer|express-basic-auth|koa-basic-auth)$/;
 // next(new Error('no')), next(err), next(createError(401)): the error handler answers
 const GOES_ON = /(?<![\w$.])(?:next\s*(?:\.\s*handle\s*)?\((?!\s*(?:new\s|\w*err(?:or)?\s*[),]|[\w$.]*(?:error|unauthori[sz]ed|forbidden)\w*\s*\())|resolve\s*\()/i;
 const LEAVES = /^\s*\{?\s*return\s*;?\s*\}?\s*$/;
@@ -415,7 +417,11 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       const asked = asserts(file, skel, from, known);
       if (asked) return { ...verdict, checked: true, helper: asked };
     }
-    if (!verdict.checked && !verdict.doubt && !verdict.late && refusesUnverified(skel, text, middleware)) return { ...verdict, checked: true };
+    if (!verdict.checked && !verdict.doubt && !verdict.late && refusesUnverified(skel, text, middleware)) {
+      // const session = await getUserSession(event); if (!session): there is always one
+      const around = flow === false ? null : wayAround({ file, skel, code: text, base: from, goal: flow || 'work', project, callers: known });
+      return around?.why ? { ...verdict, doubt: `line ${lineAt(getCode(file), around.at)} ${around.why} without a caller being known` } : { ...verdict, checked: true };
+    }
     return verdict;
   };
 
@@ -761,6 +767,8 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     }
     // import { clerkMiddleware as auth } from '@clerk/express'
     if (optsOut(packaged?.name && packaged.name !== '*' ? own.replace(first, packaged.name) : own)) return { state: 'open', optedOut: true };
+    // const { expressjwt: jwt } = require('express-jwt'), whatever it is called here
+    if (packaged && open !== -1 && !members.length && GUARD_PACKAGES.test(packaged.spec) && /^(?:null|\*|expressjwt|auth)$/.test(packaged.name)) return { state: 'checked', where: null, library: true, unless: unlessPaths(own) };
     if (HARMLESS_NAME.test(callee)) return { state: 'open' };
     // isAuthed.unstable_pipe(({ ctx, next }) => ...): both run
     if (/^(?:unstable_)?pipe$/.test(members[members.length - 1] || '') && open !== -1) {

@@ -524,12 +524,14 @@ export function unlessPaths(codeText) {
   if (at === -1) return null;
   const rest = codeText.slice(at);
   const paths = [...rest.matchAll(/(?:url\s*:\s*)?['"`](\/[^'"`]*)['"`]/g)].map(m => m[1]);
-  // A regex or computed path cannot be evaluated: treat every route as possibly exempt
-  const unresolved = /\/[^/\s'"`][^/\n]*\/[gimsuy]*\s*[,\]]|path\s*:\s*[A-Za-z_$]|\bcustom\s*:|\bext\s*:|\buseOriginalUrl\s*:\s*false/.test(rest);
+  // /^\/public/ says how a path begins. Any other regex, or a computed path, cannot be evaluated: every route may be exempt
+  const regexes = [...rest.matchAll(/(?<=[[,:(]\s*)\/((?:\\.|[^/\\\n])+)\/[a-z]*(?=\s*[,\]})])/g)].map(m => m[1].match(/^\^((?:\\\/|[\w-])+)(?:\.\*|\(\\\/?\.\*\)[?*]?)?$/));
+  const starts = regexes.filter(Boolean).map(m => m[1].replace(/\\/g, ''));
+  const unresolved = regexes.includes(null) || /path\s*:\s*[A-Za-z_$]|\bcustom\s*:|\bext\s*:|\buseOriginalUrl\s*:\s*false/.test(rest);
   // .unless({ method: ['GET', 'OPTIONS'] }): those methods skip the guard on every path
   const methodList = (rest.match(/\bmethods?\s*:\s*(\[[^\]]*\]|['"`]\w+['"`])/) || [])[1] || '';
   const methods = [...methodList.matchAll(/['"`](\w+)['"`]/g)].map(x => x[1].toUpperCase());
-  return { paths: paths.filter(p => !methods.includes(p.replace('/', '').toUpperCase())), unresolved, methods };
+  return { paths: paths.filter(p => !methods.includes(p.replace('/', '').toUpperCase()) && !starts.some(s => p.endsWith(s))), starts, unresolved, methods };
 }
 
 /* ───────────────────────────── Express ───────────────────────────── */

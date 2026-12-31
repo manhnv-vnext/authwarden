@@ -1,7 +1,7 @@
 import { getCode, getSkeleton } from '../utils/fileContext.js';
 import { LOOKUP_ARGS, patternBindings } from './authContext.js';
 import { BOOKKEEPING, DB_WRITE } from './helperAuth.js';
-import { argsOf, closeOf, escapeRe, expressionEnd, functionAt, jsNames, methodAt, paramsOf, relOf, skipSpace } from './frameworks/jsSource.js';
+import { argsOf, closeOf, escapeRe, expressionEnd, functionAt, jsNames, methodAt, paramsOf, propertiesOf, relOf, skipSpace } from './frameworks/jsSource.js';
 
 /**
  * Follows a JavaScript / TypeScript function statement by statement, and says whether a request can come
@@ -18,6 +18,8 @@ import { argsOf, closeOf, escapeRe, expressionEnd, functionAt, jsNames, methodAt
  *   'always'  never empty: { id: 'guest' }        'empty'   null, undefined, false
  *   'given'   depends on how the function was made: requireAuth(options)
  *   'path'    the path      'method'      'dev'  whether this is a development machine
+ *   'holder'  an object that is always there, with the caller in it: { data } of Supabase, auth() of Clerk
+ *   'promise' the caller, once it is awaited
  *   'other'
  */
 const MAX_DEPTH = 40;
@@ -54,8 +56,10 @@ const KEYWORD = /^(?:if|for|while|switch|return|catch|function|await|new|typeof|
 const KNOWN = 2;
 const SPARED = 1;
 
-const RANK = { always: 0, other: 1, path: 2, dev: 2, method: 2, given: 2, raw: 3, fails: 4, caller: 5, empty: 6 };
+const RANK = { always: 0, other: 1, promise: 1, holder: 2, path: 2, dev: 2, method: 2, given: 2, raw: 3, fails: 4, caller: 5, empty: 6 };
 const weaker = (a, b) => a === undefined ? b : b === undefined ? a : RANK[a] <= RANK[b] ? a : b;
+/** A property of what is always there: the caller, an error, or one more object around them. */
+const within = (part) => FAIL_PART.test(part) ? 'fails' : part === 'data' ? 'holder' : 'caller';
 const flat = (s) => s.replace(/[\s?!]+/g, '');
 
 // Order.create(body), orderRepository.save(order), await order.save(), pool.query('INSERT INTO orders ...')
@@ -180,6 +184,24 @@ function follow(o) {
     return value ? summary(value, project, o.trail || [], o.strict) : null;
   };
 
+  /**
+   * What the calls of well-known libraries give back: 'promise' when somebody forgot to wait for it, 'holder' when
+   * the object is there for everybody.
+   */
+  const libraryAnswer = (callee) => {
+    const name = callee.split('.').pop();
+    const root = callee.split('.')[0];
+    const spec = names?.packagesOf(o.file).get(root)?.spec || '';
+    if (/^@clerk\//.test(spec) && /^(?:auth|getAuth)$/.test(callee)) return 'holder';
+    if (/^(?:getUserSession|getIronSession)$/.test(callee) || /^lucia\.validateSession$/.test(callee) || /session_?storage\.getSession$/i.test(callee)) return 'holder';
+    if (/\.auth\.get(?:User|Session|Claims)$/.test(callee) && /supabase|\bcreateClient\b/i.test(getCode(o.file) || '')) return 'holder';
+    if (name === 'getSession' && !callee.includes('.')) {
+      const home = names?.bindingsOf(o.file).get(callee)?.file || o.file;
+      if (/\bgetSession\b[^{}=]*\}\s*=\s*create\w*SessionStorage\b/.test(getSkeleton(home))) return 'holder';
+    }
+    return callee === 'getServerSession' || /\.api\.getSession$/.test(callee) || (callee === 'auth' && /(?:^|\/)auth$/.test(spec)) ? 'promise' : null;
+  };
+
   const value = (a, b, st, depth = 0) => {
     const v = read(a, b, st, depth);
     // permissions = (Array.isArray(permission) ? permission : [permission]).filter(p => p !== NONE)
@@ -204,10 +226,13 @@ function follow(o) {
         const key = keyAt(a + m.index + m[0].length);
         return key ? named(flat(m[0]) + key, st) : value(a + m.index, a + m.index + m[0].length, st, depth + 1);
       });
-      return parts.includes('raw') ? 'raw' : parts.includes('caller') ? 'caller' : 'always';
+      if (parts.includes('raw')) return 'raw';
+      // { user: null, session: null } has a place for the caller
+      const none = parts.every(v => v === 'empty') && propertiesOf(skel, code, a).some(p => !p.method && CALLER_PART.test(p.key) && /^\s*(?:null|undefined)\s*$/.test(skel.slice(p.from, p.to)));
+      return parts.includes('caller') ? (st.known ? 'caller' : 'holder') : none ? 'holder' : 'always';
     }
     if (functionAt(skel, a)) return 'always';
-    if (/^await\b/.test(text)) return value(a + 5, b, st, depth + 1);
+    if (/^await\b/.test(text)) { const v = value(a + 5, b, st, depth + 1); return v === 'promise' ? 'caller' : v; }
     if (/^!!/.test(text)) return value(a + 2, b, st, depth + 1);
     if (text[0] === '!') { const v = value(a + 1, b, st, depth + 1); return v === 'caller' ? 'fails' : v === 'fails' ? 'caller' : v === 'raw' ? 'other' : v; }
     if (/^typeof\b/.test(text)) return 'other';
@@ -284,6 +309,7 @@ function follow(o) {
     if (receiver && !inList && st.env.get(segments[0]) === undefined && given.has(segments[0])) return 'given';
     if (/eflector\./.test(callee)) return 'given'; // what @Public() and @Roles() say about the route
     if (/public|exempt|whitelist|allow_?list|open_?path|^skip/i.test(name)) return 'path';
+    if (callee === 'atob' || (callee === 'Buffer.from' && args.length === 2 && /base64/.test(said(...args[1])))) return 'raw'; // anybody can write that
     if (PASSES_ON.test(callee) && args.length) return value(...args[0], st, depth + 1);
     if (/decode/i.test(name) && !/verif/i.test(name)) return 'raw';
     if (/^(?:from_?(?:request|req|token|session|cookie|header)s?|validate)$/i.test(name) && CALLER_PART.test(segments.at(-2) || '')) return 'caller'; // users.fromRequest(req), auth.validate(id)
@@ -292,25 +318,35 @@ function follow(o) {
     if (o.strict && /^(?:header|cookie|cookies)$|^get$/.test(name) && literal && !CREDENTIAL_PART.test(literal) && !IDENTITY_PART.test(literal.replace(/-/g, '_'))) return 'other';
     if (/^(?:get|var|header|cookie|cookies)$/.test(name) && literal) return !/^header|^cookie/.test(name) && !/header/i.test(receiver || callee.slice(0, -name.length)) && (o.optimistic || !/cookie/i.test(receiver || callee.slice(0, -name.length))) && CALLER_PART.test(literal.split(/[.:]/).pop().replace(/-/g, '_')) ? 'caller' : 'raw';
     let own = null;
+    // (await auth()).userId
+    if (!callee && args.length === 1 && args[0][1] >= skipSpace(skel, call.close) - 1) {
+      const v = value(...args[0], st, depth + 1);
+      const part = tail.split('.').filter(Boolean).at(-1);
+      if (v === 'holder') return part ? within(part) : v;
+      if (v === 'raw') return v; // (await cookies()).get('t')
+    }
     if (receiver) own = value(a, a + skel.slice(a, call.open).search(new RegExp(`\\s*!?\\s*\\??\\.\\s*${name.replace(/\$/g, '\\$')}\\s*(?:<[^()]*>\\s*)?(?:\\?\\.\\s*)?$`)), st, depth + 1);
     if (own === null && calls[last - 1] && ON_TEXT.test(name)) return value(a, calls[last - 1].close + 1, st, depth + 1);
-    if (own && !inList && ON_TEXT.test(name) && own !== 'other' && !(own === 'caller' && /^(?:get|has)$/.test(name))) return own;
+    if (own && !inList && ON_TEXT.test(name) && own !== 'other' && !(/^(?:caller|holder)$/.test(own) && /^(?:get|has)$/.test(name))) return own;
     // API_KEYS.includes(key), TOKENS.find(t => t === given)
     if (/^(?:includes|has|some|find|indexOf)$/.test(name) && COMPARES_SECRET.test(segments.at(-2) || '') && own !== 'raw' && args.some(x => mentions(...x, st))) return 'caller';
     if (/^(?:includes|has|some|every|test|equals?)$/.test(name) || /safe_?equal|compare|^eq/i.test(name)) {
       const v = args.map(x => value(...x, st, depth + 1));
       if (o.strict && /safe_?equal|compare/i.test(name) && (NOT_AN_IDENTITY.test(args.map(x => said(...x)).join()) || !v.some(x => /^(?:raw|caller)$/.test(x)) && !args.some(x => COMPARES_SECRET.test(skel.slice(...x))))) return 'other';
-      if (v.includes('caller') || own === 'caller' || /safe_?equal|compare/i.test(name) || args.some(([x, y]) => functionAt(skel, x) && mentions(x, y, st))) return 'caller';
+      if (v.includes('caller') || /^(?:caller|holder)$/.test(own) || /safe_?equal|compare/i.test(name) || args.some(([x, y]) => functionAt(skel, x) && mentions(x, y, st))) return 'caller';
       return v.includes('path') || own === 'path' ? 'path' : v.includes('method') || own === 'method' ? 'method' : 'other';
     }
     const kind = callKind(callee, call.at);
     if (kind === 'raw' || kind === 'hollow') return kind === 'raw' ? 'raw' : 'other';
+    const held = kind === 'holds' || kind === null && libraryAnswer(callee);
+    if (held === 'promise') return held;
+    if (held) { const part = tail.split('.').filter(Boolean).at(-1); return part ? within(part) : 'holder'; }
     if (kind === 'answers' || kind === 'throws') return FAIL_PART.test(tail.split('.').filter(Boolean).at(-1) || '') ? 'fails' : 'caller';
     if (READS_HEADER.test(name) && !(kind === null && /^(?:get)_?token$/i.test(name) && /^\{/.test(skel.slice(...(args[0] || [0, 0]))))) return 'raw';
     if (FAIL_PART.test(tail.split('.').filter(Boolean).at(-1) || '')) return 'fails';
     if (ASKS_ELSE.test(name)) return 'other';
     const about = args.map(x => value(...x, st, depth + 1));
-    if (about.includes('caller') || about.includes('raw') || args.some(x => mentions(...x, st))) return 'caller';
+    if (about.some(v => /^(?:caller|holder|raw)$/.test(v)) || args.some(x => mentions(...x, st))) return 'caller';
     const words = segments.slice(-2).join('.');
     if (ASKS.test(words)) {
       if (o.strict && (NOT_AN_IDENTITY.test(words) || args.length && args.every(([x, y]) => /\b(?:headers?|cookies?)\b/.test(skel.slice(x, y))))) return 'other';
@@ -342,6 +378,7 @@ function follow(o) {
       const last = parts.at(-1);
       if (n === parts.length) return v;
       if (v === 'caller') return FAIL_PART.test(last) ? 'fails' : 'caller';
+      if (v === 'holder') return within(last);
       if (/^(?:raw|given|fails|path|dev)$/.test(v) || (v === 'empty' && o.empty?.includes(parts[0]))) return v;
       break;
     }
@@ -377,7 +414,7 @@ function follow(o) {
   const cond = (a, b, st, depth = 0, alone = depth === 0) => {
     [a, b] = bare(a, b);
     if (depth > 12 || a >= b) return [0, 0];
-    if (/^await\b/.test(skel.slice(a, a + 6)) && !splitTop(skel, a, b, '||')[1] && !splitTop(skel, a, b, '&&')[1] && !comparison(skel, a, b)) return cond(a + 5, b, st, depth + 1, alone);
+    if (/^await\b/.test(skel.slice(a, a + 6)) && !splitTop(skel, a, b, '||')[1] && !splitTop(skel, a, b, '&&')[1] && !comparison(skel, a, b)) return value(a, b, st, depth + 1) === 'caller' ? means('caller', alone) : cond(a + 5, b, st, depth + 1, alone);
     const either = splitTop(skel, a, b, '||');
     if (either.length > 1) { const v = either.map(p => cond(...p, st, depth + 1, false)); return neutral(v) || [every(v.map(x => x[0])), v.some(x => x[1] === KNOWN) ? KNOWN : 0]; }
     const all = splitTop(skel, a, b, '&&');
@@ -467,7 +504,7 @@ function follow(o) {
       const v = given.has(target) ? 'given' : value(from, b, st);
       if (target[0] !== '{' && target[0] !== '[') return setting(after, flat(target).replace(/^this\./, ''), v);
       const plain = /^[\w$.\s?]+$/.test(skel.slice(from, b)) ? flat(skel.slice(...bare(from, b))) : null;
-      return patternBindings(target).reduce((s, n) => setting(s, n, plain ? named(`${plain}.${n}`, st) : v === 'caller' && FAIL_PART.test(n) ? 'fails' : v), after);
+      return patternBindings(target).reduce((s, n) => setting(s, n, plain ? named(`${plain}.${n}`, st) : v === 'holder' ? within(n) : v === 'caller' && FAIL_PART.test(n) ? 'fails' : v), after);
     }
     if (/^(?:const|let|var)\b/.test(text)) return patternBindings(text.replace(/^\w+\s+/, '')).reduce((s, n) => setting(s, n, 'empty'), st);
     const first = /^(?:await|void)\s+/.exec(text);
@@ -569,12 +606,13 @@ function follow(o) {
     let into = s;
     params.forEach((p, i) => {
       const bound = p[0] === '{' || p[0] === '[' ? patternBindings(p) : [p];
-      for (const n of bound) into = setting(into, n, promised ? (name === 'then' ? value(startOf(c), c.at, s) : 'other') : about ? (i === 0 && params.length > 1) || FAIL_PART.test(n) ? 'fails' : 'caller' : 'other');
+      for (const n of bound) into = setting(into, n, promised ? (name === 'then' ? value(startOf(c), c.at, s).replace('promise', 'caller') : 'other') : about ? (i === 0 && params.length > 1) || FAIL_PART.test(n) ? 'fails' : 'caller' : 'other');
     });
     // verifyIdToken(token).then(user => ...): it only runs when the token is good
     if (name === 'then' && c.first === f && c.after && refusesAlone(c.after, c.after.callee.split('.').pop(), 0, 0, [], true, s)) into = knowing(into, true);
     const end = body(f.fn, into, depth + 1);
     if (LATER.test(`.${name}`)) return s;
+    if (goal === 'work' && about && (!end || end.fine)) return { ...s, fine: true }; // it answers in there
     return end && end.known && !s.known && !about && c.callee ? knowing(s, true) : s;
   };
   const startOf = (c) => { let i = c.at - 1; let depth = 0; while (i >= 0) { if (')]}'.includes(skel[i])) depth++; else if ('([{'.includes(skel[i])) { if (!depth) break; depth--; } else if (!depth && /[;=,\n]/.test(skel[i]) && !/^\s*\./.test(skel.slice(i + 1))) break; i--; } return i + 1; };
@@ -768,7 +806,7 @@ function follow(o) {
   /** The function returns [a, b), or comes to its end when a is null. */
   const ended = (a, b, st, depth) => {
     if (!st || inner()) return;
-    if (goal === 'summary') result.ends.push({ known: st.known, fine: st.fine, value: a === null || a >= b ? 'empty' : value(a, b, st), text: a === null ? '' : said(a, b) });
+    if (goal === 'summary') result.ends.push({ known: st.known, fine: st.fine, value: a === null || a >= b ? 'empty' : value(a, b, st).replace('promise', 'caller'), text: a === null ? '' : said(a, b) });
     if (goal === 'end') { result.reached++; if (!st.known && !st.fine && !(a !== null && a < b && SAYS_NO.test(said(a, b)))) leak(a ?? skel.length - 1, 'can be reached'); }
     if (goal === 'yes' && a !== null && a < b && !st.known) {
       result.reached++;
@@ -800,7 +838,9 @@ function summary(value, project, trail, strict = false) {
   const known = summaries.get(project);
   if (known.has(key)) return known.get(key);
   known.set(key, null);
-  const fn = (value.method ? methodAt : functionAt)(skel, value.from);
+  // cache(async () => ...) of React
+  const cached = /^(?:React\s*\.\s*)?cache\s*(?:<[^()]*>\s*)?\(\s*/.exec(skel.slice(value.from, value.from + 200));
+  const fn = (value.method ? methodAt : functionAt)(skel, value.from + (cached ? cached[0].length : 0));
   if (!fn) return null;
   const text = getCode(value.file).slice(fn.from, fn.to + 1);
   const r = follow({ file: value.file, skel: skel.slice(fn.from, fn.to + 1), code: text, base: fn.from, goal: 'summary', project, strict, trail: [...trail, key] });
@@ -811,7 +851,8 @@ function summary(value, project, trail, strict = false) {
       : open.every(e => e.value === 'raw' || e.value === 'empty') && open.some(e => e.value === 'raw') ? 'raw'
         : open.some(e => e.value === 'always' || e.value === 'other') ? (!calls.length ? 'hollow' : null)
           : open.every(e => e.value === 'empty') && !calls.length && !/\bthrow\b/.test(text) && r.ends.length === open.length ? 'hollow'
-            : r.ends.some(e => e.value === 'caller' || e.value === 'always' || e.known) ? 'answers' : null;
+            : r.ends.some(e => e.value === 'holder') && r.ends.every(e => /^(?:holder|caller)$/.test(e.value)) ? 'holds'
+            : r.ends.some(e => e.value === 'caller' || e.value === 'holder' || e.value === 'always' || e.known) ? 'answers' : null;
   known.set(key, kind);
   return kind;
 }

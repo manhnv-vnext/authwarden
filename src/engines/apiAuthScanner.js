@@ -1157,9 +1157,10 @@ export function scanApiAuth(file, ctx = {}) {
     };
     /** A function of the project that was read and turns everybody unknown away. */
     const readChecked = (arg) => {
-      if (!/^\s*[A-Za-z_$][\w$.\s]*(?:\(\s*\)\s*)?$/.test(arg.text)) return false;
+      const plain = /^\s*[A-Za-z_$][\w$.\s]*(?:\(\s*\)\s*)?$/.test(arg.text);
+      if (!plain && !/^\s*[A-Za-z_$][\w$]*\s*\(/.test(arg.text)) return false;
       const v = tree.judge(file, [arg.start + arg.text.match(/^\s*/)[0].length, arg.start + arg.text.trimEnd().length]);
-      return v?.state === 'checked' && !v.byName && v.where !== undefined && !v.unless && holdsHere(v);
+      return (plain || v?.library) && v?.state === 'checked' && !v.byName && v.where !== undefined && !v.unless && holdsHere(v);
     };
     /** A function of the project that was read and lets everyone pass. Not a list, whose items may do more than was read. */
     const readOpen = (arg) => {
@@ -1227,7 +1228,7 @@ export function scanApiAuth(file, ctx = {}) {
         g.receiver === receiver && g.index < expMatch.index &&
         g.scope[0] < expMatch.index && expMatch.index < g.scope[1] &&
         guardCovers(g, localPath) &&
-        !(g.unless && (g.unless.unresolved || (g.unless.methods || []).includes(method) || g.unless.paths.some(p => p.toLowerCase() === localPath.toLowerCase() || p.toLowerCase() === routePath.toLowerCase()))));
+        !(g.unless && (g.unless.unresolved || (g.unless.methods || []).includes(method) || (g.unless.starts || []).some(s => localPath.startsWith(s) || routePath.startsWith(s)) || g.unless.paths.some(p => p.toLowerCase() === localPath.toLowerCase() || p.toLowerCase() === routePath.toLowerCase()))));
 
       let inBody = false;
       forget();
