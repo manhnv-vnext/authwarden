@@ -239,9 +239,10 @@ export function scanSlim(files, ctx) {
     const line = lineAt(getCode(r.file), r.at);
     for (const path of slimPaths(joinUrl(r.group.prefix, r.pattern))) for (const method of r.methods) {
       const key = `${relOf(r.file)}:${line}:${method}:${path}`;
-      const said = decide({ ...r, method, path: joinUrl(path) });
+      const one = { ...r, method, path: joinUrl(path) };
+      const said = decide(one);
       const before = all.get(key);
-      all.set(key, { file: r.file, line, method: method.toUpperCase(), path: joinUrl(path), away: r.away, said: before ? worst(before.said, said) : said });
+      all.set(key, { file: r.file, line, method: method.toUpperCase(), path: joinUrl(path), away: r.away, ...(method === 'ANY' ? { mutates: one.writes || before?.mutates } : {}), said: before ? worst(before.said, said) : said });
     }
   }
   for (const { said, away, ...r } of all.values()) { ctx.routedFiles?.add(r.file); route({ ...r, framework: 'Slim', ...said, fix: FIX, harmless: Boolean(away) }); }

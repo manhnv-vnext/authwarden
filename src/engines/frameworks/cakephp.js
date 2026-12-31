@@ -270,7 +270,9 @@ export function scanCakephp(files, ctx) {
     }
     const found = php.methodOf(c.cls, action);
     if (!found.method) return other || { auth: 'unknown', evidence: `${c.cls.name}::${action}() was not found` };
-    return say(caller.handler(found.cls.file, c.cls, found.method.params, php.bodyOf(found.cls.file, found.method), inner), 'the action') || other || { auth: 'unprotected', evidence: 'no auth check found' };
+    const end = caller.handler(found.cls.file, c.cls, found.method.params, php.bodyOf(found.cls.file, found.method), inner);
+    r.writes = inner.writes;
+    return say(end, 'the action') || other || { auth: 'unprotected', evidence: 'no auth check found' };
   };
   const seen = new Set();
   for (const r of routes) {
@@ -279,7 +281,7 @@ export function scanCakephp(files, ctx) {
     if (seen.has(id)) continue;
     seen.add(id);
     ctx.routedFiles?.add(r.file);
-    route({ file: r.file, line, framework: 'CakePHP', method: r.method, path: r.path, ...decide(r), fix: FIX });
+    route({ file: r.file, line, framework: 'CakePHP', method: r.method, path: r.path, ...decide(r), ...(r.method === 'ANY' ? { mutates: r.writes } : {}), fix: FIX });
   }
   return findings;
 }

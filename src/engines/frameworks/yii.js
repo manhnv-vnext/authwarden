@@ -371,7 +371,7 @@ export function scanYii(files, ctx) {
       seen.add(id);
       ctx.routedFiles?.add(file);
       const a = { ...c, ...more, action, method, path, route: target };
-      route({ file, line, framework: craft ? 'Craft CMS' : php.isA(c.cls, /^humhub\\/) ? 'HumHub' : 'Yii', method, path, ...decide(a), fix: craft ? 'Leave the action out of $allowAnonymous, or call $this->requireLogin() or $this->requirePermission() in it.' : FIX });
+      route({ file, line, framework: craft ? 'Craft CMS' : php.isA(c.cls, /^humhub\\/) ? 'HumHub' : 'Yii', method, path, ...decide(a), ...(method === 'ANY' ? { mutates: a.writes } : {}), fix: craft ? 'Leave the action out of $allowAnonymous, or call $this->requireLogin() or $this->requirePermission() in it.' : FIX });
     }
   };
   for (const c of controllers) {

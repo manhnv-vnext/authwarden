@@ -32,7 +32,8 @@
       ]
     },
     "result": [
-      "ANY /order/delete unprotected"
+      "ANY /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -909,7 +910,8 @@
       ]
     },
     "result": [
-      "ANY /order/delete unprotected"
+      "ANY /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -998,7 +1000,8 @@
       ]
     },
     "result": [
-      "ANY /order/delete unprotected"
+      "ANY /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -1040,7 +1043,8 @@
       ]
     },
     "result": [
-      "ANY /order/delete unprotected"
+      "ANY /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -1157,7 +1161,8 @@
       ]
     },
     "result": [
-      "ANY /order/delete unprotected"
+      "ANY /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {

@@ -40,6 +40,8 @@ import { scanFileServers } from './fileServers.js';
 import { scanCodeigniter } from './codeigniter.js';
 import { scanYii } from './yii.js';
 import { scanCakephp } from './cakephp.js';
+import { scanLaminas } from './laminas.js';
+import { scanMezzio } from './mezzio.js';
 import { scanSails } from './sails.js';
 import { scanFeathers } from './feathers.js';
 import { scanMoleculer } from './moleculer.js';
@@ -50,7 +52,7 @@ import { scanEgg } from './egg.js';
  * its findings; see report.js. It adds every file whose routes it has read to ctx.routedFiles, so
  * that the readers in apiAuthScanner.js do not read them a second time.
  */
-const ENGINES = [scanHonoKoa, scanElysia, scanBun, scanAdonis, scanHapi, scanNest, scanDecoratorControllers, scanTrpc, scanOrpc, scanGraphql, scanSvelteKit, scanNitro, scanFileServers, scanConvex, scanFirebaseFunctions, scanSupabaseFunctions, scanRemix, scanTanstackStart, scanDjangoNinja, scanPyRoutes, scanPyramid, scanFlaskAppBuilder, scanGo, scanLaravel, scanSymfony, scanWordpress, scanSlim, scanCodeigniter, scanYii, scanCakephp, scanSails, scanFeathers, scanMoleculer, scanEgg, scanRails, scanRack, scanRust, scanPhoenix, scanKtor, scanSpring, scanJaxrs, scanMicronaut, scanJavalin, scanVertx, scanHttp4k, scanServlets, scanAspnet];
+const ENGINES = [scanHonoKoa, scanElysia, scanBun, scanAdonis, scanHapi, scanNest, scanDecoratorControllers, scanTrpc, scanOrpc, scanGraphql, scanSvelteKit, scanNitro, scanFileServers, scanConvex, scanFirebaseFunctions, scanSupabaseFunctions, scanRemix, scanTanstackStart, scanDjangoNinja, scanPyRoutes, scanPyramid, scanFlaskAppBuilder, scanGo, scanLaravel, scanSymfony, scanWordpress, scanSlim, scanCodeigniter, scanYii, scanCakephp, scanLaminas, scanMezzio, scanSails, scanFeathers, scanMoleculer, scanEgg, scanRails, scanRack, scanRust, scanPhoenix, scanKtor, scanSpring, scanJaxrs, scanMicronaut, scanJavalin, scanVertx, scanHttp4k, scanServlets, scanAspnet];
 
 export function scanFrameworks(files, ctx) {
   ctx.routedFiles = ctx.routedFiles || new Set();

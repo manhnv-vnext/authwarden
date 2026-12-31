@@ -5,6 +5,8 @@
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
 ### Added
+- Mezzio (Zend Expressive): `$app->get()`, `route()`, routes in the configuration, and the middleware of a route, a path or the whole pipeline.
+- Laminas MVC and Zend Framework 2 and 3: the route tree of the module configuration, `:controller` and `:action` filled in with what there is, REST controllers. Judged by listeners on route and dispatch (one that runs after the action does not count), LmcRbac, ZfcRbac and BjyAuthorize guards, `onDispatch()` and the action.
 - API Platform 2 to 4 (Symfony): the operations of `#[ApiResource]`, `#[Get]`, `#[Post]`, ... and of YAML resources are routes now. `security`, `securityPostDenormalize`, access_control, voters, processors and providers are read; `object.owner == user` counts when the owner cannot be null.
 - Laravel: route files loaded with `glob()`, `File::allFiles()` or from a list keep the middleware around the loop, and `Auth::routes()`, `Broadcast::routes()`, `Mcp::web()` and the health route are listed.
 - Symfony: routes in PHP files (configurators and arrays), nested imports with their prefixes, bundles, parameters and requirements, `@Route` annotations, FOSRest attributes, `enabled_locales`, Sylius resources, security rules in PHP (`App::config`, `->extension()`, `SecurityConfig`), `new Expression()` in `#[IsGranted]` and voters whose permissions come from a table. Routes that only exist in the environments dev and test are left out.
@@ -109,6 +111,7 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- CakePHP, Yii, CodeIgniter and Slim: an open route for any method is reported when its action changes data; before, only its label in `routes` said so.
 - Rust: guards written by `macro_rules!`, and a token that the handler itself decodes. Ktor: an `intercept` that checks an API key. PHP: `validateAuthenticatedRequest()` of league/oauth2-server.
 - Next.js: helpers in an exported object or a static method (`authService.requireUser()`), `let user; user = await me()`, a mutation inside `if (user) { ... }` and an action wrapped in one `try` are followed.
 - Fewer false AUTH-003 in Django: `if order.owner == request.user: return ...` followed by `raise` counts as an ownership check.

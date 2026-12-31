@@ -50,9 +50,10 @@ const WP_WRITES = /^(?:(?:add|update|delete)_(?:option|site_option|network_optio
  * plain: PSR-7 requests, PSR-15 handlers and CodeIgniter objects are known by their names
  * cake: the components and the session of CakePHP controllers
  * yii: Yii::$app, its user, and what a Yii controller has
+ * laminas: MvcEvent, RouteMatch, the authentication service and identity()
  * wordpress: { filters(name) } when the code runs in WordPress: the functions the project adds to a filter, null when they cannot be told
  */
-export function createPhpCaller(php, { extraAuth = null, granted = null, wordpress = null, plain = false, yii = false, cake = false } = {}) {
+export function createPhpCaller(php, { extraAuth = null, granted = null, wordpress = null, plain = false, yii = false, cake = false, laminas = false } = {}) {
   let policies = null;
   /** update(?User $user, ...): a policy or gate that also answers for guests */
   const allowsGuests = (ability) => {
@@ -112,6 +113,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     st.wrote = live.map(b => b.wrote).find(Boolean) || null;
     st.asked = branches.some(b => b.st.asked);
     st.signedIn = live.every(b => b.signedIn);
+    st.status = live.every(b => b.status) ? live[0].status : null;
     st.set = new Set([...a.set].filter(x => rest.every(b => b.set.has(x))));
     // All ways go on: whichever it was, we are here. One of them ended: only the others get here.
     st.doubt = branches.every(b => b.falls) ? before : live.map(b => b.doubt).reduce((x, y) => (x && y ? weaker(x, y) : null));
@@ -124,7 +126,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       case 'block': return run(s.body, st);
       case 'return': {
         const v = s.e ? value(s.e, st) : NULL;
-        const refused = v.refusal === 'always' || (v.refusal === 'decided' && st.decided);
+        const refused = v.refusal === 'always' || (v.refusal === 'decided' && st.decided) || st.status === 'always';
         st.out.push({ kind: 'return', value: v, refused, gone: st.gone, asked: st.asked, wrote: st.wrote, doubt: st.doubt });
         return false;
       }
@@ -404,6 +406,13 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     return /^(?:can|checkpermission|(?:get)?is\w*admin|(?:get)?haselevatedsession|has\w*(?:role|permission))$/.test(low) ? (st.signedIn ? CHOICE : NO) : null;
   };
 
+  const injected = (cls, name) => {
+    const made = cls.methods.get('__construct');
+    if (!made || !php.files.includes(cls.file)) return false;
+    if (made.params.some(p => p.promoted && p.name === name)) return true;
+    const set = [...cls.methods.values()].flatMap(m => php.bodyOf(cls.file, m).filter(s => s.e?.k === 'assign' && s.e.l.k === 'prop' && s.e.l.obj.name === 'this' && s.e.l.name === name).map(s => ({ m, r: s.e.r })));
+    return set.length > 0 && set.every(x => x.m === made && x.r.k === 'var' && made.params.some(p => p.name === x.r.name));
+  };
   const property = (e, st) => {
     if (yii && e.name && e.obj.name === 'this' && e.obj.k === 'var' && !st.vars.get(`this->${e.name}`)) { const v = yiiProperty(e.name.toLowerCase(), {}, true, st); if (v) return v; }
     if (cake && e.obj.name === 'this' && /^Auth(?:entication)?$/.test(e.name || '')) return { truth: true, type: 'cakeauth' };
@@ -416,6 +425,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       if (set) return set;
       // public $space = null; is what it holds before somebody sets it
       const prop = php.propOf(st.cls, e.name || '');
+      // private string $apiKey, handed to the constructor: what the application was set up with
+      if (plain && prop && !prop.value && CREDENTIAL.test(e.name) && /^\??string$/.test(prop.type || '') && injected(prop.cls, e.name)) return SETTING;
       return prop ? typed(prop.type, prop.cls.file, prop.value && !(prop.value.k === 'name' && /^null$/i.test(prop.value.v)) ? value(prop.value, { ...st, vars: new Map() }) : CHOICE) : /^user$/i.test(e.name || '') ? UNSURE : CHOICE;
     }
     const o = value(e.obj, st);
@@ -655,7 +666,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     if (low === 'user') return st.signedIn ? THING : NOBODY;
     if (cake && low === 'getattribute' && textOfArg(e.args, 0) === 'identity') return st.signedIn ? THING : NOBODY;
     if (cake && low === 'getparam' && textOfArg(e.args, 0) === 'action' && st.route?.action) return { truth: true, known: true, v: st.route.action, action: true };
-    if (plain && low === 'getattribute') return IDENTITY.test(textOfArg(e.args, 0) || '') ? NOBODY : CHOICE;
+    if (plain && low === 'getattribute') { const x = e.args[0]?.e; return IDENTITY.test((x?.k === 'const' && x.name === 'class' ? x.cls.v?.replace(/Interface$/, '') : textOfArg(e.args, 0)) || '') ? NOBODY : CHOICE; }
     if (plain && low === 'withattribute') return v;
     if (/^hasvalid\w*signature/.test(low)) return NO;
     if (low === 'session') return { truth: true, type: 'session' };
@@ -677,6 +688,32 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     return SENT;
   };
 
+  /** Laminas\Mvc: null when it is nothing special */
+  const laminasCall = (low, self, o, e, args, st) => {
+    if (o.type === 'mvcevent') return low === 'getroutematch' ? { truth: true, type: 'routematch' } : low === 'getrequest' ? REQUEST : low === 'getresponse' ? { truth: true, type: 'response' } : CHOICE;
+    if (o.type === 'routematch' || (self && low === 'params' && args.length) || (o.type === 'params' && low === 'fromroute')) {
+      if (low === 'getmatchedroutename') return st.route?.name ? { truth: true, known: true, v: st.route.name } : CHOICE;
+      const name = textOfArg(e.args, 0);
+      if (name === null || !st.route?.defaults) return CHOICE;
+      if (name === 'action' && st.route.action) return { truth: true, known: true, v: st.route.action };
+      if (st.route.path?.includes(`{${name}}`)) return SENT;
+      const set = st.route.defaults[name];
+      return set === undefined ? args[1] || { ...NULL, why: 'route' } : set === null ? UNSURE : { truth: !/^(?:|0|false|null)$/i.test(set), known: true, v: set };
+    }
+    if (self && low === 'getevent') return { truth: true, type: 'mvcevent' };
+    if (self && low === 'params') return { truth: true, type: 'params' };
+    if (self && low === 'getresponse') return { truth: true, type: 'response' };
+    if (self && low === 'getrequest') return REQUEST;
+    if (self && low === 'redirect') return { truth: true, type: 'redirect' };
+    if (/^(?:has|get)?identity$/.test(low) && !(o.cls && !self) && (self || low !== 'identity')) return low === 'hasidentity' ? (st.signedIn ? YES : NO) : st.signedIn ? THING : NOBODY;
+    if (low === 'setstatuscode' && (o.type === 'response' || !o.type)) {
+      const status = statusOf(e.args[0]?.e);
+      st.status = status === 401 || status === 403 ? 'always' : null;
+      return { ...o, ...answer(status || 200) };
+    }
+    return null;
+  };
+
   const methodCall = (e, st) => {
     const { name } = e;
     const self = e.obj.k === 'var' && e.obj.name === 'this';
@@ -690,6 +727,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     if (o.nul && o.soft) return o;
     if (o.type === 'wpuser') return /^(?:exists|has_cap)$/.test(low) ? NO : CHOICE;
     if (wordpress && e.obj.name === 'wpdb' && /^(?:insert|update|delete|replace)$/.test(low)) { wrote(st, e); return CHOICE; }
+    if (laminas && !(self && php.methodOf(st.cls, name).method)) { const v = laminasCall(low, self, o, e, args, st); if (v) return v; }
     if (yii && o.type === 'yiiapp' && low === 'end') return done(st);
     if (yii && o.type === 'yiiuser' && low === 'loginrequired') { st.asked = true; return REFUSAL; }
     if (yii && o.type === 'yiiuser' && /^(?:login|loginbyuserid)$/.test(low)) { if (args[0]?.why !== 'caller') st.signedIn = true; return CHOICE; }
@@ -865,7 +903,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
   /** A CodeIgniter filter: what before() gives back is sent instead of running the controller */
   const filter = (file, cls, params, body, route, extra = []) => {
     const st = fresh(file, cls, route);
-    params.forEach((p, i) => st.vars.set(p.name, i ? extra[i - 1] || NULL : REQUEST));
+    params.forEach((p, i) => st.vars.set(p.name, i ? extra[i - 1] || NULL : laminas ? { truth: true, type: 'mvcevent' } : REQUEST));
     const falls = run(body, st);
     const asked = st.asked || st.out.some(o => o.asked);
     const on = st.out.filter(o => o.kind === 'return' && (o.value.nul || o.value.truth === false || o.value.type === 'request'));
@@ -905,6 +943,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     const checks = out.some(o => o.asked && (o.kind === 'stop' || o.refused));
     // "No such order", said before the check to whoever asks, is not a way past it
     const through = out.filter(o => o.kind === 'return' && !o.refused && !(checks && !o.asked && !o.wrote && o.value.refusal));
+    if (route) route.writes = out.some(o => o.wrote); // for a route that takes any method
     const why = (d) => ({ state: 'maybe', why: DOUBT[d] });
     if (!through.length) {
       if (!asked) return { state: 'open' };

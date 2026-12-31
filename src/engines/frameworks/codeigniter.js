@@ -222,7 +222,7 @@ export function scanCodeigniter(files, ctx) {
     if (seen.has(id)) continue;
     seen.add(id);
     ctx.routedFiles?.add(r.file);
-    route({ file: r.file, line, framework: 'CodeIgniter', method: r.method, path: r.path, ...decide(r), fix: FIX, harmless: Boolean(r.away) });
+    route({ file: r.file, line, framework: 'CodeIgniter', method: r.method, path: r.path, ...decide(r), ...(r.method === 'ANY' ? { mutates: r.writes } : {}), fix: FIX, harmless: Boolean(r.away) });
   }
   return findings;
 }

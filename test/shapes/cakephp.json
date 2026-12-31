@@ -1171,7 +1171,8 @@
       ]
     },
     "result": [
-      "ANY /orders/add unprotected"
+      "ANY /orders/add unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -1203,7 +1204,8 @@
       ]
     },
     "result": [
-      "ANY /orders/add unprotected"
+      "ANY /orders/add unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   }
 ]
