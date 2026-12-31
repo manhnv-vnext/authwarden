@@ -31,6 +31,14 @@ export function readText(file) {
   return content;
 }
 
+/** A file whose text is at hand and that is not on the disk (any more). */
+export function fileOfText(rel, text) {
+  const name = rel.split('/').pop();
+  const file = { path: rel, relative: rel, name, ext: (/\.[^.]*$/.exec(name) || [''])[0].toLowerCase() };
+  textCache.set(file, text);
+  return file;
+}
+
 export function getLines(file) {
   if (linesCache.has(file)) return linesCache.get(file);
   const content = readText(file);
@@ -154,18 +162,41 @@ export function isTestSource(relPath) {
 const bundledMemo = new WeakMap();
 // webpack.config.js, vite.config.ts, setupProxy.js: a development server with made-up answers, on nobody's machine but the author's
 const BUILD_CONFIG = /^(?:(?:webpack|rspack|rsbuild|rollup|vite|vitest|craco|vue|snowpack)[\w.-]*\.(?:config|conf|dev|common|prod)(?:\.[\w-]+)*|gulpfile(?:\.babel)?|gruntfile|setupProxy)\.[cm]?[jt]s$/i;
+// A logo in base64, a licence in a comment, a table of numbers: long lines, but not the output of a bundler
+const LONG_DATA = /"[^"\\\n]{300,}"|'[^'\\\n]{300,}'|`[^`\\]{300,}`|^[ \t]*(?:\/\/|\/?\*)[^\n]{300,}|[-+\d.,eE[\] \t]{300,}/gm;
+const withoutData = (text) => /[^\n]{1000}/.test(text) ? text.replace(LONG_DATA, '') : text;
 /** swagger-ui.bundle.js, scalar.standalone.js: a library in one file, with lines nobody wrote by hand. */
 export function isBundled(file) {
   if (BUILD_CONFIG.test(file.name || '')) return true;
   if (!/^\.[cm]?js$/.test(file.ext || '')) return false;
   if (!bundledMemo.has(file)) {
-    const text = readText(file) || '';
+    const own = readText(file) || '';
+    const text = own.length > 100000 ? withoutData(own) : '';
     const lines = text.length > 100000 ? text.split('\n') : [];
     // Some keep long templates and licences on lines of their own next to the packed code
     const packed = lines.reduce((sum, line) => sum + (line.length > 1000 ? line.length : 0), 0);
     bundledMemo.set(file, lines.length > 0 && (text.length / lines.length > 400 || packed > text.length / 10));
   }
   return bundledMemo.get(file);
+}
+
+const packedMemo = new WeakMap();
+/** The output of a bundler, also a small one: a library or a web page in it may well call something `app.get`. */
+export function isPacked(file) {
+  if (!JS_EXTS.has(file.ext)) return false;
+  if (isBundled(file) || /\.(?:min|bundle|chunk)\.[cm]?js$/.test(file.name || '')) return true;
+  if (!packedMemo.has(file)) {
+    const code = getCode(file) || '';
+    const text = code.length > 50_000 ? withoutData(code) : '';
+    packedMemo.set(file, text.length > 50_000 && text.length / text.split('\n').length > 500);
+  }
+  return packedMemo.get(file);
+}
+
+/** A file left out as the output of a bundler that has routes on lines somebody may have written. */
+export function hidesRoutes(file) {
+  if (BUILD_CONFIG.test(file.name || '') || !isPacked(file)) return false;
+  return (readText(file) || '').split('\n').some(l => l.length < 300 && /^\s*(?:app|router|server|fastify)\s*\.\s*(?:get|post|put|patch|delete|all)\s*\(\s*['"`]\//.test(l));
 }
 
 const HASH_COMMENT_EXTS = new Set(['.py', '.rb', '.sh', '.yml', '.yaml', '.tf', '.php', '.ex', '.exs']);
