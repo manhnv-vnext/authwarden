@@ -128,7 +128,8 @@ function statementsIn(skel, from, to) {
     } else {
       const end = lineEnd(skel, i, to);
       if (word === 'return') out.push({ type: 'return', value: trim(skel, i + 6, end) });
-      else if (word !== 'defer' && word !== 'go') out.push({ type: 'simple', at: trim(skel, i, end) });
+      else if (word === 'defer' || word === 'go') out.push({ type: 'later', at: trim(skel, i + word.length, end) });
+      else out.push({ type: 'simple', at: trim(skel, i, end) });
       i = end + 1;
     }
   }

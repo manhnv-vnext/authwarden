@@ -2949,5 +2949,1173 @@
     "result": [
       "POST /orders protected"
     ]
+  },
+  {
+    "name": "review 3 py: go handler that parses an idempotency key",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tif _, err := uuid.Parse(r.Header.Get(\"Idempotency-Key\")); err != nil {",
+        "\t\thttp.Error(w, \"bad key\", 401)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that asks a captcha",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tif !captcha.Verify(r.Header.Get(\"X-Captcha-Token\")) {",
+        "\t\thttp.Error(w, \"captcha\", 403)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that limits a key",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tif !limiter.Take(r.Header.Get(\"X-Api-Key\")) {",
+        "\t\thttp.Error(w, \"slow down\", 429)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that looks how a token is written",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "var tokenRe = regexp.MustCompile(\"^Bearer .+$\")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tif tokenRe.FindString(r.Header.Get(\"Authorization\")) == \"\" {",
+        "\t\thttp.Error(w, \"no token\", 401)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that verifies a token",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tif _, err := tokens.Verify(r.Header.Get(\"Authorization\")); err != nil {",
+        "\t\thttp.Error(w, \"bad token\", 401)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that compares a CSRF token",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tsess, _ := store.Get(r, \"s\")",
+        "\tif r.Header.Get(\"X-CSRF-Token\") != sess.Values[\"csrf\"] {",
+        "\t\thttp.Error(w, \"csrf\", 403)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that wants a cart",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tsess, _ := store.Get(r, \"s\")",
+        "\tif sess.Values[\"cart\"] == nil {",
+        "\t\thttp.Error(w, \"no cart\", 403)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that wants a user in the session",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tsess, _ := store.Get(r, \"s\")",
+        "\tif sess.Values[\"user_id\"] == nil {",
+        "\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that starts a session",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tsess, err := sessionManager.Start(w, r)",
+        "\tif err != nil {",
+        "\t\thttp.Error(w, \"no session\", 500)",
+        "\t\treturn",
+        "\t}",
+        "\tsess.Touch()",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that reads the address",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tip, err := userIP(r)",
+        "\tif err != nil {",
+        "\t\thttp.Error(w, \"bad address\", 403)",
+        "\t\treturn",
+        "\t}",
+        "\tseen(ip)",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that wants a user agent",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tif userAgentFrom(r) == \"\" {",
+        "\t\thttp.Error(w, \"no agent\", 401)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that checks another err",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tvar err error",
+        "\tif strict {",
+        "\t\tuser, err := auth.UserFromRequest(r)",
+        "\t\tlog.Println(user, err)",
+        "\t}",
+        "\tif err != nil {",
+        "\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that checks the err it was given",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\tvar err error",
+        "\t{",
+        "\t\t_, err = auth.UserFromRequest(r)",
+        "\t}",
+        "\tif err != nil {",
+        "\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that deletes before it asks",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func wipe() { db.Exec(\"DELETE FROM orders\") }",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\twipe()",
+        "\tif _, err := auth.UserFromRequest(r); err != nil {",
+        "\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that drops the error of the parser",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\ttoken, _ := jwt.Parse(r.Header.Get(\"Authorization\"), key)",
+        "\tif token == nil {",
+        "\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that looks whether the token is valid",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\ttoken, _ := jwt.Parse(r.Header.Get(\"Authorization\"), key)",
+        "\tif token == nil || !token.Valid {",
+        "\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\treturn",
+        "\t}",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "review 3 py: go handler that takes a token without its signature",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func remove(w http.ResponseWriter, r *http.Request) {",
+        "\ttoken, err := jwt.Parse([]byte(r.Header.Get(\"Authorization\")), jwt.WithVerify(false))",
+        "\tif err != nil {",
+        "\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\treturn",
+        "\t}",
+        "\tlog.Println(token)",
+        "\tstore.Delete(r.PathValue(\"id\"))",
+        "\tw.WriteHeader(204)",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders/{id}\", remove)",
+        "\thttp.ListenAndServe(\":80\", mux)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: fiber guard that asks after the handler",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/keyauth\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/basicauth\"",
+        ")",
+        "",
+        "func create(c *fiber.Ctx) error { store.Insert(1); return c.SendStatus(201) }",
+        "",
+        "func guard(c *fiber.Ctx) error {",
+        "\terr := c.Next()",
+        "\tif !tokens.Verify(c.Get(\"Authorization\")) {",
+        "\t\treturn c.SendStatus(401)",
+        "\t}",
+        "\treturn err",
+        "}",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Use(guard)",
+        "\tapp.Post(\"/orders\", create)",
+        "\tapp.Listen(\":80\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: fiber guard that asks before the handler",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/keyauth\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/basicauth\"",
+        ")",
+        "",
+        "func create(c *fiber.Ctx) error { store.Insert(1); return c.SendStatus(201) }",
+        "",
+        "func guard(c *fiber.Ctx) error {",
+        "\tif !tokens.Verify(c.Get(\"Authorization\")) {",
+        "\t\treturn c.SendStatus(401)",
+        "\t}",
+        "\terr := c.Next()",
+        "\treturn err",
+        "}",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Use(guard)",
+        "\tapp.Post(\"/orders\", create)",
+        "\tapp.Listen(\":80\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fiber keyauth that takes any key",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/keyauth\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/basicauth\"",
+        ")",
+        "",
+        "func create(c *fiber.Ctx) error { store.Insert(1); return c.SendStatus(201) }",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Use(keyauth.New(keyauth.Config{Validator: func(c *fiber.Ctx, key string) (bool, error) { return true, nil }}))",
+        "\tapp.Post(\"/orders\", create)",
+        "\tapp.Listen(\":80\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fiber keyauth that compares the key",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/keyauth\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/basicauth\"",
+        ")",
+        "",
+        "func create(c *fiber.Ctx) error { store.Insert(1); return c.SendStatus(201) }",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Use(keyauth.New(keyauth.Config{Validator: func(c *fiber.Ctx, key string) (bool, error) {",
+        "\t\tif subtle.ConstantTimeCompare([]byte(key), []byte(apiKey)) == 1 {",
+        "\t\t\treturn true, nil",
+        "\t\t}",
+        "\t\treturn false, keyauth.ErrMissingOrMalformedAPIKey",
+        "\t}}))",
+        "\tapp.Post(\"/orders\", create)",
+        "\tapp.Listen(\":80\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: fiber keyauth whose error handler goes on",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/keyauth\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/basicauth\"",
+        ")",
+        "",
+        "func create(c *fiber.Ctx) error { store.Insert(1); return c.SendStatus(201) }",
+        "",
+        "func validate(c *fiber.Ctx, key string) (bool, error) { return key == apiKey, nil }",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Use(keyauth.New(keyauth.Config{Validator: validate, ErrorHandler: func(c *fiber.Ctx, err error) error { return c.Next() }}))",
+        "\tapp.Post(\"/orders\", create)",
+        "\tapp.Listen(\":80\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: fiber keyauth with an error handler that answers",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/gofiber/fiber/v2\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/keyauth\"",
+        "\t\"github.com/gofiber/fiber/v2/middleware/basicauth\"",
+        ")",
+        "",
+        "func create(c *fiber.Ctx) error { store.Insert(1); return c.SendStatus(201) }",
+        "",
+        "func validate(c *fiber.Ctx, key string) (bool, error) { return key == apiKey, nil }",
+        "",
+        "func main() {",
+        "\tapp := fiber.New()",
+        "\tapp.Use(keyauth.New(keyauth.Config{Validator: validate, ErrorHandler: func(c *fiber.Ctx, err error) error { return c.SendStatus(401) }}))",
+        "\tapp.Post(\"/orders\", create)",
+        "\tapp.Listen(\":80\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: echo basic auth that wants a name only",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"github.com/labstack/echo/v4/middleware\"",
+        ")",
+        "",
+        "func create(c echo.Context) error { store.Insert(1); return c.NoContent(201) }",
+        "",
+        "func main() {",
+        "\te := echo.New()",
+        "\te.Use(middleware.BasicAuth(func(username, password string, c echo.Context) (bool, error) { return len(username) > 0, nil }))",
+        "\te.POST(\"/orders\", create)",
+        "\te.Start(\":80\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: echo basic auth that compares",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"github.com/labstack/echo/v4/middleware\"",
+        ")",
+        "",
+        "func create(c echo.Context) error { store.Insert(1); return c.NoContent(201) }",
+        "",
+        "func main() {",
+        "\te := echo.New()",
+        "\te.Use(middleware.BasicAuth(func(username, password string, c echo.Context) (bool, error) {",
+        "\t\tif username == cfg.User && password == cfg.Password {",
+        "\t\t\treturn true, nil",
+        "\t\t}",
+        "\t\treturn false, nil",
+        "\t}))",
+        "\te.POST(\"/orders\", create)",
+        "\te.Start(\":80\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: echo guard that asks after the handler",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"github.com/labstack/echo/v4\"",
+        "\t\"github.com/labstack/echo/v4/middleware\"",
+        ")",
+        "",
+        "func create(c echo.Context) error { store.Insert(1); return c.NoContent(201) }",
+        "",
+        "func guard(next echo.HandlerFunc) echo.HandlerFunc {",
+        "\treturn func(c echo.Context) error {",
+        "\t\terr := next(c)",
+        "\t\tif !tokens.Verify(c.Request().Header.Get(\"Authorization\")) {",
+        "\t\t\treturn echo.NewHTTPError(401)",
+        "\t\t}",
+        "\t\treturn err",
+        "\t}",
+        "}",
+        "",
+        "func main() {",
+        "\te := echo.New()",
+        "\te.Use(guard)",
+        "\te.POST(\"/orders\", create)",
+        "\te.Start(\":80\")",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "review 3 py: go list of open paths that grows elsewhere",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "var open = map[string]bool{\"/healthz\": true}",
+        "",
+        "func init() { open[\"/orders\"] = true }",
+        "",
+        "func guard(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tif open[r.URL.Path] {",
+        "\t\t\tnext.ServeHTTP(w, r)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tif _, err := auth.UserFromRequest(r); err != nil {",
+        "\t\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders\", func(w http.ResponseWriter, r *http.Request) { store.Insert(1) })",
+        "\thttp.ListenAndServe(\":80\", guard(mux))",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: go list of open paths that stays as it is",
+    "want": "protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "var open = map[string]bool{\"/healthz\": true}",
+        "",
+        "func guard(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tif open[r.URL.Path] {",
+        "\t\t\tnext.ServeHTTP(w, r)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tif _, err := auth.UserFromRequest(r); err != nil {",
+        "\t\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t\tnext.ServeHTTP(w, r)",
+        "\t})",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders\", func(w http.ResponseWriter, r *http.Request) { store.Insert(1) })",
+        "\thttp.ListenAndServe(\":80\", guard(mux))",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: go guard that puts the handler off",
+    "want": "not protected",
+    "files": {
+      "go.mod": [
+        "module example.com/orders",
+        "",
+        "go 1.22"
+      ],
+      "main.go": [
+        "package main",
+        "",
+        "import (",
+        "\t\"errors\"",
+        "\t\"net/http\"",
+        "",
+        "\t\"example.com/orders/auth\"",
+        ")",
+        "",
+        "func guard(next http.Handler) http.Handler {",
+        "\treturn http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {",
+        "\t\tdefer next.ServeHTTP(w, r)",
+        "\t\tif _, err := auth.UserFromRequest(r); err != nil {",
+        "\t\t\thttp.Error(w, \"sign in\", 401)",
+        "\t\t\treturn",
+        "\t\t}",
+        "\t})",
+        "}",
+        "",
+        "func main() {",
+        "\tmux := http.NewServeMux()",
+        "\tmux.HandleFunc(\"POST /orders\", func(w http.ResponseWriter, r *http.Request) { store.Insert(1) })",
+        "\thttp.ListenAndServe(\":80\", guard(mux))",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
   }
 ]
