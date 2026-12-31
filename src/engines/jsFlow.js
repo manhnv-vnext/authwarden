@@ -1,7 +1,7 @@
 import { getCode, getSkeleton } from '../utils/fileContext.js';
 import { LOOKUP_ARGS, patternBindings } from './authContext.js';
 import { BOOKKEEPING, DB_WRITE } from './helperAuth.js';
-import { argsOf, closeOf, escapeRe, expressionEnd, functionAt, jsNames, methodAt, paramsOf, relOf, skipSpace } from './frameworks/jsSource.js';
+import { argsOf, closeOf, escapeRe, expressionEnd, functionAt, jsNames, methodAt, paramsOf, propertiesOf, relOf, skipSpace } from './frameworks/jsSource.js';
 
 /**
  * Follows a JavaScript / TypeScript function statement by statement, and says whether a request can come
@@ -18,6 +18,8 @@ import { argsOf, closeOf, escapeRe, expressionEnd, functionAt, jsNames, methodAt
  *   'always'  never empty: { id: 'guest' }        'empty'   null, undefined, false
  *   'given'   depends on how the function was made: requireAuth(options)
  *   'path'    the path      'method'      'dev'  whether this is a development machine
+ *   'holder'  an object that is always there, with the caller in it: { data } of Supabase, auth() of Clerk
+ *   'promise' the caller, once it is awaited
  *   'other'
  */
 const MAX_DEPTH = 40;
@@ -25,7 +27,13 @@ const MAX_STEPS = 6000;
 const MAX_CALLS = 3;
 
 const CALLER_PART = /^(?:(?:is|has|get)_?)?(?:(?:current|auth|authed|authenticated|logged_?in|signed_?in|session|request|acting|jwt|token|db|the|found?|verified|valid|remote|api)_?)?(?:user|users|session|auth|account|member|principal|identity|viewer|caller|actor|accountability|claims|payload|jwt|permissions?|abilit(?:y|ies)|roles?|scopes?|admin|staff|owner|tenant|workspace|organi[sz]ation|team|customer|credentials?|uid|decoded(?:token)?|token_?(?:data|info|payload)|api_?(?:key|token)_?(?:data|record|info)|logged_?in|signed_?in|authenticated|authorized|authorised|allowed|permitted)(?:_?(?:id|name|info|data|context|ctx|email|type|record|row|doc|object|obj|result))?$/i;
+// What tells one caller from another, for a proof: not a cart, a tenant or a form token
+const IDENTITY_PART = /^(?:(?:is|has|get)_?)?(?:(?:current|auth|authed|authenticated|logged_?in|signed_?in|session|request|acting|jwt|token|db|verified|valid|remote|api)_?)?(?:user|auth|account|member|principal|identity|viewer|caller|actor|accountability|claims|jwt|permissions?|abilit(?:y|ies)|roles?|scopes?|admin|staff|credentials?|uid|decoded(?:token)?|token_?(?:data|info|payload)|logged_?in|signed_?in|authenticated|authorized|authorised|passport)(?:_?(?:id|name|info|data|context|ctx|email|type|record|row|doc|object|obj|result))?$/i;
+const CREDENTIAL_PART = /auth|token|jwt|api_?key|access_?key|^x_?key$|secret|signature|credential|sess|^sid$|bearer|password/i;
+const NOT_AN_IDENTITY = /csrf|xsrf|captcha|origin|host|tenant|nonce|consent|locale/i;
 const RAW_PART = /^(?:headers?|cookies?|signed_?cookies|authorization|auth_?header|authorization_?header|bearer|bearer_?token|raw_?token|raw_?headers)$/i;
+// req.api_key.id: the record that was found for the key
+const RECORD_OF_KEY = /^(?:req|request|ctx|context|c)\??\.api_?key\??\.(?:_?id|user_?id|owner|role|roles|scopes?|permissions?)$/i;
 const SAID_PART = /^(?:body|query|params|payload|search_?params|input|args|data|form)$/i;
 const FAIL_PART = /^(?:\w*error\w*|\w*err|e|denied|denial|failure|fail|failed|refused|refusal|rejected|rejection|unauthorized|forbidden|response|redirect|problem|issue|reason|deny|blocked|\w*Response)$/i;
 const TOKEN_NAME = /^(?:\w*token|\w*api_?key|\w*secret|\w*signature|key|credential)$/i;
@@ -50,8 +58,10 @@ const KEYWORD = /^(?:if|for|while|switch|return|catch|function|await|new|typeof|
 const KNOWN = 2;
 const SPARED = 1;
 
-const RANK = { always: 0, other: 1, path: 2, dev: 2, method: 2, given: 2, raw: 3, fails: 4, caller: 5, empty: 6 };
+const RANK = { always: 0, other: 1, promise: 1, holder: 2, path: 2, dev: 2, method: 2, given: 2, raw: 3, fails: 4, caller: 5, empty: 6 };
 const weaker = (a, b) => a === undefined ? b : b === undefined ? a : RANK[a] <= RANK[b] ? a : b;
+/** A property of what is always there: the caller, an error, or one more object around them. */
+const within = (part) => FAIL_PART.test(part) ? 'fails' : part === 'data' ? 'holder' : 'caller';
 const flat = (s) => s.replace(/[\s?!]+/g, '');
 
 // Order.create(body), orderRepository.save(order), await order.save(), pool.query('INSERT INTO orders ...')
@@ -69,9 +79,9 @@ function join(a, b) {
     env = new Map(a.env);
     for (const [k, v] of b.env) env.set(k, weaker(env.get(k), v));
   }
-  return { known: a.known && b.known, fine: a.fine && b.fine, env };
+  return { known: a.known && b.known, fine: a.fine && b.fine, asked: a.asked || b.asked, env };
 }
-const knowing = (s, more) => (more && !s.known ? { ...s, known: true, fine: true } : s);
+const knowing = (s, more) => (more && !s.known ? { ...s, known: true, fine: true, asked: true } : s);
 const setting = (s, names, value) => {
   const env = new Map(s.env);
   for (const n of [].concat(names)) { for (const k of env.keys()) if (k.startsWith(`${n}.`)) env.delete(k); env.set(n, value); }
@@ -139,7 +149,9 @@ function comparison(skel, a, b) {
  *                'summary'  every end: ends: [{ known, value }]
  */
 function follow(o) {
-  const { skel, code, goal, project } = o;
+  const { code, goal, project } = o;
+  // await promisify(jwt.verify)(token, secret)
+  const skel = o.skel.replace(/(?<![\w$.])(?:util\s*\.\s*)?promisify\s*\(\s*(?:jwt|jsonwebtoken)\.verify\s*\)(?=\s*\()/g, x => 'jwt.verifyAsync'.padEnd(x.length));
   const base = o.base || 0;
   const next = o.next?.length ? new RegExp(`(?<![\\w$.])(?:(?:opts|options|args|params|input|p|o)\\s*\\.\\s*)?(?:${o.next.map(n => n.replace(/\$/g, '\\$')).join('|')})\\s*(?:\\.\\s*handle\\s*)?\\(`, 'g') : null;
   const given = new Set(o.given || []);
@@ -173,7 +185,25 @@ function follow(o) {
     if (!names || !/^[\w$.]+$/.test(callee)) return null;
     if (locals.has(callee)) return null;
     const value = names.valueOf(o.file, callee, base + at);
-    return value ? summary(value, project, o.trail || []) : null;
+    return value ? summary(value, project, o.trail || [], o.strict) : null;
+  };
+
+  /**
+   * What the calls of well-known libraries give back: 'promise' when somebody forgot to wait for it, 'holder' when
+   * the object is there for everybody.
+   */
+  const libraryAnswer = (callee) => {
+    const name = callee.split('.').pop();
+    const root = callee.split('.')[0];
+    const spec = names?.packagesOf(o.file).get(root)?.spec || '';
+    if (/^@clerk\//.test(spec) && /^(?:auth|getAuth)$/.test(callee)) return 'holder';
+    if (/^(?:getUserSession|getIronSession)$/.test(callee) || /^lucia\.validateSession$/.test(callee) || /session_?storage\.getSession$/i.test(callee)) return 'holder';
+    if (/\.auth\.get(?:User|Session|Claims)$/.test(callee) && /supabase|\bcreateClient\b/i.test(getCode(o.file) || '')) return 'holder';
+    if (name === 'getSession' && !callee.includes('.')) {
+      const home = names?.bindingsOf(o.file).get(callee)?.file || o.file;
+      if (/\bgetSession\b[^{}=]*\}\s*=\s*create\w*SessionStorage\b/.test(getSkeleton(home))) return 'holder';
+    }
+    return callee === 'getServerSession' || /\.api\.getSession$/.test(callee) || (callee === 'auth' && /(?:^|\/)auth$/.test(spec)) ? 'promise' : null;
   };
 
   const value = (a, b, st, depth = 0) => {
@@ -192,15 +222,26 @@ function follow(o) {
     if (/^(?:null|undefined|false|0|void\b.*|(['"`])\1)$/.test(said(a, b).trim())) return 'empty';
     if (/^(?:true|-?\d|['"`]|\[|new\b|\/)/.test(text)) {
       const list = text[0] === '[' ? [...text.matchAll(/(?<![\w$.])[A-Za-z_$][\w$.?]*/g)].map(m => value(a + m.index, a + m.index + m[0].length, st, depth + 1)) : [];
+      // ['/login', '/signup'].includes(req.path)
+      const listed = text[0] === '[' && /^\s*\.\s*includes\s*\(/.exec(skel.slice(closeOf(skel, a) + 1, b));
+      if (listed) return value(closeOf(skel, a) + 1 + listed[0].length, b - 1, st, depth + 1).replace('raw', 'other');
+      // query('... WHERE hash = $1', [hash(req.get('x-api-key'))])
+      if (text[0] === '[' && argsOf(skel, a).some(x => value(...x, st, depth + 1) === 'raw')) return 'raw';
       return list.includes('given') ? 'given' : 'always';
     }
     if (text[0] === '{') {
       // { ...payload, id: payload.sub }: made of the caller
-      const parts = [...text.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)(?:\s*\??\.\s*[\w$]+)*(?!\s*[:\w$])/g)].map(m => value(a + m.index, a + m.index + m[0].length, st, depth + 1));
-      return parts.includes('raw') ? 'raw' : parts.includes('caller') ? 'caller' : 'always';
+      const parts = [...text.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)(?:\s*\??\.\s*[\w$]+)*(?!\s*[:\w$])/g)].map(m => {
+        const key = keyAt(a + m.index + m[0].length);
+        return key ? named(flat(m[0]) + key, st) : value(a + m.index, a + m.index + m[0].length, st, depth + 1);
+      });
+      if (parts.includes('raw')) return 'raw';
+      // { user: null, session: null } has a place for the caller
+      const none = parts.every(v => v === 'empty') && propertiesOf(skel, code, a).some(p => !p.method && CALLER_PART.test(p.key) && /^\s*(?:null|undefined)\s*$/.test(skel.slice(p.from, p.to)));
+      return parts.includes('caller') ? (st.known ? 'caller' : 'holder') : none ? 'holder' : 'always';
     }
     if (functionAt(skel, a)) return 'always';
-    if (/^await\b/.test(text)) return value(a + 5, b, st, depth + 1);
+    if (/^await\b/.test(text)) { const v = value(a + 5, b, st, depth + 1); return v === 'promise' ? 'caller' : v; }
     if (/^!!/.test(text)) return value(a + 2, b, st, depth + 1);
     if (text[0] === '!') { const v = value(a + 1, b, st, depth + 1); return v === 'caller' ? 'fails' : v === 'fails' ? 'caller' : v === 'raw' ? 'other' : v; }
     if (/^typeof\b/.test(text)) return 'other';
@@ -214,6 +255,8 @@ function follow(o) {
     }
     for (const operator of ['||', '??']) {
       const parts = splitTop(skel, a, b, operator);
+      // req.user?.roles ?? []: always a list, with nothing in it for nobody
+      if (parts.length === 2 && /^\[\s*\]$/.test(skel.slice(...bare(...parts[1]))) && value(...parts[0], st, depth + 1) === 'caller') return 'holder';
       if (parts.length > 1) return parts.map(p => value(...p, st, depth + 1)).reduce((x, y) => x === 'empty' ? y : y === 'empty' ? x : weaker(x, y));
     }
     const all = splitTop(skel, a, b, '&&');
@@ -272,47 +315,72 @@ function follow(o) {
     const receiver = callee.includes('()') ? null : callee.slice(0, -name.length - 1);
     const waits = /^\s*await\b/.test(skel.slice(Math.max(0, a - 12), a).match(/await\s*\(?\s*$/)?.[0] || '');
     if (/^is_?(?:prod|dev|test|local)\w*$/i.test(name)) return 'dev';
-    if (receiver && st.env.get(segments[0]) === undefined && given.has(segments[0])) return 'given'; // options.skip?.(ctx)
+    // options.skip?.(ctx); but roles.includes(req.user.role) asks about the caller
+    const inList = /^(?:includes|has|indexOf)$/.test(name) && args.some(x => value(...x, st, depth + 1) === 'caller');
+    if (receiver && !inList && st.env.get(segments[0]) === undefined && given.has(segments[0])) return 'given';
     if (/eflector\./.test(callee)) return 'given'; // what @Public() and @Roles() say about the route
     if (/public|exempt|whitelist|allow_?list|open_?path|^skip/i.test(name)) return 'path';
+    if (callee === 'atob' || (callee === 'Buffer.from' && args.length === 2 && /base64/.test(said(...args[1])))) return 'raw'; // anybody can write that
     if (PASSES_ON.test(callee) && args.length) return value(...args[0], st, depth + 1);
     if (/decode/i.test(name) && !/verif/i.test(name)) return 'raw';
+    if (/^is[A-Z]\w*(?:Error|Exception)$/.test(name)) return 'other'; // isDirectusError(error) has no user in it
     if (/^(?:from_?(?:request|req|token|session|cookie|header)s?|validate)$/i.test(name) && CALLER_PART.test(segments.at(-2) || '')) return 'caller'; // users.fromRequest(req), auth.validate(id)
     const literal = args[0] && /^\s*['"`]([\w.:-]+)['"`]\s*$/.exec(said(...args[0]))?.[1];
+    if (o.strict && /^(?:get|var|header|cookie|cookies)$/.test(name) && literal && NOT_AN_IDENTITY.test(literal)) return 'other';
+    if (o.strict && /^(?:header|cookie|cookies)$|^get$/.test(name) && literal && ![CREDENTIAL_PART, IDENTITY_PART].some(x => x.test(literal.replace(/-/g, '_')))) return 'other';
     if (/^(?:get|var|header|cookie|cookies)$/.test(name) && literal) return !/^header|^cookie/.test(name) && !/header/i.test(receiver || callee.slice(0, -name.length)) && (o.optimistic || !/cookie/i.test(receiver || callee.slice(0, -name.length))) && CALLER_PART.test(literal.split(/[.:]/).pop().replace(/-/g, '_')) ? 'caller' : 'raw';
     let own = null;
+    // (await auth()).userId
+    if (!callee && args.length === 1 && args[0][1] >= skipSpace(skel, call.close) - 1) {
+      const v = value(...args[0], st, depth + 1);
+      const part = tail.split('.').filter(Boolean).at(-1);
+      if (v === 'holder') return part ? within(part) : v;
+      if (v === 'raw') return v; // (await cookies()).get('t')
+    }
     if (receiver) own = value(a, a + skel.slice(a, call.open).search(new RegExp(`\\s*!?\\s*\\??\\.\\s*${name.replace(/\$/g, '\\$')}\\s*(?:<[^()]*>\\s*)?(?:\\?\\.\\s*)?$`)), st, depth + 1);
     if (own === null && calls[last - 1] && ON_TEXT.test(name)) return value(a, calls[last - 1].close + 1, st, depth + 1);
-    if (own && ON_TEXT.test(name) && own !== 'other' && !(own === 'caller' && /^(?:get|has)$/.test(name))) return own;
+    if (own && !inList && ON_TEXT.test(name) && own !== 'other' && !(/^(?:caller|holder)$/.test(own) && /^(?:get|has|includes)$/.test(name))) return own;
     // API_KEYS.includes(key), TOKENS.find(t => t === given)
     if (/^(?:includes|has|some|find|indexOf)$/.test(name) && COMPARES_SECRET.test(segments.at(-2) || '') && own !== 'raw' && args.some(x => mentions(...x, st))) return 'caller';
     if (/^(?:includes|has|some|every|test|equals?)$/.test(name) || /safe_?equal|compare|^eq/i.test(name)) {
       const v = args.map(x => value(...x, st, depth + 1));
-      if (v.includes('caller') || own === 'caller' || /safe_?equal|compare/i.test(name) || args.some(([x, y]) => functionAt(skel, x) && mentions(x, y, st))) return 'caller';
+      if (o.strict && /safe_?equal|compare/i.test(name) && (NOT_AN_IDENTITY.test(args.map(x => said(...x)).join()) || !v.some(x => /^(?:raw|caller)$/.test(x)) && !args.some(x => COMPARES_SECRET.test(skel.slice(...x))))) return 'other';
+      if (v.includes('caller') || /^(?:caller|holder)$/.test(own) || /safe_?equal|compare/i.test(name) || args.some(([x, y]) => functionAt(skel, x) && mentions(x, y, st))) return 'caller';
       return v.includes('path') || own === 'path' ? 'path' : v.includes('method') || own === 'method' ? 'method' : 'other';
     }
     const kind = callKind(callee, call.at);
+    if (/^getRequest(?:URL|Path)$/.test(callee) && !/searchParams|search/.test(tail)) return 'path';
     if (kind === 'raw' || kind === 'hollow') return kind === 'raw' ? 'raw' : 'other';
+    const held = kind === 'holds' || kind === null && callee === 'validateRequest' && !args.length || kind === null && libraryAnswer(callee);
+    if (held === 'promise') return held;
+    if (held) { const part = tail.split('.').filter(Boolean).at(-1); return part ? within(part) : 'holder'; }
     if (kind === 'answers' || kind === 'throws') return FAIL_PART.test(tail.split('.').filter(Boolean).at(-1) || '') ? 'fails' : 'caller';
-    if (READS_HEADER.test(name) && !(kind === null && /^(?:get)_?token$/i.test(name) && /^\{/.test(skel.slice(...(args[0] || [0, 0]))))) return 'raw';
+    if (READS_HEADER.test(name) && !/^(?:get|find|load|fetch)_?(?:current_?)?user_?from/i.test(name) && !(kind === null && /^(?:get)_?token$/i.test(name) && /^\{/.test(skel.slice(...(args[0] || [0, 0]))))) return 'raw';
     if (FAIL_PART.test(tail.split('.').filter(Boolean).at(-1) || '')) return 'fails';
     if (ASKS_ELSE.test(name)) return 'other';
     const about = args.map(x => value(...x, st, depth + 1));
-    if (about.includes('caller') || about.includes('raw') || args.some(x => mentions(...x, st))) return 'caller';
+    if (about.includes('raw') && /^(?:sha\d+|md5|hash(?:ed)?(?:_?\w+)?|digest|hmac)$/i.test(name)) return 'raw';
+    if (about.some(v => /^(?:caller|holder|raw)$/.test(v)) || args.some(x => mentions(...x, st))) return 'caller';
     const words = segments.slice(-2).join('.');
     if (ASKS.test(words)) {
+      if (o.strict && (NOT_AN_IDENTITY.test(words) || args.length && args.every(([x, y]) => /\b(?:headers?|cookies?)\b/.test(skel.slice(x, y))))) return 'other';
       // getUser(body.id): somebody the request names
       if (args.length && args.every(x => LOOKUP_ARGS.test(skel.slice(...x))) && !/verif|valid|check|require|permi|access|can/i.test(name)) return 'other';
       return !waits && /Async$/.test(name) ? 'always' : 'caller';
     }
     // const u = lookup(req); if (!u) return res.status(401).end();
-    if (args.some(x => /^(?:req|request|ctx|event|c)$/.test(skel.slice(...x).trim())) && !/body|param|quer|lang|ip$|agent|device|url|path|log|read|host|locale|page|count|limit|flag|feature/i.test(name)) return 'caller';
+    if ((!o.strict || /^(?:look_?up|identify|who_?am_?i|who_?is)$/i.test(name)) && args.some(x => /^(?:req|request|ctx|event|c)$/.test(skel.slice(...x).trim())) && !/body|param|quer|lang|ip$|agent|device|url|path|log|read|host|locale|page|count|limit|flag|feature/i.test(name)) return 'caller';
     if (about.includes('path') || args.some(([x, y]) => /\b(?:path\w*|url|originalUrl|baseUrl)\b/i.test(skel.slice(x, y)))) return 'path';
     if (about.includes('given') || own === 'given' || given.has(segments[0])) return 'given';
     return /^(?:this\.)?(?:auth|session|acl|guard)/i.test(text) ? 'caller' : 'other';
   };
 
-  const mentions = (a, b, st) => [...skel.slice(a, b).matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*(?!\s*[:(\w$])/g)].some(m => /^(?:caller|raw)$/.test(named(flat(m[0]), st)));
+  const mentions = (a, b, st) => [...skel.slice(a, b).matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*(?!\s*[:(\w$])/g)].some(m => /^(?:caller|raw)$/.test(named(flat(m[0]) + keyAt(a + m.index + m[0].length), st)));
+  /** req.headers['x-tenant']: the name of the header, for a proof */
+  const keyAt = (at) => {
+    const m = o.strict && /^\s*(?:\?\.\s*)?\[\s*['"`]([\w-]+)['"`]\s*\]/.exec(said(at, at + 80));
+    return m ? `.${m[1].replace(/-/g, '_')}` : '';
+  };
 
   /** A name, or a property of one. */
   const named = (path, st) => {
@@ -324,20 +392,35 @@ function follow(o) {
       const last = parts.at(-1);
       if (n === parts.length) return v;
       if (v === 'caller') return FAIL_PART.test(last) ? 'fails' : 'caller';
-      if (/^(?:raw|given|fails|path|dev)$/.test(v)) return v;
+      if (v === 'holder') return within(last);
+      if (/^(?:raw|given|fails|path|dev)$/.test(v) || (v === 'empty' && o.empty?.includes(parts[0]))) return v;
       break;
     }
     if (parts.some(p => /^(?:NODE_ENV|APP_ENV|DEV|PROD|__DEV__|is_?(?:dev|prod|test|local)\w*)$/i.test(p))) return 'dev';
     if (parts.some(p => /^(?:path|pathname|url|originalUrl|baseUrl|route|nextUrl|\$action|\$endpoint|\w*Path|\w*Pathname|\w*Url)$/.test(p) || /public|exempt|whitelist/i.test(p)) && !parts.some(p => /^(?:searchParams|query|search)$/.test(p))) return 'path';
     if (parts.some(p => /^(?:method|verb)$/i.test(p))) return 'method';
-    if (given.has(parts[0])) return 'given';
+    if (given.has(parts[0]) || (parts.length === 2 && settingsOn(o.project).has(parts[1]))) return 'given';
     if (parts[0] === 'process' || /^(?:config|env|settings)$/i.test(parts[0])) return 'other';
+    if (o.strict) return provable(parts, path);
     if (callers?.test(path) || (parts.length > 1 && callers?.test(parts.slice(0, 2).join('.')))) return 'caller';
+    if (RECORD_OF_KEY.test(path)) return 'caller';
     if (parts.some(p => RAW_PART.test(p))) return 'raw';
     if (parts.length > 1 && parts.slice(0, -1).some(p => SAID_PART.test(p)) && !parts.slice(0, -1).some(p => CALLER_PART.test(p) && !SAID_PART.test(p))) return 'other';
     if (parts.some(p => CALLER_PART.test(p)) || /auth|logged_?in|signed_?in/i.test(path)) return parts.length > 1 || !SAID_PART.test(path) ? 'caller' : 'other';
     if (TOKEN_NAME.test(parts.at(-1))) return 'raw';
     return 'other';
+  };
+
+  /** What a name is worth in a proof: req.user, req.session.userId, a credential; not req.session or a header such as Host. */
+  const provable = (parts, path) => {
+    if (NOT_AN_IDENTITY.test(parts.at(-1))) return 'other';
+    if (callers?.test(path)) return 'caller';
+    if (RAW_PART.test(parts.at(-1))) return 'raw';
+    if (RECORD_OF_KEY.test(path)) return 'caller';
+    if (parts.some(p => RAW_PART.test(p))) return parts.some((p, i) => (i === parts.length - 1 || RAW_PART.test(parts[i - 1])) && CREDENTIAL_PART.test(p)) ? 'raw' : 'other';
+    if (parts.length > 1 && parts.slice(0, -1).some(p => SAID_PART.test(p))) return 'other';
+    if (parts.some((p, i) => IDENTITY_PART.test(p) || (/^session$/i.test(parts[i - 1]) && /^(?:e?mail|login|user_?name)$/i.test(p))) || /auth|logged_?in|signed_?in/i.test(path)) return parts.length > 1 || !SAID_PART.test(path) ? 'caller' : 'other';
+    return TOKEN_NAME.test(parts.at(-1)) ? 'raw' : 'other';
   };
 
   /**
@@ -347,7 +430,7 @@ function follow(o) {
   const cond = (a, b, st, depth = 0, alone = depth === 0) => {
     [a, b] = bare(a, b);
     if (depth > 12 || a >= b) return [0, 0];
-    if (/^await\b/.test(skel.slice(a, a + 6)) && !splitTop(skel, a, b, '||')[1] && !splitTop(skel, a, b, '&&')[1] && !comparison(skel, a, b)) return cond(a + 5, b, st, depth + 1, alone);
+    if (/^await\b/.test(skel.slice(a, a + 6)) && !splitTop(skel, a, b, '||')[1] && !splitTop(skel, a, b, '&&')[1] && !comparison(skel, a, b)) return value(a, b, st, depth + 1) === 'caller' ? means('caller', alone) : cond(a + 5, b, st, depth + 1, alone);
     const either = splitTop(skel, a, b, '||');
     if (either.length > 1) { const v = either.map(p => cond(...p, st, depth + 1, false)); return neutral(v) || [every(v.map(x => x[0])), v.some(x => x[1] === KNOWN) ? KNOWN : 0]; }
     const all = splitTop(skel, a, b, '&&');
@@ -358,6 +441,7 @@ function follow(o) {
     const left = said(a, c.at).trim();
     const right = said(c.end, b).trim();
     const [l, r] = [value(a, c.at, st, depth + 1), value(c.end, b, st, depth + 1)];
+    const flip = (x) => (c.op[0] === '!' ? [x[1], x[0]] : x);
     if (/^typeof\b/.test(left)) {
       const v = value(a + 6, c.at, st, depth + 1);
       const yes = v === 'caller' && !/undefined/.test(right);
@@ -365,18 +449,24 @@ function follow(o) {
       return c.op[0] === '!' ? out.reverse() : out;
     }
     if (c.op === 'instanceof') return l === 'caller' || l === 'fails' ? [0, KNOWN] : [0, 0];
+    // req.user.role === role, with the role that the guard was made for
+    if ((l === 'caller' && r === 'given' || l === 'given' && r === 'caller') && /^[=!]=/.test(c.op)) return flip([KNOWN, 0]);
     if (l === 'given' || r === 'given') return [SPARED, SPARED];
     if (/^[<>]/.test(c.op)) {
       if (l !== 'caller' && r !== 'caller') return means(l === 'path' || r === 'path' ? 'path' : 'other', alone);
       return /^0$/.test(right) || /\blength\b/.test(left) ? (c.op[0] === '>' ? [KNOWN, 0] : [0, KNOWN]) : /\?\./.test(left + right) ? (c.op[0] === '>' ? [KNOWN, 0] : [0, KNOWN]) : [KNOWN, KNOWN];
     }
-    const flip = (x) => (c.op[0] === '!' ? [x[1], x[0]] : x);
     const nothing = (v, text) => v === 'empty' || /^(?:null|undefined|false|0|-1|(['"`])\1)$/.test(text);
     if (nothing(r, right)) return flip([...means(l, alone)].reverse());
     if (nothing(l, left)) return flip([...means(r, alone)].reverse());
     if (right === 'true') return flip(means(l, alone));
     // role === 'admin', token === process.env.API_KEY
     const literal = (t) => /^(?:['"`][^$]*['"`]|\d+)$/.test(t);
+    // A proof needs a kept secret on one side: not a header compared with a cookie, or a form token with the session
+    if (o.strict && l !== 'caller' && r !== 'caller' && ![l, r].some(v => /^(?:path|method|dev)$/.test(v))) {
+      const kept = (v, t) => v !== 'raw' && !literal(t) && COMPARES_SECRET.test(t) && /\benv\b|config|settings|secret|expected|hash|digest|signature|(?<![a-z])[A-Z_]{3,}(?![a-z])/.test(t);
+      return !NOT_AN_IDENTITY.test(left + right) && !literal(left) && !literal(right) && l !== 'fails' && r !== 'fails' && (kept(l, left) || kept(r, right)) ? flip([KNOWN, 0]) : [0, 0];
+    }
     const secret = !literal(left) && !literal(right) && (COMPARES_SECRET.test(left) || COMPARES_SECRET.test(right));
     if (l === 'fails' || r === 'fails') return [0, 0];
     if (l === 'caller' || r === 'caller' || ((l === 'raw' || r === 'raw') && !literal(left) && !literal(right)) || secret) return flip([KNOWN, 0]);
@@ -430,7 +520,7 @@ function follow(o) {
       const v = given.has(target) ? 'given' : value(from, b, st);
       if (target[0] !== '{' && target[0] !== '[') return setting(after, flat(target).replace(/^this\./, ''), v);
       const plain = /^[\w$.\s?]+$/.test(skel.slice(from, b)) ? flat(skel.slice(...bare(from, b))) : null;
-      return patternBindings(target).reduce((s, n) => setting(s, n, plain ? named(`${plain}.${n}`, st) : v === 'caller' && FAIL_PART.test(n) ? 'fails' : v), after);
+      return patternBindings(target).reduce((s, n) => setting(s, n, plain ? named(`${plain}.${n}`, st) : v === 'holder' ? within(n) : v === 'caller' && FAIL_PART.test(n) ? 'fails' : v), after);
     }
     if (/^(?:const|let|var)\b/.test(text)) return patternBindings(text.replace(/^\w+\s+/, '')).reduce((s, n) => setting(s, n, 'empty'), st);
     const first = /^(?:await|void)\s+/.exec(text);
@@ -490,7 +580,14 @@ function follow(o) {
       const name = c.callee.split('.').pop();
       // new Promise((resolve, reject) => { passport.authenticate('jwt', verified(resolve, reject))(req, res); }).then(() => next())
       if (c.callee === 'Promise') { if (c.close < b && ASKS.test(skel.slice(c.open, c.close)) && /\breject\b/.test(skel.slice(c.open, c.close)) && !swallowed(c, a, b, calls)) s = knowing(s, true); continue; }
+      // ctx.assert(ctx.state.user, 401)
+      if (/\.assert$/.test(c.callee) && !s.known) { const [asked, status] = argsOf(skel, c.open); if (status && /^\s*40[13]\s*$/.test(skel.slice(...status))) { s = knowing(s, cond(...asked, st)[0] === KNOWN); continue; } }
       const mine = inner.filter(f => c.open < f.at && f.at < c.close && !calls.some(x => x !== c && c.open < x.open && x.open < f.at && f.at < x.close));
+      if (name === 'then') {
+        c.first = mine.find(f => f.at === skipSpace(skel, c.open + 1));
+        const before = (x) => calls.find(y => y !== x && y.close < x.at && !skel.slice(y.close + 1, x.at).trim());
+        for (c.after = before(c); c.after?.chained && c.after.callee === 'then';) c.after = before(c.after);
+      }
       for (const f of mine) s = callback(c, name, f, s, depth);
       const own = locals.get(c.callee);
       if (own && !running.has(c.callee)) {
@@ -527,21 +624,27 @@ function follow(o) {
     let into = s;
     params.forEach((p, i) => {
       const bound = p[0] === '{' || p[0] === '[' ? patternBindings(p) : [p];
-      for (const n of bound) into = setting(into, n, promised ? (name === 'then' ? value(startOf(c), c.at, s) : 'other') : about ? (i === 0 && params.length > 1) || FAIL_PART.test(n) ? 'fails' : 'caller' : 'other');
+      for (const n of bound) into = setting(into, n, promised ? (name === 'then' ? value(startOf(c), c.at, s).replace('promise', 'caller') : 'other') : about ? (i === 0 && params.length > 1) || FAIL_PART.test(n) ? 'fails' : 'caller' : 'other');
     });
+    // verifyIdToken(token).then(user => ...): it only runs when the token is good
+    if (name === 'then' && c.first === f && c.after && refusesAlone(c.after, c.after.callee.split('.').pop(), 0, 0, [], true, s)) into = knowing(into, true);
     const end = body(f.fn, into, depth + 1);
     if (LATER.test(`.${name}`)) return s;
+    if (goal === 'work' && about && (!end || end.fine)) return { ...s, fine: true }; // it answers in there
     return end && end.known && !s.known && !about && c.callee ? knowing(s, true) : s;
   };
   const startOf = (c) => { let i = c.at - 1; let depth = 0; while (i >= 0) { if (')]}'.includes(skel[i])) depth++; else if ('([{'.includes(skel[i])) { if (!depth) break; depth--; } else if (!depth && /[;=,\n]/.test(skel[i]) && !/^\s*\./.test(skel.slice(i + 1))) break; i--; } return i + 1; };
 
   /** A call that throws, or answers, for everybody it does not know. */
   const refusesAlone = (c, name, a, b, calls, returned, st) => {
+    if (/\balgorithms\s*:\s*\[[^\]]*['"]none['"]/i.test(said(c.open, c.close))) return false; // a token without a signature
     // passport.authenticate('saml', ...)(req, res): it sends the caller to sign in, or signs them in
     if (/^\s*(?:as\s+\w+\s*)?\)?\s*\(/.test(skel.slice(c.close + 1, b)) && /authenticate$/.test(name)) return false;
     if (o.trusted?.has(c.callee) || o.trusted?.has(name)) return !swallowed(c, a, b, calls);
     const kind = callKind(c.callee, c.at);
     if (kind === 'answers' || kind === 'hollow' || kind === 'raw' || kind === 'open') return false;
+    // await service.acceptInvite(body.token): it throws for a bad invitation, and says nothing about who is signed in
+    if (o.strict && kind === 'throws' && !ASKS.test(c.callee)) return false;
     const lead = skel.slice(a, c.at);
     const waits = returned || /\bawait\s*(?:\(\s*)?(?:[\w$.]+\s*\(\s*(?:\[[^\]]*)?)?$/.test(lead) || /\bawait\b/.test(lead);
     // requireUser().then(log); it goes on before that is known
@@ -724,8 +827,8 @@ function follow(o) {
   /** The function returns [a, b), or comes to its end when a is null. */
   const ended = (a, b, st, depth) => {
     if (!st || inner()) return;
-    if (goal === 'summary') result.ends.push({ known: st.known, fine: st.fine, value: a === null || a >= b ? 'empty' : value(a, b, st), text: a === null ? '' : said(a, b) });
-    if (goal === 'end') { result.reached++; if (!st.known && !st.fine && !(a !== null && a < b && SAYS_NO.test(said(a, b)))) leak(a ?? skel.length - 1, 'can be reached'); }
+    if (goal === 'summary') result.ends.push({ known: st.known, fine: st.fine, value: a === null || a >= b ? 'empty' : value(a, b, st).replace('promise', 'caller'), text: a === null ? '' : said(a, b) });
+    if (goal === 'end') { result.reached++; if (st.asked) result.knew = true; if (!st.known && !st.fine && !(a !== null && a < b && SAYS_NO.test(said(a, b)))) leak(a ?? skel.length - 1, 'can be reached'); }
     if (goal === 'yes' && a !== null && a < b && !st.known) {
       result.reached++;
       const text = said(...bare(a, b));
@@ -748,18 +851,20 @@ function follow(o) {
 
 const summaries = new WeakMap();
 /** What a function of the project says to its caller: see callKind(). */
-function summary(value, project, trail) {
+function summary(value, project, trail, strict = false) {
   const skel = getSkeleton(value.file);
-  const key = `${relOf(value.file)}:${value.from}`;
+  const key = `${relOf(value.file)}:${value.from}${strict ? '!' : ''}`;
   if (trail.length >= MAX_CALLS || trail.includes(key)) return null;
   if (!summaries.has(project)) summaries.set(project, new Map());
   const known = summaries.get(project);
   if (known.has(key)) return known.get(key);
   known.set(key, null);
-  const fn = (value.method ? methodAt : functionAt)(skel, value.from);
+  // cache(async () => ...) of React
+  const cached = /^(?:React\s*\.\s*)?cache\s*(?:<[^()]*>\s*)?\(\s*/.exec(skel.slice(value.from, value.from + 200));
+  const fn = (value.method ? methodAt : functionAt)(skel, value.from + (cached ? cached[0].length : 0));
   if (!fn) return null;
   const text = getCode(value.file).slice(fn.from, fn.to + 1);
-  const r = follow({ file: value.file, skel: skel.slice(fn.from, fn.to + 1), code: text, base: fn.from, goal: 'summary', project, trail: [...trail, key] });
+  const r = follow({ file: value.file, skel: skel.slice(fn.from, fn.to + 1), code: text, base: fn.from, goal: 'summary', project, strict, trail: [...trail, key] });
   const open = r.ends.filter(e => !e.known);
   const calls = [...text.matchAll(/(?<![\w$.])([\w$]+(?:\s*\??\.\s*[\w$]+)*)\s*\(/g)].map(m => flat(m[1])).filter(c => !KEYWORD.test(c) && !/^(?:console|log(?:ger)?|this\.log(?:ger)?)\b/.test(c));
   const kind = r.tired ? null
@@ -767,17 +872,38 @@ function summary(value, project, trail) {
       : open.every(e => e.value === 'raw' || e.value === 'empty') && open.some(e => e.value === 'raw') ? 'raw'
         : open.some(e => e.value === 'always' || e.value === 'other') ? (!calls.length ? 'hollow' : null)
           : open.every(e => e.value === 'empty') && !calls.length && !/\bthrow\b/.test(text) && r.ends.length === open.length ? 'hollow'
-            : r.ends.some(e => e.value === 'caller' || e.value === 'always' || e.known) ? 'answers' : null;
+            : r.ends.some(e => e.value === 'holder') && r.ends.every(e => /^(?:holder|caller)$/.test(e.value)) ? 'holds'
+            : r.ends.some(e => e.value === 'caller' || e.value === 'holder' || e.value === 'always' || e.known) ? 'answers' : null;
   known.set(key, kind);
   return kind;
 }
 
+/** server.decorateRequest('readOnly', Boolean(options.readOnly)): the same on every request. */
+const settingsMemo = new WeakMap();
+function settingsOn(project) {
+  if (!project?.filesByRel) return EMPTY_ENV;
+  if (!settingsMemo.has(project)) {
+    const found = new Set();
+    for (const file of project.filesByRel.values()) {
+      if (!/^\.[cm]?[jt]sx?$/.test(file.ext)) continue;
+      const code = getCode(file) || '';
+      if (code.includes('decorateRequest')) for (const m of code.matchAll(/\bdecorateRequest\s*\(\s*['"](\w+)['"]\s*,\s*Boolean\s*\(\s*(?:opts?|options|config|env\w*)\s*\./g)) if (!CALLER_PART.test(m[1])) found.add(m[1]);
+    }
+    settingsMemo.set(project, found);
+  }
+  return settingsMemo.get(project);
+}
+
 /**
  * The first way through a function that knows no caller: { at, why }, or null; { proven: true } when there is
- * at least one way on and all of them know who is calling.
+ * at least one way on and all of them know who is calling. That is asked with `prove`, and takes more than
+ * finding no way through: a tenant that was found, or a form token that fits, says nothing about the caller.
  */
-export function wayAround(options) {
+export function wayAround({ prove = false, ...options }) {
   const r = follow(options);
   if (r.tired) return null;
-  return r.leak || (r.reached ? { proven: true } : null);
+  if (r.leak || !r.reached || !prove) return r.leak;
+  const strict = follow({ ...options, strict: true });
+  if (options.goal === 'end' && !strict.leak && !strict.knew) return null; // it answers everybody: no check, but a handler
+  return strict.tired || !strict.reached ? null : strict.leak ? { unproven: strict.leak.at } : { proven: true };
 }

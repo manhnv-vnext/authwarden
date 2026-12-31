@@ -86,12 +86,12 @@ const ENFORCING_CALL = new RegExp([
   '\\.protect\\s*\\(', '\\bredirectToSignIn\\s*\\('
 ].join('|'), 'gi');
 // Calls that throw when the credential is bad: they enforce only if the error is not swallowed by a try/catch
-const VERIFY_CALL = /\bverify_?(?:auth\w*|token|jwt|session|id_?token|access_?token|request)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(/gi;
+const VERIFY_CALL = /\bverify_?(?:auth\w*|token|jwt|session|id_?token|access_?token|request)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(|\bawait\s+(?:\w+\s*\.\s*)?promisify\s*\(\s*(?:jwt|jsonwebtoken)\.verify\s*\)\s*\(|(?<![\w$.])(?:cognito|jwt|token|access_?token|id_?token)_?verifier\.verify\s*\(|(?<![\w$.])verifier\.verify\s*\((?=[^;]*(?:token|authorization|jwt|header))/gi;
 
 // Reads who the caller is
 const AUTH_CALL = new RegExp('(?:' + AUTH_IDENT.source + ')[\\w.]*\\s*\\(', 'i');
 export const IDENTITY_CALL = /\b(?:getServerSession|getToken|getSession|currentUser|getUser|getCurrentUser|getAuth|getClaims|getUserFromToken|getLoginSession|validateSession|validateRequest|verifySession)\s*\(|\bsupabase\.auth\.get(?:User|Session|Claims)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(/;
-const IDENTITY_REF = /\b(?:req|request|ctx|context)\.(?:user|auth|isAuthenticated|oidc|session\??\.(?:user\w*|uid|passport|loggedin|loggedIn|isLoggedIn|authenticated|isAuthenticated))\b|\bsession\??\.(?:isLoggedIn|loggedIn|loggedin|isAuthenticated|authenticated|userId|user_id|uid)\b|\bctx\.state\.user\b|\blocals\.(?:user|session|auth)\b|\bevent\.context\.(?:user|session|auth)\b|\breq\.isAuthenticated\s*\(|\bsession\??\.user\b|\bUser\.Identity\b|\bClaimsPrincipal\b|\bHttpContext\.User\b/;
+const IDENTITY_REF = /\bres\.locals\.(?:user|session|auth|userId|account)\b|\b(?:req|request|ctx|context)\.(?:user|auth|isAuthenticated|oidc|session\??\.(?:user\w*|uid|passport|loggedin|loggedIn|isLoggedIn|authenticated|isAuthenticated))\b|\bsession\??\.(?:isLoggedIn|loggedIn|loggedin|isAuthenticated|authenticated|userId|user_id|uid)\b|\bctx\.state\.user\b|\blocals\.(?:user|session|auth)\b|\bevent\.context\.(?:user|session|auth)\b|\breq\.isAuthenticated\s*\(|\bsession\??\.user\b|\bUser\.Identity\b|\bClaimsPrincipal\b|\bHttpContext\.User\b/;
 // A raw credential (header / cookie). Its mere presence proves nothing; comparing it to a secret does.
 const CREDENTIAL_REF = /\b(?:req|request)\.headers\.authorization\b|headers(?:\(\))?\.get\(\s*['"](?:authorization|x-api-key)['"]|headers\[\s*['"](?:authorization|x-api-key)['"]\s*\]|cookies\.get\(\s*['"][^'"]*(?:session|token|auth|jwt|sid)[^'"]*['"]/i;
 const HEADER_CREDENTIAL = CREDENTIAL_REF;
@@ -121,6 +121,10 @@ export function identityVariables(skel) {
     const kept = /^\s*(?:\w*[sS]ession)\s*\??\.\s*get\s*\(/.test(rhs) && /^(?:user|account)(?:_?id)?$|^(?:uid|auth)$/i.test(m[1]);
     if (!isIdentity && !kept) continue;
     for (const id of patternBindings(m[1])) vars.add(id);
+  }
+  // const { user } = req;   const { userId } = req.session;   const { user } = res.locals;
+  for (const m of skel.matchAll(/\b(?:const|let|var)\s+(\{[^=;]*\})\s*=\s*(?:(?:req|request|ctx|context)(\??\.session)?|res\.locals)(?:\s*(?:\|\||\?\?)\s*\{\s*\})?\s*(?=[;\n])/g)) {
+    for (const id of patternBindings(m[1])) if (/^(?:user|user_?id|uid|account|account_?id|current_?user|auth|auth_?user)$/i.test(id)) vars.add(id);
   }
   // let session; ... session = await auth(): empty until the caller is known
   for (const m of skel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?![=>])\s*await\s+([^;\n]*)/g)) {
@@ -371,6 +375,8 @@ export function withoutSignedIn(skel) {
  *   options.swallowed: try ranges whose errors are dropped, when the body given is only a part
  */
 export function bodyEnforces(source, codeText = source, extraAuth = null, options = {}) {
+  // jwt.verify(token, null, { algorithms: ['none'] }) takes a token that anybody has written
+  if (/\balgorithms\s*:\s*\[[^\]]*['"]none['"]/i.test(codeText)) return false;
   if (hasEnforcingCall(source, options) || Boolean(extraAuth && extraAuth.test(source))) return true;
   // req.user = users[req.params.id] is the record that the caller asked for, not the caller
   const asked = withoutSignedIn(source);
@@ -398,6 +404,8 @@ export function bodyEnforces(source, codeText = source, extraAuth = null, option
   const credentialCompared = (condCode) => CREDENTIAL_REF.test(condCode) && /!==?|===?/.test(condCode) && !/===?\s*(?:null|undefined)\b/.test(condCode);
 
   const positive = new RegExp(subject);
+  // const { data, error } = await supabase.auth.getUser(token); if (error) return 401. getSession() has no error for nobody
+  const failed = [...skel.matchAll(/\b(?:const|let)\s*\{([^{}=]*(?:\{[^{}]*\}[^{}=]*)*)\}\s*=\s*await\s+[\w$.]*\bauth\s*\.\s*get(?:User|Claims)\s*\(/g)].map(m => (/(?<![\w$])error(?:\s*:\s*(\w+))?(?![\w$])/.exec(m[1]) || []).filter(Boolean).pop()?.replace(/^error\s*:\s*/, '')).filter(Boolean);
   const alone = new RegExp(`^\\s*(?:!!\\s*)?${subject}(?:\\s*\\??\\.\\s*[\\w$]+)*\\s*$`);
   const rejects = options.stops || STRONG_REJECTION;
   for (const m of skel.matchAll(/\bif\s*\(/g)) {
@@ -408,10 +416,11 @@ export function bodyEnforces(source, codeText = source, extraAuth = null, option
     while (/\s/.test(skel[k] || '')) k++;
     const braced = skel[k] === '{';
     const consEnd = braced ? balancedRange(skel, k)[1] + 1 : (() => { const r = skel.slice(k).search(/;|\n/); return r === -1 ? skel.length : k + r + 1; })();
-    if (!secretCompared(condCode) && !negative.test(condSkel) && !credentialCompared(condCode) && !positive.test(condSkel)) continue;
+    const unknownCaller = failed.includes(condSkel.slice(1, -1).trim());
+    if (!unknownCaller && !secretCompared(condCode) && !negative.test(condSkel) && !credentialCompared(condCode) && !positive.test(condSkel)) continue;
     const consequent = surely(skel.slice(k, consEnd), codeText.slice(k, consEnd));
     if (secretCompared(condCode) && !options.stops && TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\bunauthori[sz]ed\b/i.test(codeText.slice(k, consEnd)))) return true;
-    if (negative.test(condSkel) || credentialCompared(condCode)) {
+    if (unknownCaller || negative.test(condSkel) || credentialCompared(condCode)) {
       // if (!session) return 401 — the branch has to stop the handler, not just set a status
       if (options.stops ? options.stops.test(consequent) : TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\breturn\b/.test(consequent))) return true;
       continue;
@@ -524,12 +533,14 @@ export function unlessPaths(codeText) {
   if (at === -1) return null;
   const rest = codeText.slice(at);
   const paths = [...rest.matchAll(/(?:url\s*:\s*)?['"`](\/[^'"`]*)['"`]/g)].map(m => m[1]);
-  // A regex or computed path cannot be evaluated: treat every route as possibly exempt
-  const unresolved = /\/[^/\s'"`][^/\n]*\/[gimsuy]*\s*[,\]]|path\s*:\s*[A-Za-z_$]|\bcustom\s*:|\bext\s*:|\buseOriginalUrl\s*:\s*false/.test(rest);
+  // /^\/public/ says how a path begins. Any other regex, or a computed path, cannot be evaluated: every route may be exempt
+  const regexes = [...rest.matchAll(/(?<=[[,:(]\s*)\/((?:\\.|[^/\\\n])+)\/[a-z]*(?=\s*[,\]})])/g)].map(m => m[1].match(/^\^((?:\\\/|[\w-])+)(?:\.\*|\(\\\/?\.\*\)[?*]?)?$/));
+  const starts = regexes.filter(Boolean).map(m => m[1].replace(/\\/g, ''));
+  const unresolved = regexes.includes(null) || /path\s*:\s*[A-Za-z_$]|\bcustom\s*:|\bext\s*:|\buseOriginalUrl\s*:\s*false/.test(rest);
   // .unless({ method: ['GET', 'OPTIONS'] }): those methods skip the guard on every path
   const methodList = (rest.match(/\bmethods?\s*:\s*(\[[^\]]*\]|['"`]\w+['"`])/) || [])[1] || '';
   const methods = [...methodList.matchAll(/['"`](\w+)['"`]/g)].map(x => x[1].toUpperCase());
-  return { paths: paths.filter(p => !methods.includes(p.replace('/', '').toUpperCase())), unresolved, methods };
+  return { paths: paths.filter(p => !methods.includes(p.replace('/', '').toUpperCase()) && !starts.some(s => p.endsWith(s))), starts, unresolved, methods };
 }
 
 /* ───────────────────────────── Express ───────────────────────────── */

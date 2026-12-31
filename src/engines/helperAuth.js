@@ -38,7 +38,9 @@ function nextChar(skel, i) {
 /** End of an expression starting at `from`: first `;`, `,`, closing bracket or line break at depth 0. */
 export function expressionEnd(skel, from) {
   let depth = 0;
-  for (let i = from; i < skel.length; i++) {
+  // <TReq extends Request, TRes extends Response>(req: TReq, res: TRes) => ...
+  const types = skel[from + skel.slice(from, from + 40).search(/\S/)] === '<' ? /^\s*<(?:[^<>()]|<[^<>]*>)*>\s*(?=\()/.exec(skel.slice(from, from + 600)) : null;
+  for (let i = from + (types ? types[0].length : 0); i < skel.length; i++) {
     const ch = skel[i];
     if ('([{'.includes(ch)) depth++;
     else if (')]}'.includes(ch)) { if (--depth < 0) return i; }
@@ -172,6 +174,11 @@ function unconditional(skel) {
       continue;
     }
     strip(k, skel[k] === '{' ? balancedRange(skel, k)[1] + 1 : expressionEnd(skel, k));
+  }
+  // const user = header ? await verifyToken(header) : null
+  for (const m of skel.matchAll(/\?\s*(?:await\s+)?[A-Za-z_$][\w$.]*\s*\(/g)) {
+    const end = balancedRange(skel, m.index + m[0].length - 1)[1] + 1;
+    if (/^\s*:\s*(?:null|undefined|false)\b/.test(skel.slice(end, end + 40))) out = out.slice(0, m.index) + blank(out.slice(m.index, end)) + out.slice(end);
   }
   return out;
 }

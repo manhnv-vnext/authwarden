@@ -4,7 +4,8 @@ import { readText, getLines, getCode, getSkeleton, getCodeLines, getSkeletonLine
 import { scanAspnet } from './frameworks/aspnet.js';
 import { scanSpring } from './frameworks/spring.js';
 import { expressTree } from './expressTree.js';
-import { propertiesOf } from './frameworks/jsSource.js';
+import { functionAt, jsNames, propertiesOf, relOf } from './frameworks/jsSource.js';
+import { createJsGuards } from './frameworks/jsGuards.js';
 import { helperAuth, expressionEnd, firstWrite } from './helperAuth.js';
 import {
   findNextMiddlewareGuard, aspnetGuardsFor, springGuardFor, csInheritedAuth, prefixCovers, guardCovers, pyFunctionBody, importedPyRouter, pyHookGuards,
@@ -234,6 +235,9 @@ function exportedFunctionBodyIn(skeleton, name) {
   const brace = bodyBraceAfter(skeleton, close, { arrow: !/\bfunction\b/.test(decl[0]) });
   return brace === -1 ? null : balancedRange(skeleton, brace);
 }
+
+const guardsMemo = new WeakMap();
+const guardsOf = (project) => { if (!guardsMemo.has(project)) guardsMemo.set(project, createJsGuards(project)); return guardsMemo.get(project); };
 
 /** True when a file sets `name` once, to a list of plain middleware names with an auth check among them. */
 function listHasGuard(skeleton, code, name, isAuthName, extraAuth) {
@@ -502,6 +506,16 @@ export function scanApiAuth(file, ctx = {}) {
     if (viaWrapper?.checked) viaHelper = viaWrapper.label;
     return Boolean(viaWrapper?.checked);
   };
+  /**
+   * withSession(handler): its name is enough when the project does not have it, else what it does. One of the project
+   * that is not seen to turn anybody away is a doubt.
+   */
+  const wrapperByName = (callee, from, to) => {
+    const value = JS_ROUTE_EXTS.has(file.ext) && project && /^[\w$.]+$/.test(callee) ? jsNames(project).valueOf(file, callee, from) : null;
+    if (!value || !functionAt(getSkeleton(value.file), value.from) || wrapperChecks(from, to) || guardsOf(project).wraps(file, from)) return true;
+    doubt = viaWrapper ? null : `what ${callee}() does before it calls the handler could not be read as a check (${relOf(value.file)})`;
+    return false;
+  };
   const uncertain = () => Boolean(viaWrapper || doubt);
   const forget = () => { viaHelper = null; lateCheck = null; viaWrapper = null; doubt = null; floating = null; };
   const partlyChecked = () => doubt || `${viaWrapper.label} checks the caller, but not provably on every path to the handler; if it does, list its name under "authIdentifiers"`;
@@ -726,7 +740,7 @@ export function scanApiAuth(file, ctx = {}) {
       const wrapper = firstParen === -1 ? init : init.slice(0, firstParen);
       // Auth.js v5 auth(handler) only fills in req.auth; the handler still has to check it
       const wrapped = isAuthName(wrapper) && !/^\s*auth\s*$/.test(wrapper) && !NON_ENFORCING.test(code.slice(after, stmtEnd));
-      if (wrapped) return true;
+      if (wrapped && wrapperByName(wrapper.trim(), after, stmtEnd)) return true;
       const arrow = init.indexOf('=>');
       if (arrow !== -1) {
         const brace = skeleton.indexOf('{', after + arrow);
@@ -907,7 +921,7 @@ export function scanApiAuth(file, ctx = {}) {
         const callee = paren === -1 ? '' : init.slice(0, paren).trim();
         if (callee && /^[\w$.]+$/.test(callee) && !/^async$/.test(callee)) {
           // export default withAuth(handler) / withApiAuthRequired(async function (req, res) {...})
-          wrapped = isAuthName(callee) && !NON_ENFORCING.test(code.slice(after, end));
+          wrapped = isAuthName(callee) && !NON_ENFORCING.test(code.slice(after, end)) && wrapperByName(callee, after, end);
           const inner = init.slice(paren + 1).match(/^\s*([A-Za-z_$][\w$]*)\s*[),]/);
           if (inner) body = namedFunctionBody(inner[1]);
           else if (arrow !== -1) {
@@ -1058,7 +1072,7 @@ export function scanApiAuth(file, ctx = {}) {
   // checks nothing.
   const actionOwnerParams = [];
   // 2. Next.js Server Actions ('use server')
-  if (JS_ROUTE_EXTS.has(file.ext) && /(?:^|[\n;{])\s*['"]use server['"]/.test(code)) {
+  if (JS_ROUTE_EXTS.has(file.ext) && /['"]use server['"](?<=(?:^|[\n;{])\s*['"]use server['"])/.test(code)) {
     // export async function x() {} | export const x = async () => {} | export const x = client.action(async () => {})
     const actions = [];
     for (const m of skeleton.matchAll(/\bexport\s+async\s+function\s+([a-zA-Z0-9_$]+)\s*\(/g)) {
@@ -1149,15 +1163,15 @@ export function scanApiAuth(file, ctx = {}) {
       (!v.leaves || Boolean(current) && v.leaves(current.method.toUpperCase()) === false);
     // What was read in the project counts more than a name: isAdminPage() that only sets a flag, a check that some paths skip
     const readOtherwise = (arg) => {
-      if (!/^\s*[A-Za-z_$][\w$.\s]*(?:\(|$)/.test(arg.text)) return false;
       const lead = arg.text.match(/^\s*/)[0].length;
       const v = tree.judge(file, [arg.start + lead, arg.start + arg.text.trimEnd().length]);
+      if (!/^\s*[A-Za-z_$][\w$.\s]*(?:\(|$)/.test(arg.text)) return v?.state === 'partly' && Boolean(v.doubted); // written in place
       if (v?.optedOut) return true; // auth({ authRequired: false }), also when the options have a name
       return Boolean(v) && !v.byName && v.where !== undefined && (v.state === 'partly' || v.state === 'open' || (v.state === 'checked' && !holdsHere(v)));
     };
     /** A function of the project that was read and turns everybody unknown away. */
     const readChecked = (arg) => {
-      if (!/^\s*[A-Za-z_$][\w$.\s]*(?:\(\s*\)\s*)?$/.test(arg.text)) return false;
+      if (!/^\s*[A-Za-z_$][\w$.\s]*(?:$|\()/.test(arg.text)) return false;
       const v = tree.judge(file, [arg.start + arg.text.match(/^\s*/)[0].length, arg.start + arg.text.trimEnd().length]);
       return v?.state === 'checked' && !v.byName && v.where !== undefined && !v.unless && holdsHere(v);
     };
@@ -1227,7 +1241,7 @@ export function scanApiAuth(file, ctx = {}) {
         g.receiver === receiver && g.index < expMatch.index &&
         g.scope[0] < expMatch.index && expMatch.index < g.scope[1] &&
         guardCovers(g, localPath) &&
-        !(g.unless && (g.unless.unresolved || (g.unless.methods || []).includes(method) || g.unless.paths.some(p => p.toLowerCase() === localPath.toLowerCase() || p.toLowerCase() === routePath.toLowerCase()))));
+        !(g.unless && (g.unless.unresolved || (g.unless.methods || []).includes(method) || (g.unless.starts || []).some(s => localPath.startsWith(s) || routePath.startsWith(s)) || g.unless.paths.some(p => p.toLowerCase() === localPath.toLowerCase() || p.toLowerCase() === routePath.toLowerCase()))));
 
       let inBody = false;
       forget();
@@ -1262,6 +1276,18 @@ export function scanApiAuth(file, ctx = {}) {
         if (brace !== -1 && brace < handler.end) {
           const [s, e] = balancedRange(skeleton, brace);
           inBody = bodyHasAuth(s, e, routePath);
+        }
+      }
+
+      // app.get('/a', withUser((req, res) => ...)), or const list = withUser(...); app.get('/a', list)
+      if (!inChain && !guard && !inBody && !doubt && !lateCheck && !floating && handler) {
+        const lead = handler.start + handler.text.match(/^\s*/)[0].length;
+        const kept = /^\s*[A-Za-z_$][\w$]*\s*$/.test(handler.text) ? new RegExp(`\\bconst\\s+${escapeRe(handler.text.trim())}\\s*(?::[^=;\\n]+)?=\\s*(?=[\\w$.]+\\s*\\()`).exec(skeleton) : null;
+        const from = kept ? kept.index + kept[0].length : lead;
+        if (kept || /^[\w$.]+\s*\(/.test(skeleton.slice(lead, handler.end))) {
+          inBody = wrapperChecks(from, kept ? expressionEnd(skeleton, from) : handler.end);
+          if (!inBody && tree.wraps(file, from)) { inBody = true; doubt = null; }
+          if (!inBody && viaWrapper) doubt = partlyChecked();
         }
       }
 

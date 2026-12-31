@@ -379,8 +379,13 @@ function sameScope(file, skel, at, seenFrom) {
   return at < seenFrom ? known.get(at) >= seenFrom : known.get(at) === Infinity;
 }
 
+const namesOf = new WeakMap(); // project -> its names, with what was read once
 /** Looks names up across the files of a project. */
 export function jsNames(project) {
+  if (project && !namesOf.has(project)) namesOf.set(project, readNames(project));
+  return project ? namesOf.get(project) : readNames(project);
+}
+function readNames(project) {
   const resolver = project ? helperAuth(project, project.extraAuth || null) : NOWHERE;
 
   const read = (file) => {
@@ -488,6 +493,10 @@ export function jsNames(project) {
       const from = whole.index + whole[0].length;
       const spec = code.slice(from).match(/^require\s*\(\s*['"]([^'"]+)['"]\s*\)\s*(?:;|\n|$)/);
       if (spec) return declaration(resolver.resolveSpec(file, spec[1]), name, Infinity, depth + 1);
+      // const mw = { requireAuth }; module.exports = mw;
+      const id = skel.slice(from).match(/^([A-Za-z_$][\w$]*)[ \t]*(?:;|$|\r?\n(?!\s*[.?([]))/);
+      const kept = id && id[1] !== name && !/^(?:module|exports)$/.test(id[1]) && new RegExp(`\\b(?:const|let|var)\\s+${escapeRe(id[1])}(?![\\w$])`).test(skel) ? findValue(file, `${id[1]}.${name}`, Infinity) : null;
+      if (kept) return kept;
       const p = skel[from] === '{' ? property(skel, code, from, name) : null;
       if (p && !p.method) {
         const loaded = code.slice(p.from, p.to).match(/^require\s*\(\s*['"]([^'"]+)['"]\s*\)\s*$/);
@@ -618,7 +627,7 @@ export function jsNames(project) {
   const loadedMember = (file, member) => {
     const skel = getSkeleton(file) || '';
     const code = getCode(file) || '';
-    const objects = [...skel.matchAll(/\bmodule\s*\.\s*exports\s*=(?!=)\s*(?=\{)/g)].map(m => m.index + m[0].length);
+    const objects = [...skel.matchAll(/\b(?:module\s*\.\s*exports|export)\s*=(?!=)\s*(?=\{)/g)].map(m => m.index + m[0].length);
     for (const owner of ['module.exports', 'exports', ...exportNames(file, skel)]) {
       for (const m of skel.matchAll(new RegExp(`\\bObject\\s*\\.\\s*assign\\s*\\(\\s*${escapeRe(owner)}\\s*,\\s*(?=\\{)`, 'g'))) objects.push(m.index + m[0].length);
     }
@@ -626,6 +635,9 @@ export function jsNames(project) {
       const p = property(skel, code, at, member);
       const spec = p && !p.method && code.slice(p.from, p.to).match(/^require\s*\(\s*['"]([^'"]+)['"]\s*\)\s*$/);
       if (spec) return resolver.resolveSpec(file, spec[1]);
+      // get authorize() { return require('./authorize'); }
+      const getter = new RegExp(`\\bget\\s+${escapeRe(member)}\\s*\\(\\s*\\)[^{}]*\\{\\s*return\\s+require\\s*\\(\\s*['"]([^'"]+)['"]\\s*\\)\\s*;?\\s*\\}`).exec(code.slice(at, closeOf(skel, at)));
+      if (getter) return resolver.resolveSpec(file, getter[1]);
     }
     return null;
   };

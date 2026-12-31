@@ -1,4 +1,4 @@
-import { getCode, getSkeleton, isTestSource, lineAt, regexOf, withText } from '../../utils/fileContext.js';
+import { getCode, getSkeleton, isTestSource, lineAt, withText } from '../../utils/fileContext.js';
 import { AUTH_IDENT, askingNames, withoutSignedIn, NON_ENFORCING, unlessPaths, patternBindings, credentialRecords } from '../authContext.js';
 import { NOT_AUTH_MIDDLEWARE } from '../apiAuthScanner.js';
 import { createBodyJudge, trustedName } from '../bodyJudge.js';
@@ -231,7 +231,10 @@ export function methodsLeftOut(skel, code, goesOn) {
 
 /** if (c.req.path === '/health') return next(); */
 const NEXT_FOR_SOME = /\bif\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*return\s+(?:await\s+)?next\s*\(\s*\)/g;
-const GOES_ON = /(?<![\w$.])(?:next\s*(?:\.\s*handle\s*)?|resolve\s*)\(/;
+// Packages whose function makes a middleware that turns strangers away
+const GUARD_PACKAGES = /^(?:express-jwt|koa-jwt|express-oauth2-jwt-bearer|express-basic-auth|koa-basic-auth)$/;
+// next(new Error('no')), next(err), next(createError(401)): the error handler answers
+const GOES_ON = /(?<![\w$.])(?:next\s*(?:\.\s*handle\s*)?\((?!\s*(?:new\s|\w*err(?:or)?\s*[),]|[\w$.]*(?:error|unauthori[sz]ed|forbidden)\w*\s*\())|resolve\s*\()/i;
 const LEAVES = /^\s*\{?\s*return\s*;?\s*\}?\s*$/;
 
 /** The expression a body binds a name to, or ''. */
@@ -414,7 +417,11 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       const asked = asserts(file, skel, from, known);
       if (asked) return { ...verdict, checked: true, helper: asked };
     }
-    if (!verdict.checked && !verdict.doubt && !verdict.late && refusesUnverified(skel, text, middleware)) return { ...verdict, checked: true };
+    if (!verdict.checked && !verdict.doubt && !verdict.late && refusesUnverified(skel, text, middleware)) {
+      // const session = await getUserSession(event); if (!session): there is always one
+      const around = flow === false ? null : wayAround({ file, skel, code: text, base: from, goal: flow || 'work', project, callers: known });
+      return around?.why ? { ...verdict, doubt: `line ${lineAt(getCode(file), around.at)} ${around.why} without a caller being known` } : { ...verdict, checked: true };
+    }
     return verdict;
   };
 
@@ -491,25 +498,8 @@ export function createJsGuards(project, { packages = () => null, identities = ca
   };
   asHook.done = new WeakSet();
 
-  /** (req, res, done) => ...: the third parameter is next, whatever its name. It keeps its length, so a name of three letters stays. */
-  const renamed = new Map();
-  const asNext = (file, fn) => {
-    const skel = getSkeleton(file);
-    const params = paramsOf(skel, fn);
-    const name = params[2];
-    if (params.length !== 3 || name === 'next' || !/^[\w$]{4,}$/.test(name) || !/^_?(?:req|request|ctx|context)$/i.test(params[0]) || !/^_?(?:res|response|reply)$/i.test(params[1])) return file;
-    const key = `${relOf(file)}:${fn.from}`;
-    if (!renamed.has(key)) {
-      const use = regexOf(`(?<![\\w$.])${escapeRe(name)}(?![\\w$])`, 'g');
-      const places = [...skel.slice(fn.params[0], fn.to).matchAll(use)].map(m => fn.params[0] + m.index);
-      renamed.set(key, withText(file, (t) => places.reduce((x, at) => x.slice(0, at) + 'next'.padEnd(name.length) + x.slice(at + name.length), t)));
-    }
-    return renamed.get(key);
-  };
-
   /** A function that is a middleware, or that makes one: () => async (c, next) => { ... }. */
-  const middlewareFunction = (file0, fn, depth, more, made = []) => {
-    const file = asNext(file0, fn);
+  const middlewareFunction = (file, fn, depth, more, made = []) => {
     // (err, req, res, next) => ...: it runs when something has gone wrong before, and never else
     if (paramsOf(getSkeleton(file), fn).length === 4 && /^_?e(?:rr(?:or)?|x|xception)?$/i.test(paramsOf(getSkeleton(file), fn)[0])) return { state: 'open' };
     const { own, helper, orOpen, ...verdict } = readMiddleware(file, fn, depth, more, made);
@@ -521,10 +511,14 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     if (!next.length && !inHook && !/(?<![\w$])next\s*\(/.test(skel.slice(fn.from, fn.to))) return verdict;
     const around = wayAround({
       file, skel: skel.slice(fn.from, fn.to + 1), code: getCode(file).slice(fn.from, fn.to + 1), base: fn.from, project,
-      goal: inHook && !next.length ? 'end' : 'next', next: next.length ? next : ['next'], given: made, empty: switchedOff, callers: more, trusted: trustedName(helper), everyPath: !verdict.covers
+      goal: inHook && !next.length ? 'end' : 'next', next: next.length ? next : ['next'], given: made, empty: switchedOff, callers: more, trusted: trustedName(helper), everyPath: !verdict.covers, prove: true
     });
     if (around?.why && orOpen) return { state: 'open' };
-    if (around?.why) return verdict.why || /^(?:other|open)$/.test(verdict.state) ? verdict : { ...verdict, state: 'partly', doubted: true, why: `${relOf(file)}:${lineAt(getCode(file), around.at)} lets a request go on without a caller being known` };
+    // a Fastify hook that refuses for something else, if (!req.headers['accept-language']): its name says nothing more
+    const refuses = inHook && !next.length && verdict.state === 'other' && /\.\s*(?:code|status)\s*\(\s*[45]\d\d\b|\bthrow\b/.test(skel.slice(fn.from, fn.to));
+    if (around?.why) return !refuses && (verdict.why || /^(?:other|open)$/.test(verdict.state)) ? verdict : { ...verdict, state: 'partly', doubted: true, why: `${relOf(file)}:${lineAt(getCode(file), around.at)} lets a request go on without a caller being known` };
+    // if (req.cookies.nonce !== req.headers['x-nonce']) refuse: it is decided, but not by who is calling
+    if (verdict.state === 'checked' && around?.unproven !== undefined) return { ...verdict, state: 'partly', doubted: true, why: `${relOf(file)}:${lineAt(getCode(file), around.unproven)} can be reached without a check that says who is calling` };
     return verdict.state !== 'checked' && around?.proven && !/while the secret is not set/.test(verdict.why || '') ? { state: 'checked', covers: verdict.covers } : verdict;
   };
   /** The parameters of a function that makes a middleware, and what it works out from them. */
@@ -544,7 +538,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     const skel = getSkeleton(file);
     const code = getCode(file);
     const own = innerFunctions(skel, fn);
-    const inner = [...skel.slice(fn.from, fn.to).matchAll(/(?:\breturn\s+|^\s*)(?=(?:async\b|function\b|\(|[A-Za-z_$][\w$.]*\s*(?:<[^()]*>\s*)?\())/g)]
+    const inner = [...skel.slice(fn.from, fn.to).matchAll(/(?:\breturn\s+|^\s*)(?=(?:async\b|function\b|[(<]|[A-Za-z_$][\w$.]*\s*(?:<[^()]*>\s*)?\())/g)]
       .map(m => fn.from + m.index + m[0].length)
       // Only what the function itself returns, not a function inside it
       .filter(at => !own.some(([a, b]) => a < at && at < b));
@@ -581,9 +575,6 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     // if (!req.loggedIn) { return notAllowed(req, res); } next();  who has no user never gets to next()
     for (const { index, test, branch } of steps) {
       if (!SIGNED_IN.test(test) || /(?<![\w$.])next\b/.test(skel.slice(from, from + index))) continue;
-      // return next(createError(401)): Express goes to the error handler. next('route') goes on
-      const turned = /^\s*\{?\s*(?:return\s+next\s*\(([^;{}]*\([^;{}]*\)\s*)\)\s*;?|next\s*\(([^;{}]*\([^;{}]*\)\s*)\)\s*;\s*return\s*;?)\s*\}?\s*$/.exec(branch);
-      if (turned && /^\s*(?:new\s+)?[\w$.]*(?:error|exception|unauthori[sz]ed|forbidden)[\w$]*\s*\(/i.test(turned[1] || turned[2])) return { state: 'checked', own: true };
       if (/(?<![\w$.])next\b/.test(branch)) continue;
       if (/\breturn\b[^;{}]*;?\s*\}?\s*$/.test(branch) && /(?<![\w$.])res\b/.test(branch)) return { state: 'checked', own: true };
     }
@@ -623,7 +614,10 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     let said = text;
     for (const m of skel.slice(from, to).matchAll(LOGGED)) said = said.slice(0, m.index) + blanked(m[0]) + said.slice(m.index + m[0].length);
     // It hands the request to something else, or answers it
-    if (last === -1 && paramsOf(skel, fn).length > 1 && !(inHook && fn.async && leavesReplyAlone(skel.slice(from, to), paramsOf(skel, fn)[1]))) return { state: 'other', own: inHook };
+    if (last === -1 && paramsOf(skel, fn).length > 1 && !(inHook && fn.async && leavesReplyAlone(skel.slice(from, to), paramsOf(skel, fn)[1]))) {
+      // (req, reply, done) => { ...; done(); }
+      return { state: 'other', own: inHook || new RegExp(`(?<![\\w$.])${escapeRe(paramsOf(skel, fn)[2] || 'next')}\\s*\\(`).test(skel.slice(from, to)) };
+    }
     // if (ctx.user && ctx.user.blocked) { ctx.status = 403; return; }: a guest never gets in there
     const guest = withoutSignedIn(skel.slice(from, to));
     if (guest !== skel.slice(from, to)) said = said.split('').map((c, i) => (guest[i] === skel[from + i] ? c : guest[i])).join('');
@@ -632,7 +626,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     // It answers "not signed in" to somebody, on grounds that could not be read
     if (/\bUNAUTHORIZED\b|\bUnauthorized\w*\s*\(|\bstatus\w*\s*[(:=]\s*401\b/.test(said.slice(0, upTo))) return { state: 'partly', covers, own: true };
     // Nothing here looks like a check, but it may turn somebody away in a form not known here
-    return paramsOf(skel, fn).length === 3 && !turnsNobodyAway(skel.slice(from, to)) ? { state: 'open', unsure: true, own: /\b40[13]\b|\bunauthori[sz]ed\b|\breject\s*\(/i.test(said) && /\b(?:headers?|cookies|authorization|sessions?)\b|jwt|token|\breq(?:uest)?\s*\.\s*(?:user|header|get)\b/i.test(skel.slice(from, to)) } : { state: 'open' };
+    return paramsOf(skel, fn).length === 3 && !turnsNobodyAway(skel.slice(from, to)) ? { state: 'open', unsure: true, own: /\b40[13]\b|\bunauthori[sz]ed\b|\breject\s*\(|\bredirect\s*\(|\bnew\s+[\w$.]*Error\s*\(/i.test(said) && /\b(?:headers?|cookies|authorization|sessions?)\b|jwt|token|\breq(?:uest)?\s*\.\s*(?:user|member|account|api_?key|header|get)\b/i.test(skel.slice(from, to)) } : { state: 'open' };
   };
   const argsEnd = (skel, open) => { const args = argsOf(skel, open); return (args.length ? args[args.length - 1][1] : open + 1) + 1; };
 
@@ -652,10 +646,10 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       patterns.push(...list.filter(Boolean).map(asPattern));
     }
     const inner = verdict.covers;
-    return { ...verdict, covers: (path) => {
+    return { ...verdict, covers: (path, below) => {
       if (patterns.some(p => p.test(path))) return false;
       if (!complete) return null;
-      return inner ? inner(path) ?? (inner.byList ? true : null) : true;
+      return inner ? inner(path, below) ?? (inner.byList ? true : null) : true;
     } };
   };
 
@@ -766,7 +760,8 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     const packaged = names.packagesOf(file).get(first);
     // asyncHandler(async (req, res, next) => ...) of a package: errors go to next()
     if (packaged && /^(?:express_?)?(?:async_?(?:handler|wrap(?:per)?|middleware|error\w*)|catch_?(?:async|errors?)\w*|wrap_?async|try_?catch)$/i.test(callee) && args.length === 1 && functionAt(skel, args[0][0])) return { where: null, ...expression(file, ...args[0], depth + 1, more) };
-    if (packaged && !names.bindingsOf(file).has(first)) {
+    // const app = require('fastify')(); app.signedIn is what app.decorate('signedIn', ...) has put there
+    if (packaged && !names.bindingsOf(file).has(first) && !(inHook && members.length && decoration(members.at(-1)))) {
       const known = packages({ ...packaged, name: packaged.name === '*' || packaged.name === null ? members[0] || packaged.name : packaged.name }, own);
       if (known === 'inner') return all(args.map(([a, b]) => expression(file, a, b, depth + 1, more)));
       // createMiddleware().middleware([auth]).server(async ({ next }) => ...)
@@ -777,10 +772,12 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       if (known === 'any') return any(args.map(([a, b]) => expression(file, a, b, depth + 1, more)));
       if (known) return optsOut(own) ? { state: 'open', optedOut: true } : { state: known, unless: unlessPaths(own) };
       // '../init', '@/lib/x': a file of the project that could not be found says nothing
-      if (!AUTH_WORD.test(`${packaged.spec} ${callee}`) && !/^(?:\.|[@~#$]\/|~|#)/.test(packaged.spec)) return { state: 'open' };
+      if (!(args.length && /^(?:compose|sequence)$/.test(callee)) && !AUTH_WORD.test(`${packaged.spec} ${callee}`) && !/^(?:\.|[@~#$]\/|~|#)/.test(packaged.spec)) return { state: 'open' };
     }
     // import { clerkMiddleware as auth } from '@clerk/express'
     if (optsOut(packaged?.name && packaged.name !== '*' ? own.replace(first, packaged.name) : own)) return { state: 'open', optedOut: true };
+    // const { expressjwt: jwt } = require('express-jwt'), whatever it is called here
+    if (packaged && open !== -1 && !members.length && GUARD_PACKAGES.test(packaged.spec) && /^(?:null|\*|expressjwt|auth)$/.test(packaged.name)) return { state: 'checked', where: null, library: true, unless: unlessPaths(own) };
     if (HARMLESS_NAME.test(callee)) return { state: 'open' };
     // isAuthed.unstable_pipe(({ ctx, next }) => ...): both run
     if (/^(?:unstable_)?pipe$/.test(members[members.length - 1] || '') && open !== -1) {
@@ -821,12 +818,13 @@ export function createJsGuards(project, { packages = () => null, identities = ca
             const inner = all(args.filter(([a]) => functionAt(skel, a)).map(([a, b]) => expression(file, a, b, depth + 1, more)));
             if (inner.state !== 'open') return inner;
           }
-          // requireAuth(false), of a function that checks `if (required && !req.user)`
+          // requireAuth(false), of a function that checks `if (required && !req.user)`; requireRole() of requireRole(...roles)
+          const made = verdict.state === 'checked' ? (value.method ? methodAt : functionAt)(getSkeleton(value.file), value.from) : null;
+          const params = made ? paramsOf(getSkeleton(value.file), made) : [];
           const off = verdict.state === 'checked' ? args.flatMap(([a, b], i) => /^(?:false|null|undefined|0)$/.test(skel.slice(a, b).trim()) ? [i] : []) : [];
-          const fn = off.length ? (value.method ? methodAt : functionAt)(getSkeleton(value.file), value.from) : null;
-          if (fn) {
-            switchedOff = off.map(i => paramsOf(getSkeleton(value.file), fn)[i]).filter(Boolean);
-            const other = middlewareFunction(value.file, fn, depth + 1, more);
+          switchedOff = [...off.map(i => params[i]), ...(params.at(-1)?.startsWith('...') && args.length < params.length ? [params.at(-1).slice(3)] : [])].filter(Boolean);
+          if (switchedOff.length) {
+            const other = middlewareFunction(value.file, made, depth + 1, more);
             switchedOff = [];
             if (other.state !== 'checked') return { ...other, state: 'partly', doubted: true, where: value.file === file ? null : relOf(value.file) };
           }
@@ -839,7 +837,15 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       return all(args.map(([a, b]) => expression(file, a, b, depth + 1, more)));
     }
     if (NOT_AUTH_MIDDLEWARE.test(text)) return { state: 'open' };
-    if (isAuthName(callee)) return { state: 'checked', unless: unlessPaths(own), byName: true };
+    if (isAuthName(callee)) {
+      // module.exports = makeAuth(): the project has it, and what it does could not be read
+      // auth.requireAuth, of module.exports = {} without that name: the name is all there is
+      const bound = names.bindingsOf(file).get(first);
+      const asked = members.length ? callee : /^(?:\*|default)?$/.test(bound?.exported || '') ? null : first;
+      const home = bound && asked && !names.valueOf(file, asked, from) && /\bmodule\s*\.\s*exports\s*=\s*\{/.test(getSkeleton(bound.file)) ? null : bound;
+      if (home) return { state: 'partly', doubted: true, where: relOf(home.file), unless: unlessPaths(own), why: `what ${callee} does could not be read in ${relOf(home.file)}` };
+      return { state: 'checked', unless: unlessPaths(own), byName: true };
+    }
     return { state: 'other' };
   };
 
@@ -1032,5 +1038,27 @@ export function createJsGuards(project, { packages = () => null, identities = ca
   /** Judges fn as a middleware that is given (context, next), for the method of a class. */
   const asMiddleware = (file, fn, { more = [] } = {}) => middlewareFunction(file, fn, 0, more);
 
-  return { argument, handler, hook, asMiddleware, body, names, all, extraAuth, isAuthName };
+  /**
+   * withAccount(fn), of const withAccount = (fn) => async (req, res) => { ...; return fn(req, res); }: true when it calls
+   * the handler only for somebody it knows.
+   */
+  const wraps = (file, from) => {
+    const skel = getSkeleton(file);
+    const callee = /^\s*([A-Za-z_$][\w$.]*)\s*\(/.exec(skel.slice(from, from + 200));
+    const value = callee && names.valueOf(file, callee[1], from);
+    const there = value && getSkeleton(value.file);
+    const outer = value && (value.method ? methodAt : functionAt)(there, value.from);
+    if (!outer) return false;
+    const params = paramsOf(there, outer);
+    const at = argsOf(skel, from + callee[0].length - 1).findLastIndex(([a, b]) => functionAt(skel, a) || /^[\w$.]+$/.test(skel.slice(a, b).trim()));
+    const back = there[outer.from] === '{' ? /\breturn\s+(?=async\b|function\b|\()/.exec(there.slice(outer.from, outer.to)) : null;
+    const inner = functionAt(there, back ? outer.from + back.index + back[0].length : outer.from);
+    if (!inner || !/^[\w$]+$/.test(params[at] || '')) return false;
+    return Boolean(wayAround({
+      file: value.file, skel: there.slice(inner.from, inner.to + 1), code: getCode(value.file).slice(inner.from, inner.to + 1), base: inner.from, project,
+      goal: 'next', next: [params[at]], everyPath: true, prove: true
+    })?.proven);
+  };
+
+  return { argument, handler, hook, wraps, asMiddleware, body, names, all, extraAuth, isAuthName };
 }
