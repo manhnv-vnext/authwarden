@@ -631,7 +631,7 @@ export function scanApiAuth(file, ctx = {}) {
       let fnName = m[2] || binding.exported;
       if (!fnName) fnName = (tSkel.match(/\bmodule\s*\.\s*exports\s*=\s*([A-Za-z_$][\w$]*)\s*(?:;|$)/m) || tSkel.match(/\bexport\s+default\s+([A-Za-z_$][\w$]*)\s*(?:;|$)/m) || [])[1];
       const range = fnName ? exportedFunctionBodyIn(tSkel, fnName) : functionBodyIn(tSkel, null);
-      if (range) body = { skel: tSkel.slice(range[0], range[1] + 1), code: getCode(f).slice(range[0], range[1] + 1), file: binding.file };
+      if (range) body = { skel: tSkel.slice(range[0], range[1] + 1), code: getCode(f).slice(range[0], range[1] + 1), file: binding.file, source: f, start: range[0] };
     }
     importedBodyMemo.set(key, body);
     return body;
@@ -672,7 +672,13 @@ export function scanApiAuth(file, ctx = {}) {
       t = w[1].trim();
     }
     const body = importedBody(t);
-    return body && bodyEnforces(body.skel, body.code, extraAuth) ? body.file : null;
+    if (!body || !bodyEnforces(body.skel, body.code, extraAuth)) return null;
+    const verdict = createBodyJudge(body.source, getCode(body.source), project, extraAuth)(body.skel, body.code, body.start);
+    if (verdict.checked) return body.file;
+    lateCheck = verdict.late && `${verdict.late} of ${body.file}`;
+    floating = verdict.floating;
+    doubt = verdict.doubt && `${verdict.doubt} (${body.file})`;
+    return null;
   };
 
   /** Relative path of the imported function's file when its body enforces auth, otherwise null. */
@@ -1137,32 +1143,52 @@ export function scanApiAuth(file, ctx = {}) {
       const open = m.index + m[0].length - 1;
       return splitRanges(skeleton, open + 1, balancedRange(skeleton, open)[1]).map(([s, e]) => ({ receiver: m[1], index: m.index, why: hollow(skeleton.slice(s, e).trim(), s) })).filter(x => x.why);
     });
+    let current = null; // the route that is looked at
+    /** if (req.method === 'OPTIONS') return next(); in a guard leaves a POST route as it is. */
+    const holdsHere = (v) => (!v.covers || Boolean(current?.places.length) && current.places.every(p => v.covers(p.path) === true)) &&
+      (!v.leaves || Boolean(current) && v.leaves(current.method.toUpperCase()) === false);
     // What was read in the project counts more than a name: isAdminPage() that only sets a flag, a check that some paths skip
     const readOtherwise = (arg) => {
       if (!/^\s*[A-Za-z_$][\w$.\s]*(?:\(|$)/.test(arg.text)) return false;
       const lead = arg.text.match(/^\s*/)[0].length;
       const v = tree.judge(file, [arg.start + lead, arg.start + arg.text.trimEnd().length]);
-      return Boolean(v) && !v.byName && v.where !== undefined && ((v.state === 'open' && !v.unsure) || (v.state === 'checked' && Boolean(v.covers || v.leaves)));
+      if (v?.optedOut) return true; // auth({ authRequired: false }), also when the options have a name
+      return Boolean(v) && !v.byName && v.where !== undefined && (v.state === 'partly' || v.state === 'open' || (v.state === 'checked' && !holdsHere(v)));
+    };
+    /** A function of the project that was read and turns everybody unknown away. */
+    const readChecked = (arg) => {
+      if (!/^\s*[A-Za-z_$][\w$.\s]*(?:\(\s*\)\s*)?$/.test(arg.text)) return false;
+      const v = tree.judge(file, [arg.start + arg.text.match(/^\s*/)[0].length, arg.start + arg.text.trimEnd().length]);
+      return v?.state === 'checked' && !v.byName && v.where !== undefined && !v.unless && holdsHere(v);
     };
     /** A function of the project that was read and lets everyone pass. Not a list, whose items may do more than was read. */
     const readOpen = (arg) => {
+      if (arg.hook) return hookVerdict(arg)?.state === 'open';
       const lead = arg.text.match(/^\s*/)[0].length;
       const v = /^\s*[A-Za-z_$][\w$.\s]*$/.test(arg.text) && !isJsGuard(arg.text) ? tree.judge(file, [arg.start + lead, arg.start + arg.text.trimEnd().length]) : null;
       return v?.state === 'open' && !v.unsure && Boolean(v.where);
     };
-    const isGuardArg = (arg) => !readOtherwise(arg) && !hollow(arg.text.trim(), arg.start) && (guardArgEnforces(arg.text, code.slice(arg.start, arg.end), isJsGuard, extraAuth, localFunction) ||
+    /** The hooks of a Fastify route count for what they do; a name counts only for what could not be read. */
+    const hookVerdict = (arg) => {
+      const v = tree.judge(file, [arg.start, arg.end]);
+      return v && !v.byName && !(v.state === 'other' || (v.state === 'open' && v.unsure)) ? v : null;
+    };
+    // enabled ? requireAuth : noop, ...(enabled ? [requireAuth] : []), enabled && requireAuth
+    const CHOSEN = /^\s*\.\.\.|^\s*\(?\s*[\w$.!=\s()'"]*(?:\?(?![.?])|&&)/;
+    const isGuardArg = (arg) => arg.hook && hookVerdict(arg) || CHOSEN.test(arg.text) && !/^\s*(?:async\b|function\b|\([^()]*\)\s*(?::[^=]*)?=>)/.test(arg.text) ? isHookGuard({ ...arg, start: arg.start + arg.text.match(/^\s*/)[0].length, hook: true }) : readChecked(arg) || !readOtherwise(arg) && !hollow(arg.text.trim(), arg.start) && (guardArgEnforces(arg.text, code.slice(arg.start, arg.end), isJsGuard, extraAuth, localFunction) ||
       (!NON_ENFORCING.test(code.slice(arg.start, arg.end)) && importedGuard(arg.text))) && !unlessPaths(code.slice(arg.start, arg.end));
     // .all(requireAuth) runs before every verb chained after it, like inline middleware
     const HOOK = /^(?:onRequest|preHandler|preValidation|preParsing|beforeHandler)$/;
     const hooksOf = (arg) => propertiesOf(skeleton, code, skeleton.indexOf('{', arg.start)).filter(p => HOOK.test(p.key))
       .map(p => ({ start: p.from, end: p.to, text: skeleton.slice(p.from, p.to), hook: true }));
     /** onRequest: AUTH, where AUTH is a list or a function made somewhere else */
-    const isHookGuard = (arg) => { const v = arg.hook ? tree.judge(file, [arg.start, arg.end]) : null; return v?.state === 'checked' && !v.covers && !v.unless && !v.leaves; };
+    const isHookGuard = (arg) => { const v = arg.hook ? tree.judge(file, [arg.start, arg.end]) : null; return v?.state === 'checked' && !v.unless && holdsHere(v); };
     const argOf = ([start, end]) => ({ start, end, text: skeleton.slice(start, end) });
-    for (const site of sites) site.allGuard = (site.before || []).map(argOf).some(isGuardArg);
+    for (const site of sites) { current = site; site.allGuard = (site.before || []).map(argOf).some(isGuardArg); }
     const lastSiteOf = new Map(); // route key -> offset of its last registration
     for (const site of sites) lastSiteOf.set(`${site.receiver} ${site.method.toUpperCase()} ${site.localPath}`, site.index);
     for (const site of sites) {
+      current = site;
       const expMatch = { index: site.index };
       const receiver = site.receiver;
       const method = site.method.toUpperCase();
@@ -1192,11 +1218,12 @@ export function scanApiAuth(file, ctx = {}) {
       // app.post('/cards', requireAuth) followed by app.post('/cards', handler): the only argument is
       // middleware. Without a later registration it is the handler itself (authHandler.resetPw).
       const loneGuard = Boolean(handler) && !handlerIsInline && site.pathInArgs && args.length === 2 &&
-        ((lastSiteOf.get(`${receiver} ${method} ${localPath}`) > site.index && isGuardArg(handler)) ||
-          (!NON_ENFORCING.test(code.slice(handler.start, handler.end)) && importedGuard(handler.text)));
+        (lastSiteOf.get(`${receiver} ${method} ${localPath}`) > site.index ? isGuardArg(handler)
+          // app.post('/cards', appendUserId()): one that goes on to next()
+          : /\bnext\s*\(/.test(importedBody(handler.text)?.skel || '') && readChecked(handler));
       const inChain = Boolean(wrappedHandler) || Boolean(site.allGuard) || loneGuard || middlewares.some(isGuardArg) || middlewares.some(isHookGuard);
 
-      const guard = inChain ? null : expressGuards.find(g =>
+      const guard = inChain || site.places.some(p => p.auth !== 'protected') ? null : expressGuards.find(g =>
         g.receiver === receiver && g.index < expMatch.index &&
         g.scope[0] < expMatch.index && expMatch.index < g.scope[1] &&
         guardCovers(g, localPath) &&
@@ -1247,11 +1274,13 @@ export function scanApiAuth(file, ctx = {}) {
       const ownAuth = inChain || Boolean(guard) || inBody || Boolean(earlierAuth);
       const hasAuth = ownAuth || exposed.auth === 'protected';
       // Middleware is present but none of it is recognised as auth: say so instead of guessing
-      const unknownMiddleware = hasAuth ? [] : [...(site.before || []).map(argOf), ...middlewares].filter(arg => !readOpen(arg) && !NOT_AUTH_MIDDLEWARE.test(arg.text.trim()) && !NON_ENFORCING.test(code.slice(arg.start, arg.end)))
-        .map(arg => arg.text.trim().replace(/\s+/g, ' ').slice(0, 40)).filter(Boolean);
+      const unknownArgs = hasAuth ? [] : [...(site.before || []).map(argOf), ...middlewares].filter(arg => !readOpen(arg) && !NOT_AUTH_MIDDLEWARE.test(arg.text.trim()) && !NON_ENFORCING.test(code.slice(arg.start, arg.end)));
+      const unknownMiddleware = unknownArgs.map(arg => arg.text.trim().replace(/\s+/g, ' ').slice(0, 40)).filter(Boolean);
       const hollowWhy = hasAuth ? null : middlewares.map(a => hollow(a.text.trim(), a.start)).find(Boolean) || hollowUses.find(u => u.receiver === receiver && u.index < expMatch.index)?.why;
+      // A guard that was read and has a gap: its name under "authIdentifiers" would only hide that
+      const wayOn = unknownArgs.filter(arg => !/=>|\bfunction\b/.test(arg.text)).map(arg => tree.judge(file, [arg.start + arg.text.match(/^\s*/)[0].length, arg.start + arg.text.trimEnd().length])?.why).find(why => /lets a request go on|under a condition|is set again/.test(why || ''));
       const isUnknown = unknownMiddleware.length > 0 || Boolean(hollowWhy) || (!hasAuth && (Boolean(doubt) || exposed.auth === 'unknown'));
-      const unknownNote = unknownMiddleware.length ? ` Its middleware (${unknownMiddleware.join(', ')}) is not recognised as authentication; if it is, list its name under "authIdentifiers" in .authwardenrc.json.` : isUnknown ? lateNote() : '';
+      const unknownNote = wayOn ? ` It has a guard, but ${wayOn}.` : unknownMiddleware.length ? ` Its middleware (${unknownMiddleware.join(', ')}) is not recognised as authentication; if it is, list its name under "authIdentifiers" in .authwardenrc.json.` : isUnknown ? lateNote() : '';
       const ownUnknown = unknownMiddleware.length > 0 || Boolean(hollowWhy) || Boolean(doubt);
       // One entry for each place the router is mounted at; the guards in front of a mount are only that place's
       const labelOf = (place) => ownAuth || place.auth === 'protected' ? 'protected' : ownUnknown || place.auth === 'unknown' ? 'unknown' : 'unprotected';
@@ -1265,6 +1294,7 @@ export function scanApiAuth(file, ctx = {}) {
           : inBody ? 'auth check in handler body'
           : earlierAuth ? `auth middleware on an earlier registration of this route (line ${earlierAuth})`
           : place.auth === 'protected' ? place.evidence
+          : wayOn ? wayOn
           : unknownMiddleware.length ? `middleware not recognised as auth: ${unknownMiddleware.join(', ')}`
           : doubt ? doubt
           : place.auth === 'unknown' ? place.evidence

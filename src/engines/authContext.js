@@ -4,6 +4,8 @@ import { readText, getCode, getSkeleton, maskSource, balancedRange, isTestPath, 
 import { springSettings, relaxed } from './frameworks/jvmSource.js';
 import { readSpringChains } from './springChains.js';
 import { globalPolicies, policiesOf } from './aspnetPolicies.js';
+import { argsOf, functionAt, skipSpace } from './frameworks/jsSource.js';
+import { wayAround } from './jsFlow.js';
 import { createPyDependencies, pyDependencyList, resolvePyModule } from './fastapiDependencies.js';
 
 /**
@@ -261,6 +263,7 @@ const AUTH_CONDITION = /token|api_?key|credential|auth|session|user|secret|signa
 export function surely(skel, codeText = skel) {
   let out = skel;
   for (const m of skel.matchAll(/\bif\s*\(/g)) {
+    if (out[m.index] !== 'i') continue; // inside a branch that is blanked already
     const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
     let k = c + 1;
     while (/\s/.test(skel[k] || '')) k++;
@@ -405,6 +408,7 @@ export function bodyEnforces(source, codeText = source, extraAuth = null, option
     while (/\s/.test(skel[k] || '')) k++;
     const braced = skel[k] === '{';
     const consEnd = braced ? balancedRange(skel, k)[1] + 1 : (() => { const r = skel.slice(k).search(/;|\n/); return r === -1 ? skel.length : k + r + 1; })();
+    if (!secretCompared(condCode) && !negative.test(condSkel) && !credentialCompared(condCode) && !positive.test(condSkel)) continue;
     const consequent = surely(skel.slice(k, consEnd), codeText.slice(k, consEnd));
     if (secretCompared(condCode) && !options.stops && TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\bunauthori[sz]ed\b/i.test(codeText.slice(k, consEnd)))) return true;
     if (negative.test(condSkel) || credentialCompared(condCode)) {
@@ -458,7 +462,8 @@ const dirOf = (relPath) => {
 
 /** True when a prefix (Express style, with optional trailing * wildcard) covers a path. Express paths are case-insensitive. */
 export function prefixCovers(prefix, routePath, { caseInsensitive = false } = {}) {
-  let p = String(prefix).replace(/\/?\*+$/, '').replace(/\/$/, '');
+  let p = String(prefix);
+  if (/[*/]$/.test(p)) p = p.replace(/\/?\*+$/, '').replace(/\/$/, '');
   let r = String(routePath);
   if (caseInsensitive) { p = p.toLowerCase(); r = r.toLowerCase(); }
   if (p === '') return true;
@@ -631,7 +636,36 @@ function analyseNextMiddleware(code, skeleton, extraAuth) {
       else unclassified = true;
     }
   }
-  return { gates, exempts, unclassified };
+  return { gates, exempts, unclassified, aboutPath: [...routeMatchers.keys(), ...arrays.keys(), ...pathVars.keys()] };
+}
+
+/**
+ * The line of a Next.js middleware on which a request goes on although nobody is known, or null. The paths it
+ * looks at are read by analyseNextMiddleware().
+ * Next.js itself asks for no more than a look at the session cookie here, and such routes are marked proxyOnly.
+ *   export default auth((req) => ...), export const middleware = clerkMiddleware(async (auth, req) => ...)
+ */
+function nextWayOn(file, name, aboutPath, project) {
+  const skel = getSkeleton(file);
+  const start = (id) => {
+    const at = new RegExp(`\\b(?:async\\s+)?function\\s+${id}\\s*\\(|\\b(?:const|let|var)\\s+${id}\\s*(?::[^=;]+)?=\\s*`).exec(skel);
+    return !at ? -1 : /\($/.test(at[0]) ? at.index : at.index + at[0].length;
+  };
+  const usual = /\bexport\s+default\s+/.exec(skel);
+  let at = name ? start(name) : [start('middleware'), start('proxy'), usual ? usual.index + usual[0].length : -1].find(i => i !== -1) ?? -1;
+  const named = at !== -1 && /^([A-Za-z_$][\w$]*)\s*(?:;|$)/m.exec(skel.slice(at, at + 200));
+  if (named) at = start(named[1]);
+  if (at === -1) return null;
+  let fn = functionAt(skel, at);
+  const call = !fn && /^[\w$.]+\s*\(/.exec(skel.slice(at));
+  // withAuth() of next-auth has turned everybody unknown away before the function runs
+  if (call && !/^withAuth\b/.test(call[0])) fn = argsOf(skel, at + call[0].length - 1).map(([a]) => functionAt(skel, skipSpace(skel, a))).find(Boolean);
+  if (!fn) return null;
+  const around = wayAround({
+    file, skel: skel.slice(fn.from, fn.to + 1), code: getCode(file).slice(fn.from, fn.to + 1), base: fn.from,
+    goal: 'end', given: aboutPath, answers: false, optimistic: true, project
+  });
+  return around?.why ? getCode(file).slice(0, around.at).split('\n').length : null;
 }
 
 /**
@@ -1204,19 +1238,20 @@ export function buildProjectAuthContext(files = [], options = {}) {
       const code = getCode(file);
       let info = skeleton ? analyseNextMiddleware(code, skeleton, extraAuth) : null;
       let source = relPath;
+      let judged = [file, null];
       if (!info && skeleton) {
         // export async function middleware(req) { return await updateSession(req) } — follow the imported helper
         const delegate = nextMiddlewareDelegate(relPath, code, skeleton, files);
         if (delegate) {
           const dInfo = analyseNextMiddleware(getCode(delegate), getSkeleton(delegate), extraAuth);
-          if (dInfo) { info = dInfo; source = `${relPath} → ${rel(delegate)}`; }
+          if (dInfo) { judged = [delegate, skeleton.match(/\breturn\s+(?:await\s+)?([A-Za-z_$][\w$]*)\s*\(\s*(?:req|request)\b/)?.[1]]; info = dInfo; source = `${relPath} → ${rel(delegate)}`; }
         }
       }
       if (info) {
         const dir = dirOf(relPath).replace(/(?:^|\/)src$/, '');
         ctx.nextMiddlewares.push({
           file: source, baseDir: dir, inSrc: /(?:^|\/)src\/[^/]+$/.test(relPath),
-          entries: parseNextMatcherEntries(code, skeleton), ...info
+          entries: parseNextMatcherEntries(code, skeleton), ...info, wayOn: nextWayOn(...judged, info.aboutPath, ctx)
         });
       }
     }
@@ -1458,6 +1493,10 @@ export function findNextMiddlewareGuard(project, relPath, routeUrl) {
     }
     if (mw.unclassified && !(mw.gates || []).some(coversTest)) {
       unknown = unknown || { file: mw.file, state: 'unknown', reason: 'middleware has path conditions that could not be read' };
+      continue;
+    }
+    if (mw.wayOn) {
+      unknown = unknown || { file: mw.file, state: 'unknown', reason: `line ${mw.wayOn} lets a request go on without a caller being known` };
       continue;
     }
     return { file: mw.file, state: 'protected' };
