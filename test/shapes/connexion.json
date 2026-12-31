@@ -1,0 +1,443 @@
+[
+  {
+    "name": "Connexion: base path from the server with a variable",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "app = connexion.App(__name__, specification_dir='openapi')",
+        "app.add_api('api.yml')"
+      ],
+      "openapi/api.yml": [
+        "openapi: 3.0.1",
+        "servers:",
+        "  - url: https://x.io/api/{version}",
+        "    variables:",
+        "      version: {default: v2}",
+        "paths:",
+        "  /notes:",
+        "    post:",
+        "      operationId: api.notes.create",
+        ""
+      ],
+      "api/notes.py": [
+        "def create(body):",
+        "    db.session.add(Note(**body))",
+        "    return {}, 201"
+      ]
+    },
+    "result": [
+      "POST /api/v2/notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Connexion: base_path of add_api and security of the document",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "app = connexion.App(__name__, specification_dir='openapi')",
+        "app.add_api('api.yml', base_path='/v3')"
+      ],
+      "openapi/api.yml": [
+        "openapi: 3.0.1",
+        "security:",
+        "  - bearerAuth: []",
+        "paths:",
+        "  /notes:",
+        "    post:",
+        "      operationId: api.notes.create",
+        ""
+      ],
+      "api/notes.py": [
+        "def create(body):",
+        "    db.session.add(Note(**body))",
+        "    return {}, 201"
+      ]
+    },
+    "result": [
+      "POST /v3/notes protected"
+    ]
+  },
+  {
+    "name": "Connexion: security: [] of an operation wins over the document",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "app = connexion.App(__name__, specification_dir='openapi')",
+        "app.add_api('api.yml')"
+      ],
+      "openapi/api.yml": [
+        "openapi: 3.0.1",
+        "security:",
+        "  - bearerAuth: []",
+        "paths:",
+        "  /notes:",
+        "    post:",
+        "      operationId: api.notes.create",
+        "      security: []",
+        ""
+      ],
+      "api/notes.py": [
+        "def create(body):",
+        "    db.session.add(Note(**body))",
+        "    return {}, 201"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Connexion: security with an empty choice asks for nothing",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "app = connexion.App(__name__, specification_dir='openapi')",
+        "app.add_api('api.yml')"
+      ],
+      "openapi/api.yml": [
+        "openapi: 3.0.1",
+        "paths:",
+        "  /notes:",
+        "    post:",
+        "      operationId: api.notes.create",
+        "      security:",
+        "        - bearerAuth: []",
+        "        - {}",
+        ""
+      ],
+      "api/notes.py": [
+        "def create(body):",
+        "    db.session.add(Note(**body))",
+        "    return {}, 201"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Connexion: a document that nobody loads serves nothing",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "app = connexion.App(__name__, specification_dir='openapi')",
+        "app.add_api('api.yml')"
+      ],
+      "openapi/api.yml": [
+        "openapi: 3.0.1",
+        "paths:",
+        "  /notes:",
+        "    post:",
+        "      operationId: api.notes.create",
+        "      security:",
+        "        - bearerAuth: []",
+        ""
+      ],
+      "old/api2.yml": [
+        "openapi: 3.0.1",
+        "paths:",
+        "  /old:",
+        "    post:",
+        "      operationId: api.notes.create",
+        ""
+      ],
+      "api/notes.py": [
+        "def create(body):",
+        "    db.session.add(Note(**body))",
+        "    return {}, 201"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Connexion: RestyResolver finds the handler",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "from connexion.resolver import RestyResolver",
+        "app = connexion.FlaskApp(__name__)",
+        "app.add_api('api.yml', resolver=RestyResolver('api'))"
+      ],
+      "api.yml": [
+        "openapi: 3.0.1",
+        "paths:",
+        "  /notes:",
+        "    post:",
+        "      responses:",
+        "        '201': {description: made}",
+        ""
+      ],
+      "api/notes.py": [
+        "def post(body):",
+        "    db.session.add(Note(**body))",
+        "    return {}, 201"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Connexion: decorator that hands the view to a function which asks for access",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "app = connexion.App(__name__, specification_dir='openapi')",
+        "app.add_api('api.yml')"
+      ],
+      "openapi/api.yml": [
+        "openapi: 3.0.1",
+        "paths:",
+        "  /notes:",
+        "    post:",
+        "      operationId: api.notes.create",
+        ""
+      ],
+      "security.py": [
+        "from functools import wraps",
+        "from auth import get_auth_manager, check",
+        "",
+        "def _run(*, is_authorized, func, args, kwargs):",
+        "    if is_authorized:",
+        "        return func(*args, **kwargs)",
+        "    raise PermissionDenied()",
+        "",
+        "def requires_access_note(method):",
+        "    def decorator(func):",
+        "        @wraps(func)",
+        "        def decorated(*args, **kwargs):",
+        "            return _run(is_authorized=get_auth_manager().is_authorized_note(method=method), func=func, args=args, kwargs=kwargs)",
+        "        return decorated",
+        "    return decorator"
+      ],
+      "api/notes.py": [
+        "from security import requires_access_note",
+        "",
+        "@requires_access_note('POST')",
+        "def create(body):",
+        "    db.session.add(Note(**body))",
+        "    return {}, 201"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Connexion: the same with the question as a callback",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "app = connexion.App(__name__, specification_dir='openapi')",
+        "app.add_api('api.yml')"
+      ],
+      "openapi/api.yml": [
+        "openapi: 3.0.1",
+        "paths:",
+        "  /notes:",
+        "    post:",
+        "      operationId: api.notes.create",
+        ""
+      ],
+      "security.py": [
+        "from functools import wraps",
+        "from auth import get_auth_manager, check",
+        "",
+        "def _run(*, is_authorized, func, args, kwargs):",
+        "    if is_authorized():",
+        "        return func(*args, **kwargs)",
+        "    raise PermissionDenied()",
+        "",
+        "def requires_access_note(method):",
+        "    def decorator(func):",
+        "        @wraps(func)",
+        "        def decorated(*args, **kwargs):",
+        "            return _run(is_authorized=lambda: get_auth_manager().is_authorized_note(method=method), func=func, args=args, kwargs=kwargs)",
+        "        return decorated",
+        "    return decorator"
+      ],
+      "api/notes.py": [
+        "from security import requires_access_note",
+        "",
+        "@requires_access_note('POST')",
+        "def create(body):",
+        "    db.session.add(Note(**body))",
+        "    return {}, 201"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Connexion: the same when the function calls the view for everybody",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "app = connexion.App(__name__, specification_dir='openapi')",
+        "app.add_api('api.yml')"
+      ],
+      "openapi/api.yml": [
+        "openapi: 3.0.1",
+        "paths:",
+        "  /notes:",
+        "    post:",
+        "      operationId: api.notes.create",
+        ""
+      ],
+      "security.py": [
+        "from functools import wraps",
+        "from auth import get_auth_manager, check",
+        "",
+        "def _run(*, is_authorized, func, args, kwargs):",
+        "    if is_authorized:",
+        "        return func(*args, **kwargs)",
+        "    return func(*args, **kwargs)",
+        "",
+        "def log_access(method):",
+        "    def decorator(func):",
+        "        @wraps(func)",
+        "        def decorated(*args, **kwargs):",
+        "            return _run(is_authorized=get_auth_manager().is_authorized_note(method=method), func=func, args=args, kwargs=kwargs)",
+        "        return decorated",
+        "    return decorator"
+      ],
+      "api/notes.py": [
+        "from security import log_access",
+        "",
+        "@log_access('POST')",
+        "def create(body):",
+        "    db.session.add(Note(**body))",
+        "    return {}, 201"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Connexion: handler that only calls a decorated one",
+    "want": "protected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "app = connexion.App(__name__, specification_dir='openapi')",
+        "app.add_api('api.yml')"
+      ],
+      "openapi/api.yml": [
+        "openapi: 3.0.1",
+        "paths:",
+        "  /notes:",
+        "    post:",
+        "      operationId: api.notes.create",
+        ""
+      ],
+      "security.py": [
+        "from functools import wraps",
+        "from auth import get_auth_manager, check",
+        "",
+        "def _run(*, is_authorized, func, args, kwargs):",
+        "    if is_authorized:",
+        "        return func(*args, **kwargs)",
+        "    raise PermissionDenied()",
+        "",
+        "def requires_access_note(method):",
+        "    def decorator(func):",
+        "        @wraps(func)",
+        "        def decorated(*args, **kwargs):",
+        "            return _run(is_authorized=get_auth_manager().is_authorized_note(method=method), func=func, args=args, kwargs=kwargs)",
+        "        return decorated",
+        "    return decorator"
+      ],
+      "api/notes.py": [
+        "from security import requires_access_note",
+        "",
+        "@requires_access_note('POST')",
+        "def make(body):",
+        "    db.session.add(Note(**body))",
+        "    return {}, 201",
+        "",
+        "def create(body):",
+        "    \"\"\"Make a note.\"\"\"",
+        "    return make(body)"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Connexion: sign-in that answers 401 for a wrong password is open",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "app = connexion.App(__name__, specification_dir='openapi')",
+        "app.add_api('api.yml')"
+      ],
+      "openapi/api.yml": [
+        "openapi: 3.0.1",
+        "paths:",
+        "  /login:",
+        "    post:",
+        "      operationId: api.notes.create",
+        ""
+      ],
+      "api/notes.py": [
+        "def create(body):",
+        "    token = issue_token(body['name'])",
+        "    if not check_password(body['name'], body['password']):",
+        "        return 'no', 401",
+        "    return {'token': token}"
+      ]
+    },
+    "result": [
+      "POST /login unprotected"
+    ]
+  },
+  {
+    "name": "Connexion: path written as a long key",
+    "want": "unprotected",
+    "files": {
+      "app.py": [
+        "import connexion",
+        "app = connexion.App(__name__)",
+        "app.add_api('api.yml')"
+      ],
+      "api.yml": [
+        "openapi: 3.0.1",
+        "paths:",
+        "  ? /notes/{note_id}/entries",
+        "  : parameters:",
+        "      - {name: note_id, in: path}",
+        "    post:",
+        "      operationId: api.notes.create"
+      ],
+      "api/notes.py": [
+        "def create(note_id, body):",
+        "    db.session.add(Note(**body))",
+        "    return {}, 201"
+      ]
+    },
+    "result": [
+      "POST /notes/{note_id}/entries unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

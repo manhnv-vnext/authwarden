@@ -82,7 +82,7 @@ export function scanFlaskAppBuilder(files, ctx) {
     const body = pyFunctionBody(getCode(file), fn.at) || '';
     const judged = deps.viewGuard(file, fn.at, true);
     if (judged?.checked || pyHookGuard(body, ctx.project?.extraAuth || null)) return { checked: 'auth check in view' };
-    const named = fn.decorators.find(d => /(?:^|[._])(?:protect\w*|requires?_(?:auth|access|login|admin|permission)\w*|\w*auth\w*|admin_only)$/i.test(d.name));
+    const named = fn.decorators.find(d => /(?:^|[._])(?:protect\w*|_?has_access\w*|_?requires?_(?:auth|access|login|admin|permission)\w*|\w*auth\w*|admin_only)$/i.test(d.name));
     if (by?.doubt || named) return { doubt: `@${by?.doubt || named.name}` };
     return judged?.doubt || ASKS_IN_BODY.test(body) ? { doubt: 'check in the view' } : {};
   };

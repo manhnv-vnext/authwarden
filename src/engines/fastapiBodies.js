@@ -54,6 +54,9 @@ const OK_STATUS = String.raw`(?:200|(?:\w+\.)*(?:HTTP_200_OK|OK)|requests\.codes
 /** self.send_error(403), resp.status = 401: the answer is given, and a bare return follows */
 const ANSWERED = /^(?:\w+\.)+(?:send_error|set_status|redirect)\s*\(|^\w+\.status(?:_code)?\s*=.*\b(?:HTTP_)?40[13]\b/;
 const FLASK_LEAVES = /^(?:return\b|raise\b|(?:flask\.)?abort\s*\()/;
+/** get_auth_manager().is_authorized_dag(...), security_manager.has_access("can_read", "Dag"): asked of what decides on access */
+const DECIDES = /^(?:not\s+)?(?:\w+(?:\s*\([^()]*\))?\s*\.\s*)*\w*(?:auth|security|access|permission)\w*(?:\s*\([^()]*\))?\s*\.\s*(?:is_(?:authorized|logged_in|authenticated)|has_(?:access|permission))\w*\s*\(/;
+const ABOUT_ACCESS = /(?:^|_)(?:auth|authori[sz]\w*|authenticat\w*|access|permissions?|protect\w*|login)(?:_|$)/;
 const MAX_DEPTH = 6;
 const MAX_BODY = 50_000;
 const MAX_STATEMENT = 5_000;
@@ -127,7 +130,7 @@ const mentions = (text, names) => names.size > 0 && [...text.matchAll(/(?<![\w.]
  * to, inheritedBy(file, at, name) the method that super().name() calls there, decide(file, cond, at, from)
  * whether a condition on the options of a guard holds.
  */
-export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
+export function createPyBodies({ resolve, functionAt, functionsOf, inheritedBy, decide }) {
   const memo = new Map();
 
   /**
@@ -165,7 +168,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
    * { checked, doubt } for a decorator of a Flask or Django view: does its wrapper call the view only for a
    * caller who is signed in? configured: it is used with brackets, @role_required("staff").
    */
-  const judgeDecorator = (file, fn, configured, functions, django = false, depth = 0) => {
+  const judgeDecorator = (file, fn, configured, functions, django = false, depth = 0, askers = new Set()) => {
     const no = { checked: false, doubt: false };
     if (!fn || fn.body[1] - fn.body[0] > MAX_BODY) return no;
     const skeleton = getSkeleton(file);
@@ -174,8 +177,8 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
     const returned = [...skeleton.slice(...fn.body).matchAll(/\breturn\b[ \t]*([^\n]*)/g)]
       .filter(m => !direct.some(f => f.index <= fn.body[0] + m.index && fn.body[0] + m.index < f.body[1])).map(m => m[1]);
     const given = direct.filter(f => returned.some(r => new RegExp(`\\b${f.name}\\b`).test(r)));
-    if (given.length !== 1) return no;
-    if (configured) return depth ? no : judgeDecorator(file, given[0], false, functions, django, 1);
+    if (given.length !== 1) return !given.length && configured && returned.length === 1 ? judgeMaker(file, fn, returned[0], django, depth) : no;
+    if (configured) return depth ? no : judgeDecorator(file, given[0], false, functions, django, 1, askers);
     const view = parametersOf(skeleton, fn)[0]?.name;
     if (!view) return no;
     const wrapper = given[0];
@@ -185,6 +188,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
       sessionUser: django ? keepsUser(code) : sessionNamesUser(code), django, users: new Set(), answers: new Map(),
       meta: django && metaNamesCaller(code), open: false, refuses: false, doubt: false, seen: false,
       // def call(): return view() inside the wrapper: calling it runs the view as well
+      hands: view, askers,
       view: new RegExp(`(?<![\\w.])(?:${[view, ...inside.filter(f => wrapper.body[0] <= f.index && f.index < wrapper.body[1]).map(f => f.name)].join('|')})\\b`)
     };
     // def wrapper(self, request, ...), def wrapper(view, info): the request goes by its place there
@@ -193,6 +197,75 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
     const always = returned.every(r => new RegExp(`\\b${wrapper.name}\\b`).test(r)); // not `if DEBUG: return view`
     const checked = always && !st.open && st.refuses;
     return { checked, doubt: !checked && (st.refuses || st.doubt) };
+  };
+
+  /** True for a value that says whether the caller has access: the answer itself, or a function that gives it. */
+  const decides = (text, callable = false) => {
+    const t = bare(text);
+    if (callable) return /^lambda\b[^:]*:/.test(t) && decides(t.replace(/^lambda\b[^:]*:/, ''));
+    const m = DECIDES.exec(t);
+    return Boolean(m && !/^not\b/.test(t) && closes(t, m[0].length - 1) === t.length - 1);
+  };
+
+  /** def has_access_x(method): return _has_access(lambda: manager.is_authorized_x(method)): a decorator made by another function. */
+  const judgeMaker = (file, fn, text, django, depth) => {
+    const no = { checked: false, doubt: false };
+    const call = callsIn(text)[0];
+    if (!call || call.at !== 0 || depth || functionsOf === undefined) return no;
+    // the line that was read may end before the call does
+    const from = getSkeleton(file).indexOf(text, fn.body[0]);
+    const full = callsIn(getSkeleton(file).slice(from, fn.body[1]))[0];
+    const defs = resolve(file, call.callee, from);
+    if (defs.length !== 1 || defs[0]?.index === undefined || (defs[0].file === file && defs[0].index === fn.index)) return no;
+    const made = functionAt(defs[0].file, defs[0].index);
+    if (!made) return no;
+    const parameters = parametersOf(getSkeleton(defs[0].file), made);
+    const askers = new Set(parameters.filter(p => decides(argumentFor(parameters, p.name, full.args)?.text || '', true)).map(p => p.name));
+    const v = judgeDecorator(defs[0].file, made, true, functionsOf(defs[0].file), django, 0, askers);
+    return v.checked || v.doubt || !ABOUT_ACCESS.test(call.callee) ? v : { checked: false, doubt: true };
+  };
+
+  /**
+   * return _has_access(is_authorized=..., func=view, args=args, kwargs=kwargs): a wrapper that leaves calling the view to
+   * another function of the project. { checked, doubt } for that function, null when the view is not handed over.
+   */
+  const handedOn = (s, st) => {
+    if (!st.hands || st.depth > 2) return null;
+    for (const c of callsIn(s.text)) {
+      const parts = splitTopLevel(c.args);
+      const at = parts.findIndex(p => p.replace(/^\w+\s*=(?!=)\s*/, '').trim() === st.hands);
+      if (at === -1 || c.callee === ')') continue;
+      const doubt = { checked: false, doubt: ABOUT_ACCESS.test(c.callee) };
+      const defs = resolve(st.file, c.callee, s.at);
+      if (defs.length !== 1 || defs[0]?.index === undefined) return doubt;
+      const { file } = defs[0];
+      const fn = functionAt(file, defs[0].index);
+      if (!fn || fn.async !== /\bawait\s+$/.test(s.text.slice(0, c.at)) || fn.body[1] - fn.body[0] > MAX_BODY) return doubt;
+      const parameters = parametersOf(getSkeleton(file), fn).filter(p => p.name !== 'self');
+      const named = parts[at].match(/^(\w+)\s*=(?!=)/);
+      const view = named ? named[1] : parts.slice(0, at).some(p => p.startsWith('*')) ? null : parameters[at]?.name;
+      if (!view) return doubt;
+      const code = getCode(file).slice(...fn.body);
+      const next = {
+        file, depth: st.depth + 1, at: fn.index, cred: new Set(), id: new Set(), who: new Set(), req: new Set(['request']), bad: new Set(),
+        sessionUser: st.django ? keepsUser(code) : sessionNamesUser(code), django: st.django, users: new Set(), answers: new Map(),
+        meta: st.django && metaNamesCaller(code), open: false, refuses: false, doubt: false, seen: false, hands: view, askers: new Set(),
+        view: new RegExp(`(?<![\\w.])${view}\\b`)
+      };
+      for (const p of parameters) {
+        if (p.name === view) continue;
+        const arg = argumentFor(parameters, p.name, c.args)?.text?.trim();
+        if (!arg) continue;
+        if (st.req.has(arg)) next.req.add(p.name);
+        else if (st.cred.has(arg)) next.cred.add(p.name);
+        else if (decides(arg) || (/^\w+\s*\(\s*\)$/.test(arg) && st.askers.has(arg.match(/^\w+/)[0])) || (st.id.has(arg) && !st.bad.has(arg))) next.id.add(p.name);
+        else if (decides(arg, true) || st.askers.has(arg)) next.askers.add(p.name);
+      }
+      run(statements(getSkeleton(file), ...fn.body), next);
+      const checked = !next.open && next.refuses;
+      return { checked, doubt: !checked && (next.refuses || next.doubt || doubt.doubt) };
+    }
+    return null;
   };
 
   /**
@@ -272,6 +345,9 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
       if (s.text.length > MAX_STATEMENT) { st.open = true; return false; }
       if (s.kw === '') {
         if (st.view) {
+          const handed = handedOn(s, st);
+          if (handed?.checked) { st.refuses = true; return true; }
+          if (handed?.doubt) st.doubt = true;
           if (st.view.test(s.text)) { st.open = true; return false; } // the view runs, and nobody was asked for yet
           if (/^return(?:\s+None)?$/.test(s.text) && i > 0 && ANSWERED.test(list[i - 1].text)) { st.refuses = true; return true; }
           if (FLASK_LEAVES.test(s.text)) {
@@ -404,6 +480,7 @@ export function createPyBodies({ resolve, functionAt, inheritedBy, decide }) {
       if (u && isDjangoUser(u[1], st)) return true;
       if (/^\w+\.user\b/.test(text) || st.users.has(text.split('.')[0])) return false;
     }
+    if (st.askers && (decides(text) || st.askers.has((text.match(/^(\w+)\s*\(\s*\)$/) || [])[1]))) return true;
     if (st.view && (SIGNED_IN.test(text) || (st.sessionUser && /^(?:flask\.)?session\s*(?:\[[^\]]*\]|\.get\s*\([^()]*\))$/.test(text)))) return true;
     const m = text.match(/^(\w+)((?:\.\w+|\[[^\]]*\]|\.get\s*\([^()]*\))*)$/);
     if (m && st.id.has(m[1]) && !st.bad.has(m[1])) return true;

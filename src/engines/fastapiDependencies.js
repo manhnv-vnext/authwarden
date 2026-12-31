@@ -370,7 +370,7 @@ export function createPyDependencies(files, extraAuth = null) {
   };
 
   const scopes = createPyScopes(files, { definitionsOf, importsOf, modulesOf, isAuthName: (name) => pyDependencyIsAuth(name) || Boolean(extraAuth?.test(name)) });
-  const bodies = createPyBodies({ resolve: scopes.lookup, functionAt: scopes.functionAt, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide });
+  const bodies = createPyBodies({ resolve: scopes.lookup, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide });
 
   /**
    * What a text asks for: { direct } when it names an auth dependency itself, and what to follow:

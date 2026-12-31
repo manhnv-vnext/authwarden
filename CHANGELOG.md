@@ -5,6 +5,7 @@
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
 ### Added
+- Connexion: the base path of the document or of `add_api`, JSON documents, `RestyResolver`, methods of classes, decorators on handlers and handlers that only call another one; a document that `add_api` does not load is left out.
 - Flask-AppBuilder (Apache Superset, Airflow 2): `@expose` methods with `@protect` and `@has_access`, and the routes that `ModelRestApi` and `ModelView` bring.
 - Pyramid (`add_route`, `@view_config`, `@view_defaults`, permissions with the ACLs that give them to Everyone, default permissions, included modules) and Cornice.
 - Spring: Actuator endpoints that the settings expose (`AUTH-001` when nobody guards them), WebSocket and STOMP endpoints, Spring for GraphQL and Netflix DGS. Spring Security without a filter chain of its own asks for a login on every path, so those routes are `protected`.
@@ -94,6 +95,7 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- Flask: a decorator that hands the view to another function of the project (`return _has_access(is_authorized=..., func=view)`, Apache Airflow) is followed into that function; such routes were listed as unprotected.
 - Large projects scan up to 40% faster: names are looked up in an index of words, and expressions are compiled once.
 - Spring functional routers: a router in a method, a variable or another class gets the prefixes put around it where it is used, parameters and loops over written lists give their values, and `POST(handler)` has the path of its group. Halo's `CustomEndpoint` routes are listed under `/apis/<group>/<version>`. Classes with a controller annotation out of a library are read.
 - Rails: `delete :destroy` in a `collection` or `member` block has the path of the resource, not `/destroy`. Paths from local variables, constants, ranges, `Rails.configuration` and `ENV` with a default are read; `draw` takes a list and works inside drawn files; an engine mounted twice is listed twice; engines and Rack applications out of gems, Doorkeeper's endpoints and Devise's `path_names` are listed.
