@@ -176,6 +176,8 @@ export function scanNest(files, ctx) {
     if (!refuses) return AUTHISH.test(cls.name) && /\breturn\b(?!\s+true)/.test(body) ? plain('partly', rest) : plain('open');
     // return Boolean(request.user), return this.auth.validate(request), if (!allowed) return false
     if (caller && (AUTHISH.test(cls.name) || /\b(?:Unauthorized|Forbidden)\w*Exception\b/.test(code))) return checkedUnless();
+    // class SignedIn: return !!request.session.userId
+    if (caller && !judged.doubt && wayAround({ file, skel: body, code, base: from, goal: 'yes', project, given: metadata.names, prove: true })?.proven) return plain('checked', rest);
     if (caller || AUTHISH.test(cls.name)) return plain('partly', rest);
     return asksElsewhere(file, cls, from, to) ? plain('other', rest) : plain('open');
   };
@@ -288,7 +290,7 @@ export function scanNest(files, ctx) {
 
   /** A guard as it is written: JwtAuthGuard, new RolesGuard(), AuthGuard('jwt'), AccessPolicyGuard(ADMIN). */
   const judgeExpression = (file, from, to, depth = 0) => {
-    const plain = (state) => ({ state, exempts: [], requires: [] });
+    const plain = (state, more = {}) => ({ state, exempts: [], requires: [], ...more });
     if (depth > 5) return plain('other');
     const skel = getSkeleton(file);
     const head = skel.slice(from, to).match(/^\s*(?:new\s+)?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)/);
@@ -314,9 +316,9 @@ export function scanNest(files, ctx) {
     if (packaged && names.isInstalled(packaged.spec, '@nestjs/common') === false) return plain('other');
     // AuthGuard(['jwt', 'anonymous']): passport takes the last one for everybody without a token
     if (/['"`]anonymous['"`]/.test(text(file, from, to))) return plain('open');
-    if (packaged && AUTH_WORD.test(`${packaged.spec} ${name}`)) return plain('checked');
+    if (packaged && AUTH_WORD.test(`${packaged.spec} ${name}`)) return plain('checked', { byName: true });
     if (packaged && /^@nestjs\/(?!passport)/.test(packaged.spec)) return plain('open');
-    return plain(guards.isAuthName(name) || AUTHISH.test(name) ? 'checked' : 'other');
+    return plain(guards.isAuthName(name) || AUTHISH.test(name) ? 'checked' : 'other', { byName: true });
   };
 
   const guardAt = (file, [from, to], where) => ({
@@ -338,6 +340,8 @@ export function scanNest(files, ctx) {
         for (const arg of args) {
           if (d.name === 'UseMiddleware') { out.guards.push(guards.argument(file, ...arg)); continue; }
           const guard = guardAt(file, arg);
+          // An interceptor by the name of AuthInterceptor may as well add a header
+          if (d.name === 'UseInterceptors' && guard.byName && guard.state === 'checked') { out.guards.push({ ...guard, state: 'partly', why: `what ${guard.label} does could not be read` }); continue; }
           if (d.name === 'UseGuards' || guard.state === 'checked') out.guards.push(guard);
         }
       } else if (d.name === 'SetMetadata' && args.length) out.metadata.set(metadataKey(file, ...args[0]), args[1] ? text(file, ...args[1]) : 'true');

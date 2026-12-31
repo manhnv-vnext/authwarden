@@ -149,7 +149,9 @@ function comparison(skel, a, b) {
  *                'summary'  every end: ends: [{ known, value }]
  */
 function follow(o) {
-  const { skel, code, goal, project } = o;
+  const { code, goal, project } = o;
+  // await promisify(jwt.verify)(token, secret)
+  const skel = o.skel.replace(/(?<![\w$.])(?:util\s*\.\s*)?promisify\s*\(\s*(?:jwt|jsonwebtoken)\.verify\s*\)(?=\s*\()/g, x => 'jwt.verifyAsync'.padEnd(x.length));
   const base = o.base || 0;
   const next = o.next?.length ? new RegExp(`(?<![\\w$.])(?:(?:opts|options|args|params|input|p|o)\\s*\\.\\s*)?(?:${o.next.map(n => n.replace(/\$/g, '\\$')).join('|')})\\s*(?:\\.\\s*handle\\s*)?\\(`, 'g') : null;
   const given = new Set(o.given || []);

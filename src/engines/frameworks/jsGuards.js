@@ -766,7 +766,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       if (known === 'any') return any(args.map(([a, b]) => expression(file, a, b, depth + 1, more)));
       if (known) return optsOut(own) ? { state: 'open', optedOut: true } : { state: known, unless: unlessPaths(own) };
       // '../init', '@/lib/x': a file of the project that could not be found says nothing
-      if (!AUTH_WORD.test(`${packaged.spec} ${callee}`) && !/^(?:\.|[@~#$]\/|~|#)/.test(packaged.spec)) return { state: 'open' };
+      if (!(args.length && /^(?:compose|sequence)$/.test(callee)) && !AUTH_WORD.test(`${packaged.spec} ${callee}`) && !/^(?:\.|[@~#$]\/|~|#)/.test(packaged.spec)) return { state: 'open' };
     }
     // import { clerkMiddleware as auth } from '@clerk/express'
     if (optsOut(packaged?.name && packaged.name !== '*' ? own.replace(first, packaged.name) : own)) return { state: 'open', optedOut: true };

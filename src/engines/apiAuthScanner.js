@@ -1266,6 +1266,17 @@ export function scanApiAuth(file, ctx = {}) {
         }
       }
 
+      // app.get('/a', withUser((req, res) => ...)), or const list = withUser(...); app.get('/a', list)
+      if (!inChain && !guard && !inBody && !doubt && !lateCheck && !floating && handler) {
+        const lead = handler.start + handler.text.match(/^\s*/)[0].length;
+        const kept = /^\s*[A-Za-z_$][\w$]*\s*$/.test(handler.text) ? new RegExp(`\\bconst\\s+${escapeRe(handler.text.trim())}\\s*(?::[^=;\\n]+)?=\\s*(?=[\\w$.]+\\s*\\()`).exec(skeleton) : null;
+        const from = kept ? kept.index + kept[0].length : lead;
+        if (kept || /^[\w$.]+\s*\(/.test(skeleton.slice(lead, handler.end))) {
+          inBody = wrapperChecks(from, kept ? expressionEnd(skeleton, from) : handler.end);
+          if (!inBody && viaWrapper) doubt = partlyChecked();
+        }
+      }
+
       // Not for sign-in style paths: a login or verification handler rejects bad credentials, not anonymous callers
       const handlerFile = !inChain && !guard && !inBody && handler && !handlerIsInline && !isPublicByDesign(routePath) ? importedHandlerAuth(handler.text) : null;
       if (handlerFile) inBody = true;
