@@ -18,7 +18,7 @@ const HTTP = /^Http(Get|Post|Put|Delete|Patch|Head|Options)$/;
 const AUTH_LIKE = /Authori[sz]|Authenticat|Permission|RequireRole|RequireLogin|RequireAuth|ApiKey|RequiresClaim|RequireClaim|AccessControl|LoggedIn|SignedIn/i;
 const IDENTITY = /IsAuthenticated|Authori[sz]e|IsInRole|\bClaims?\b|FindFirst|CurrentUser|GetUser|\bUser\b|\b\w*(?:token|apikey|session|permission|principal)\w*\b/i;
 const REFUSAL = /\bResult\s*=\s*(?:new\s+)?(?:\w+\.)*(?:Unauthorized|Forbid|Forbidden|Challenge|HttpUnauthorized|Redirect)\w*|\bResult\s*=\s*new\s+(?:StatusCodeResult|ObjectResult|JsonResult|ContentResult)\s*\(|\bResult\s*=\s*\w+\s+switch\b|\bHandleUnauthorizedRequest\s*\(|\bthrow\s+new\s+\w*(?:Unauthori[sz]ed|Forbidden|Authentication|Security)\w*|\breturn\s+(?:\w+\.)*(?:Unauthorized|Forbid|Challenge)\s*\(|\bStatusCodes?\s*(?:\.\s*Status|=\s*|\(\s*)40[13]/g;
-const NOT_SIGNED_IN = /!\s*(?:\(\s*)?(?:await\s+)?[\w.?!()]*?(?:IsAuthenticated|IsSignedIn|Authori[sz]e\w*\s*\(|IsInRole\s*\()|IsAuthenticated\s*(?:!=\s*true|==\s*false|is\s+(?:false|not\s+true))|\b\w*(?:user|token|account|session|principal|claim|key|identity)\w*(?:\??\.\w+)*\s*(?:==\s*null|is\s+null)|\bIsNullOr(?:Empty|WhiteSpace)\s*\(\s*\w*(?:user|token|key|auth)\w*\s*\)/i;
+const NOT_SIGNED_IN = /!\s*(?:\(\s*)?(?:await\s+)?[\w.?!()]*?(?:IsAuthenticated|IsSignedIn|Authori[sz]e\w*\s*\(|IsInRole\s*\()|IsAuthenticated\s*(?:!=\s*true|==\s*false|is\s+(?:false|not\s+true))|\bis\s+not\s*\{\s*IsAuthenticated\s*:\s*true\s*\}|\b\w*(?:user|token|account|session|principal|claim|key|identity)\w*(?:\??\.\w+)*\s*(?:==\s*null|is\s+null)|\bIsNullOr(?:Empty|WhiteSpace)\s*\(\s*\w*(?:user|token|key|auth)\w*\s*\)/i;
 
 export function scanAspnet(files, ctx) {
   const own = files.filter(f => f.ext === '.cs' && !isTestPath(relOf(f)));
@@ -566,7 +566,7 @@ export function scanAspnet(files, ctx) {
       /^(?:\w+\??\.)*Session\??\s*(?:\.\s*Get(?:String|Int32)\s*\(|\[)\s*"[^"]*(?:user|account|login|logged|admin|member|customer|uid|email)[^"]*"\s*[)\]](?:\??\.ToString\(\))?$/i.test(valueOf(text));
     const nobody = (test) => splitArms(test).some(arm => {
       const t = arm.trim();
-      if (/^(?:!\s*\(?(?:\w+\.)*[uU]ser\??\.Identity[?!]?\.IsAuthenticated|(?:\w+\.)*[uU]ser\??\.Identity\??\.IsAuthenticated\s*(?:!=\s*true|==\s*false|is\s+not\s+true))(?:\s*\?\?\s*false\s*\))?$/.test(t)) return true;
+      if (/^(?:!\s*\(?(?:\w+\.)*[uU]ser\??\.Identity[?!]?\.IsAuthenticated|(?:\w+\.)*[uU]ser\??\.Identity\??\.IsAuthenticated\s*(?:!=\s*true|==\s*false|is\s+not\s+true)|(?:\w+\.)*[uU]ser\??\.Identity\s+is\s+not\s*\{\s*IsAuthenticated\s*:\s*true\s*\})(?:\s*\?\?\s*false\s*\))?$/.test(t)) return true;
       if (/^!\s*(?:\w+\.)*User\.IsInRole\s*\([^()]*\)$/.test(t)) return true;
       const nothing = /^([\s\S]+?)\s*(?:==\s*null|is\s+null)$/.exec(t) || /^(?:string|String)\.IsNullOr(?:Empty|WhiteSpace)\s*\(([\s\S]+)\)$/.exec(t) || /^!\s*(?:int|long|Guid)\.TryParse\s*\(([\s\S]+?),\s*out\b[^,()]*\)$/.exec(t) || /^!\s*(\w+)\.HasValue$/.exec(t);
       if (nothing) return ofCaller(nothing[1]);
