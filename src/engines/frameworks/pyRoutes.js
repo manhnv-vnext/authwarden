@@ -168,11 +168,18 @@ export function scanPyRoutes(files, ctx) {
     return far ? maybe(`@${far}`) : NONE;
   };
 
+  /** The decorators of a function that say anything about the caller, each text once, where it stands last: a view may carry thousands of routes */
+  const distinct = (fn) => once(fn.decorators, () => {
+    const byText = new Map();
+    for (const d of fn.decorators) { const text = getSkeleton(fn.file).slice(d.at, d.end); byText.delete(text); byText.set(text, { at: d.at, text }); }
+    return [...byText.values()].filter(d => decoratorsGuard(fn.file, [d.text], true, '') !== NONE);
+  });
+
   /** What the view function itself asks for. below: only decorators after this place count */
   const functionGuard = (fn, flask, below = -1, where = 'auth decorator on route') => fn.lambda ? NONE : once(`view ${relOf(fn.file)}:${fn.node.at}:${below}:${flask}`, () => {
     const { file, node } = fn;
     const skel = getSkeleton(file);
-    const stack = fn.decorators.filter(d => d.at > below).map(d => skel.slice(d.at, d.end));
+    const stack = distinct(fn).filter(d => d.at > below).map(d => d.text);
     const guards = [decoratorsGuard(file, stack, flask, where)];
     const open = skel.indexOf('(', node.word);
     if (!flask && open !== -1) {

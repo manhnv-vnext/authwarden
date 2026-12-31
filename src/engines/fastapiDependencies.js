@@ -32,7 +32,7 @@ const isTool = (tokens) => PY_TOOLS.has(tokens[tokens.length - 1]) && !PY_VERBS.
 /** True when a FastAPI dependency name reads as an authentication dependency. */
 export function pyDependencyIsAuth(name) {
   const tokens = nameTokens(name);
-  if (tokens.length === 0 || readsOptional(name) || isTool(tokens)) return false;
+  if (tokens.length === 0 || tokens.includes('form') || readsOptional(name) || isTool(tokens)) return false;
   if (tokens.includes('token') && tokens.some(t => OTHER_TOKENS.has(t)) && !tokens.some(t => PY_AUTH_TOKENS.has(t))) return false;
   const joined = tokens.join('_');
   if (joined === 'security') return true; // security = HTTPBearer()
@@ -130,7 +130,7 @@ const SECURITY_SCHEME = /^(?:[\w.]+\.)?(?:HTTPBearer|OAuth2PasswordBearer|OAuth2
 const DEPENDENCY_VALUE = /^(?:[\w.]+\.)?(?:Annotated\s*\[|(?:Depends|Security)\s*\()/;
 // cast(Callable[..., Any], get_user) is get_user
 const CAST = /\b(?:(?:typing|t)\s*\.\s*)?cast\s*\(\s*[^()]*,\s*([A-Za-z_][\w.]*)\s*\)/g;
-// me: CurrentUser = Depends(): FastAPI makes a CurrentUser
+// me: CurrentUser = Depends(): FastAPI makes a CurrentUser. OAuth2PasswordRequestForm and other classes of a library only hold a form
 const BY_TYPE = /:\s*([A-Za-z_][\w.]*)\s*=\s*(?:\w+\.)*Depends\s*\(\s*\)/g;
 const BY_ANNOTATION = /\bAnnotated\s*\[\s*([A-Za-z_][\w.]*)\s*,\s*(?:\w+\.)*Depends\s*\(\s*\)\s*\]/g;
 // Annotated[Platform, needs_scope("read")], me=needs_scope("read"): counts when the function returns Depends(...)
@@ -444,7 +444,7 @@ export function createPyDependencies(files, extraAuth = null) {
    * [{ name }] for Depends(name), [{ name, args }] for Depends(factory(args)).
    */
   const askedBy = (file, source, kind) => {
-    const text = source.replace(CAST, '$1').replace(BY_TYPE, ': $1 = Depends($1)').replace(BY_ANNOTATION, 'Annotated[$1, Depends($1)]');
+    const text = source.replace(CAST, '$1').replace(BY_TYPE, (all, type) => isWritten(file, type) ? `: ${type} = Depends(${type})` : all).replace(BY_ANNOTATION, (all, type) => isWritten(file, type) ? `Annotated[${type}, Depends(${type})]` : all);
     const open = schemesIn(file, text);
     const less = new Set([...open, ...[...text.matchAll(DEPENDS_ON)].map(m => m[1]).filter(n => doubtful(file, n) || isWritten(file, n)), ...[...text.matchAll(DEPENDS_ON_CALL)].map(m => m[1]).filter(n => isWritten(file, n))]);
     if (pyHasAuth(text, less, (alias) => isOpenAlias(file, alias) || isWritten(file, alias)) || (extraAuth && extraAuth.test(text))) return { direct: true, follow: [] };
