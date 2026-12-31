@@ -266,7 +266,9 @@ export function createElixirCaller(ex, extraAuth) {
       return none.length ? merge(none.map(r => r.out)) : merge([...results.map(r => r.out), 'doubt']);
     }
     // conn |> redirect(...) |> halt(), redirect_to_login(conn)
-    if (ctx.halt.test(text)) return 'stop';
+    const own = (t) => (ex.functionIn(mod, 'basic_auth') ? t.replace(/(?<![\w.:])basic_auth(?=\s*\()/g, '_') : t);
+    const inside = ctx.halt.test(own(text));
+    if (inside && ctx.halt.test(own(plainly(file, from, to)))) return 'stop';
     // conn |> require_user() |> require_two_factor(): one that halts is enough
     if (ctx.depth < 6) {
       const outs = [];
@@ -275,9 +277,16 @@ export function createElixirCaller(ex, extraAuth) {
         const f = name && ex.functionIn(mod, name);
         if (f && !ctx.seen.has(f) && mayHalt(f, ctx.halt)) outs.push(clauses(f, { ...ctx, depth: ctx.depth + 1, seen: new Set([...ctx.seen, f]) }));
       }
-      if (outs.length) return outs.includes('stop') ? 'stop' : merge([...outs, ...(outs.includes('pass') ? [] : ['doubt'])]);
+      if (outs.length) return outs.includes('stop') ? 'stop' : inside ? 'doubt' : merge([...outs, ...(outs.includes('pass') ? [] : ['doubt'])]);
     }
-    return ctx.last ? ctx.last(text) : 'pass';
+    return inside ? 'doubt' : ctx.last ? ctx.last(text) : 'pass';
+  };
+  /** Without what may not run, or runs later: register_before_send(conn, fn conn -> halt(conn) end), try do ... rescue ... end */
+  const plainly = (file, from, to) => {
+    let text = getSkeleton(file).slice(from, to);
+    const clear = (a, b) => { text = text.slice(0, a) + ' '.repeat(b - a) + text.slice(b); };
+    for (const b of ex.blocksOf(file)) if (b.open >= from && b.open < to && !/\bthen\(\s*$/.test(text.slice(0, b.open - from))) clear(b.open - from, Math.min(b.close, to) - from);
+    return text.replace(/(?<!\bthen\(\s*)&\w+\/\d/g, ' ');
   };
   const subjectAsks = (head, mod) => { const m = /^\s*((?:[A-Z]\w*\.)*[a-z_]\w*[?!]?)\s*\(/.exec(head); const f = m && ex.functionIn(mod, m[1]); return Boolean(f?.some(c => c.body && ABOUT.test(getCode(c.file).slice(...c.body)))); };
 
@@ -292,14 +301,22 @@ export function createElixirCaller(ex, extraAuth) {
   /** Several clauses of one function: those that take a signed-in user are not for nobody */
   const clauses = (list, ctx) => {
     const all = [];
+    const without = new Set(); // current_user: nil was taken by an earlier clause
     for (const c of list) {
       if (!c.body) continue;
       if (ctx.first && c.args[0] && !ctx.first(getCode(c.file).slice(...c.args[0]))) continue;
       const head = c.args.map(r => getCode(c.file).slice(...r)).join(', ');
-      if (/current_\w+:\s*(?:%|[a-z]\w*)/.test(head) && !/current_\w+:\s*nil/.test(head) && !/current_(\w+):\s*_/.test(head)) { ctx.asked.v = true; continue; }
+      const [, key, as] = /\b(current_\w+):\s*(%|[a-z]\w*)/.exec(head) || [];
+      if (key && as !== 'nil') {
+        ctx.asked.v = true;
+        // %{current_user: user} fits nil as well, unless the guard says otherwise
+        const some = new RegExp(`\\b(?:not\\s+|!\\s*)is_nil\\(\\s*${as}\\s*\\)|\\bnot\\(\\s*is_nil\\(\\s*${as}\\b|\\b${as}\\s*!==?\\s*nil\\b|\\bis_(?!nil|atom)\\w+\\(\\s*${as}\\b`);
+        if (as === '%' || new RegExp(`\\b${key}:\\s*${as}\\s*=\\s*%|\\b${as}\\.\\w`).test(head) || without.has(key) || some.test(c.guard)) continue;
+      }
       if (/\bcurrent_\w+:\s*nil|\bnil\b/.test(head)) ctx.asked.v = true;
+      if (as === 'nil' && !/\bwhen\b/.test(c.guard)) without.add(key);
       const text = getCode(c.file).slice(...c.body);
-      if (ABOUT.test(text)) ctx.asked.v = true;
+      if (ABOUT.test(text) || /\bbasic_auth\s*\(/.test(text)) ctx.asked.v = true;
       all.push(outcomeOf(c.body, c.file, c.mod, ctx));
       // a clause for any conn: the later ones are not reached
       if (c.args.every(r => /^_?\w*$|^%(?:Plug\.)?Conn\{\}\s*=\s*\w+$/.test(getCode(c.file).slice(...r).trim())) && !/\bwhen\b/.test(c.guard)) break;
@@ -315,9 +332,10 @@ export function createElixirCaller(ex, extraAuth) {
   /** It takes a credential out of the request, and any would do */
   const unverified = (text) => {
     if (/\bpeek_(?:payload|claims|protected)\b/.test(text)) return 'reads a token without verifying it';
-    if (!/\bget_req_header\b|\breq_headers\b|\breq_cookies\b|\bconn\.params\b/.test(text) || /\bcurrent_\w+|\bbasic_auth\b/.test(text)) return null;
+    if (!/\bget_req_header\b|\breq_headers\b|\breq_cookies\b|\bconn\.params\b/.test(text) || /\bbasic_auth\b/.test(text)) return null;
     const rest = text.replace(/\b(?:get_req_header|get_session|get_resp_header|fetch_\w*(?:cookies|session|params))\b/g, '');
-    return /\w*(?:verif|valid|decode|decrypt|compare|authenticate|authori[sz]e|lookup|find|fetch|load|check|exchange|introspect|_by_?)\w*[?!]?\s*\(|\bget\w*\s*\(|\bRepo\.|==/.test(rest.replace(/\b(?:Map|Keyword|Application|System)\.\w+[?!]?\s*\(/g, '')) ? null : 'only looks whether there is a credential';
+    return /\w*(?:verif|valid|decode|decrypt|compare|authenticate|authori[sz]e|lookup|find|fetch|load|check|exchange|introspect|_by_?)\w*[?!]?\s*\(|\bget\w*\s*\(|\bRepo\.|==/.test(rest.replace(/\b(?:Map|Keyword|Application|System|Base|Jason|Poison|JSON|URI)\.\w+[?!]?\s*\(/g, '')) ? null
+      : /\b(?:Base|Jason|Poison|JSON)\.\w*decode/.test(rest) ? 'reads a token without verifying it' : /\bcurrent_\w+/.test(text) ? null : 'only looks whether there is a credential';
   };
   /** Is there a halt anywhere in it, or in what it calls? */
   const reach = new Map();
@@ -349,7 +367,7 @@ export function createElixirCaller(ex, extraAuth) {
   const plug = (spec, mod, args = []) => {
     const name = spec.replace(/^:/, '');
     if (extraAuth?.test?.(name.split('.').pop())) return found('protected', `plug ${spec}`);
-    if (KNOWN.test(spec)) return found('protected', `plug ${spec}`);
+    if (KNOWN.test(spec) && !(spec[0] === ':' && ex.functionIn(mod, name))) return found('protected', `plug ${spec}`);
     return cached(`${mod.name}|${spec}`, () => {
       const isModule = /^[A-Z_]/.test(spec);
       const target = isModule ? ex.moduleNamed(ex.nameIn(mod, spec)) : null;

@@ -2678,5 +2678,557 @@
     "result": [
       "GET /admin/orders protected"
     ]
+  },
+  {
+    "name": "Rails: a callback raises ArgumentError and rescues it",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_user",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_user",
+        "    raise ArgumentError unless current_user",
+        "  rescue TypeError, ArgumentError => e",
+        "    logger.info(e.message)",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: nil.photos is no ArgumentError",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: current_user.photos.find(params[:id])",
+        "  rescue ArgumentError",
+        "    render json: Photo.all",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Phoenix: %{current_user: user} fits nil as well",
+    "want": "not protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(%{assigns: %{current_user: user}} = conn, _opts), do: assign(conn, :name, user && user.name)",
+        "  def call(conn, _opts), do: conn |> send_resp(401, \"\") |> halt()",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Phoenix: %{current_user: user} when not is_nil(user)",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(%{assigns: %{current_user: user}} = conn, _opts) when not is_nil(user), do: conn",
+        "  def call(conn, _opts), do: conn |> send_resp(401, \"\") |> halt()",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Phoenix: the clause for %{current_user: nil} comes first",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(%{assigns: %{current_user: nil}} = conn, _opts), do: conn |> send_resp(401, \"\") |> halt()",
+        "  def call(%{assigns: %{current_user: user}} = conn, _opts), do: assign(conn, :name, user.name)",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Phoenix: %{current_user: %User{}}",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(%{assigns: %{current_user: %User{}}} = conn, _opts), do: conn",
+        "  def call(conn, _opts), do: conn |> send_resp(401, \"\") |> halt()",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Phoenix: a plug of the project is called basic_auth and lets everybody through",
+    "want": "not protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug :basic_auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "  def basic_auth(conn, _opts) do",
+        "    Logger.info(\"to do\")",
+        "    conn",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Phoenix: a plug of the project called basic_auth asks Plug.BasicAuth",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug :basic_auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "  def basic_auth(conn, _opts) do",
+        "    Plug.BasicAuth.basic_auth(conn, username: \"shop\", password: Application.fetch_env!(:shop, :password))",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Phoenix: Base.decode64() does not verify anything",
+    "want": "not protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(conn, _opts) do",
+        "    with [\"Basic \" <> sent] <- get_req_header(conn, \"authorization\"),",
+        "         {:ok, pair} <- Base.decode64(sent) do",
+        "      assign(conn, :current_user, hd(String.split(pair, \":\")))",
+        "    else",
+        "      _ -> conn |> send_resp(401, \"\") |> halt()",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Phoenix: Phoenix.Token.verify() verifies",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(conn, _opts) do",
+        "    with [\"Bearer \" <> sent] <- get_req_header(conn, \"authorization\"),",
+        "         {:ok, id} <- Phoenix.Token.verify(ShopWeb.Endpoint, \"user\", sent) do",
+        "      assign(conn, :current_user, id)",
+        "    else",
+        "      _ -> conn |> send_resp(401, \"\") |> halt()",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
+  },
+  {
+    "name": "Phoenix: halt() inside try, and rescue lets the request go on",
+    "want": "not protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(conn, _opts) do",
+        "    try do",
+        "      if Shop.Accounts.verify!(get_session(conn, :user_token)), do: conn, else: halt(conn)",
+        "    rescue",
+        "      _ -> conn",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Phoenix: halt() before the response is sent is too late",
+    "want": "not protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(conn, _opts) do",
+        "    register_before_send(conn, fn conn -> if conn.assigns[:current_user], do: conn, else: halt(conn) end)",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Phoenix: then(fn conn -> halt(conn) end) halts",
+    "want": "protected",
+    "files": {
+      "mix.exs": [
+        "defmodule Shop.MixProject do",
+        "end"
+      ],
+      "lib/shop_web/router.ex": [
+        "defmodule ShopWeb.Router do",
+        "  use Phoenix.Router",
+        "  pipeline :closed do",
+        "    plug ShopWeb.Auth",
+        "  end",
+        "  scope \"/\", ShopWeb do",
+        "    pipe_through :closed",
+        "    post \"/orders/wipe\", OrderController, :wipe",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/controllers/order_controller.ex": [
+        "defmodule ShopWeb.OrderController do",
+        "  use ShopWeb, :controller",
+        "  def wipe(conn, _params) do",
+        "    Shop.Repo.delete_all(Shop.Order)",
+        "    json(conn, %{ok: true})",
+        "  end",
+        "end"
+      ],
+      "lib/shop_web/auth.ex": [
+        "defmodule ShopWeb.Auth do",
+        "  import Plug.Conn",
+        "  def init(opts), do: opts",
+        "  def call(conn, _opts) do",
+        "    if conn.assigns[:current_user] do",
+        "      conn",
+        "    else",
+        "      conn |> send_resp(401, \"\") |> then(fn conn -> halt(conn) end)",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders/wipe protected"
+    ]
   }
 ]

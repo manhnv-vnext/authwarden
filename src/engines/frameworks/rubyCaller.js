@@ -540,7 +540,7 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
         // a class of the project is not above one that comes from outside
         return klass || outside.every(x => BUILT_IN_ERROR.test(x)) ? 'no' : 'maybe';
       }
-      if ( (o.how.startsWith('JWT') && /JWT|Decode|Verif|Expired/.test(name)) || (/^(?:RecordNotFound)$/.test(b) && /NotFound|ActiveRecordError/.test(a)) || (o.how === '?' && /auth|token|invalid|error|expired|verif|signature/i.test(a))) return 'yes';
+      if (a === b || (o.how.startsWith('JWT') && /JWT|Decode|Verif|Expired/.test(name)) || (/^(?:RecordNotFound)$/.test(b) && /NotFound|ActiveRecordError/.test(a)) || (o.how === '?' && /auth|token|invalid|error|expired|verif|signature/i.test(a))) return 'yes';
       if (o.how === '?') return 'maybe';
       return klass || (BUILT_IN_ERROR.test(o.how) && o.how !== 'RuntimeError') || name.split('::')[0] !== o.how.split('::')[0] ? (a === 'RuntimeError' && !BUILT_IN_ERROR.test(o.how) ? 'maybe' : 'no') : 'maybe';
     };

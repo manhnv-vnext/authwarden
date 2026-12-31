@@ -93,5 +93,5 @@ function costOf(source, flags) {
   const whole = either();
   if (unsafe || i < source.length) return null;
   // Without ^ it is tried from every letter
-  return { loops: whole.loops + (/^\^/.test(source) ? 0 : 1), maybe: whole.maybe };
+  return { loops: whole.loops + (whole.all.every(s => s.parts[0]?.one === '^') ? 0 : 1), maybe: whole.maybe };
 }
