@@ -67,6 +67,14 @@ export function walkRouters(nodes, visit, limit = 20000, runs = null) {
 
 const listed = (names) => [...new Set(names)].slice(0, 3).join(', ');
 
+/** A path as the router sees it that the middleware `g` was added to. */
+const inRouter = (g, path) => g.scope && g.scope !== '/' && path.startsWith(g.scope) ? path.slice(g.scope.length) || '/' : path;
+
+/** Whether the middleware `g` stands in front of a path: true, false or null. */
+export function coversPath(g, path, method) {
+  return g.matches ? g.matches(inRouter(g, path), method) : true;
+}
+
 /**
  * State of a route from the guards that may apply to it and the verdict on its handler:
  * { auth, evidence, note }.
@@ -76,13 +84,10 @@ export function stateOf(path, method, guards, handler, { file, base = '' } = {})
   const unrecognised = [];
   for (const g of guards) {
     if (g.state === 'open') continue;
-    let applies = true;
-    // The middleware's own path pattern is relative to the router it was added to
-    const inRouter = g.scope && g.scope !== '/' && path.startsWith(g.scope) ? path.slice(g.scope.length) || '/' : path;
-    if (g.matches) applies = g.matches(inRouter, method);
+    let applies = coversPath(g, path, method);
     if (applies === false) continue;
     if (g.covers) {
-      const inside = g.covers(path, g.below ? g.below(inRouter) : path);
+      const inside = g.covers(path, g.below ? g.below(inRouter(g, path)) : path);
       if (inside === false) continue;
       if (inside === null) applies = null;
     }

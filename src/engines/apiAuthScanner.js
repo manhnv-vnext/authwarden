@@ -410,7 +410,7 @@ function collectFastApiRouters(file, pyDependencies, extraAuth) {
     const prefix = (code.slice(...r.args).match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] || '';
     const hook = r.guarded ? null : hooks.get(name);
     return {
-      prefix: prefix.replace(/\/$/, ''), guarded: r.guarded, doubt: r.doubt, line: lineOf(code, r.index), scope: r.scope[0],
+      prefix: prefix.replace(/\/$/, ''), guarded: r.guarded, doubt: r.doubt, line: lineOf(code, r.index), scope: r.scope[0], region: { file, from: r.args[0], to: r.args[1] },
       ...(hook ? { guarded: true, exempts: hook.exempts, hook: lineOf(code, hook.index) } : {})
     };
   };
@@ -1297,7 +1297,7 @@ export function scanApiAuth(file, ctx = {}) {
       // One entry for each place the router is mounted at; the guards in front of a mount are only that place's
       const labelOf = (place) => ownAuth || place.auth === 'protected' ? 'protected' : ownUnknown || place.auth === 'unknown' ? 'unknown' : 'unprotected';
       for (const place of places.filter((p, i) => places.findIndex(o => o.path === p.path && labelOf(o) === labelOf(p)) === i)) recordRoute({
-        method, path: place.path, line: lineNo, framework: site.kind === 'fastify' ? 'Fastify' : 'Express',
+        method, path: place.path, line: lineNo, framework: site.kind === 'fastify' ? 'Fastify' : 'Express', behind: place.behind,
         auth: labelOf(place),
         evidence: hollowWhy ? hollowWhy
           : inChain ? 'auth middleware in route chain'
@@ -1451,7 +1451,7 @@ export function scanApiAuth(file, ctx = {}) {
       const isAdmin = ADMIN_ROUTE_PATTERNS.some(p => p.test(routePath));
       for (const m of methods) {
         recordRoute({
-          method: m, path: routePath, line: lineNo, framework: flask ? 'Flask' : 'FastAPI',
+          method: m, path: routePath, line: lineNo, framework: flask ? 'Flask' : 'FastAPI', behind: [...(routerInfo?.region ? [routerInfo.region] : []), ...(include?.behind || [])],
           auth: hasAuth ? 'protected' : maybe ? 'unknown' : 'unprotected',
           evidence: maybe ? `${kind} not proven to check the caller: ${maybe}`
             : inSignature ? (inSignature === 'direct' ? 'security dependency on route' : `security dependency on route: ${inSignature.name} (${inSignature.file})`)

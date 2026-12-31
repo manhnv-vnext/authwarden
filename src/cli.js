@@ -21,7 +21,26 @@ import { getCategories } from './rules/catalog.js';
 
 const SEVERITIES = ['critical', 'high', 'medium', 'low'];
 
+/** An input of the action that is true or false. A word that is neither must not count as "no" in silence. */
+function inputIsOn(name) {
+  const said = String(process.env[name] ?? '').trim().toLowerCase();
+  if (['', 'false', '0', 'no', 'off'].includes(said)) return false;
+  if (['true', '1'].includes(said)) return true;
+  throw new WrongInput(`${/^INPUT_/.test(name) ? `The input "${name.slice(6).toLowerCase()}"` : name} is "${plain(process.env[name])}": it has to be true or false.`);
+}
+class WrongInput extends Error {}
+
 export async function cli(args = []) {
+  try {
+    return await runCli(args);
+  } catch (err) {
+    if (!(err instanceof WrongInput)) throw err;
+    console.error(colors.red(err.message));
+    return 2;
+  }
+}
+
+async function runCli(args) {
   if (args.includes('--help') || args.includes('-h') || args[0] === 'help') {
     printHelp();
     return 0;
@@ -54,12 +73,7 @@ export async function cli(args = []) {
   }
 
   if (command === 'gate') return gateCommand(args.slice(1));
-  const asked = String(process.env.INPUT_GATE || 'false').trim().toLowerCase();
-  if (!command && asked !== 'false') {
-    if (asked === 'true') return gateCommand(process.env.INPUT_STAGED === 'true' ? ['--staged'] : []);
-    console.error(colors.red(`The input "gate" is "${plain(process.env.INPUT_GATE)}": it has to be true or false.`));
-    return 2;
-  }
+  if (!command && inputIsOn('INPUT_GATE')) return gateCommand(inputIsOn('INPUT_STAGED') ? ['--staged'] : []);
 
   // The GitHub Action has no commands: its `diff` input asks for the comparison of routes
   const diffBase = getArgValue(args, '--diff') || process.env.INPUT_DIFF || null;
@@ -103,7 +117,7 @@ export async function cli(args = []) {
     positionals.push(arg);
   }
 
-  const isStaged = args.includes('--staged') || process.env.INPUT_STAGED === 'true';
+  const isStaged = args.includes('--staged') || inputIsOn('INPUT_STAGED');
   if (diffBase && isStaged) {
     console.error(colors.red('--diff compares the working tree. For what is staged: authwarden gate --staged.'));
     return 2;
@@ -129,7 +143,7 @@ export async function cli(args = []) {
   }
 
   // Untrusted mode: the scanned repository is input only (use for pull requests from forks)
-  const untrusted = args.includes('--untrusted') || process.env.INPUT_UNTRUSTED === 'true' || process.env.AUTHWARDEN_UNTRUSTED === 'true';
+  const untrusted = args.includes('--untrusted') || inputIsOn('INPUT_UNTRUSTED') || inputIsOn('AUTHWARDEN_UNTRUSTED');
 
   const customConfigPath = getArgValue(args, '--config');
   if (customConfigPath && !fs.existsSync(path.resolve(customConfigPath))) {
@@ -164,8 +178,8 @@ export async function cli(args = []) {
   const isWatch = !routesOnly && (args.includes('--watch') || config.watch === true);
 
   const options = {
-    online: args.includes('--online') || process.env.INPUT_ONLINE === 'true' || config.online === true,
-    verify: args.includes('--verify') || process.env.INPUT_VERIFY === 'true' || config.verify === true,
+    online: args.includes('--online') || inputIsOn('INPUT_ONLINE') || config.online === true,
+    verify: args.includes('--verify') || inputIsOn('INPUT_VERIFY') || config.verify === true,
     staged: isStaged,
     watch: isWatch,
     format: getArgValue(args, '--format') || process.env.INPUT_FORMAT || config.format || 'terminal',
@@ -214,8 +228,8 @@ export async function cli(args = []) {
       if (tempZipDir) fs.rmSync(tempZipDir, { recursive: true, force: true });
     }
   }
-  if (!SEVERITIES.includes(String(options.failOn).trim().toLowerCase())) {
-    console.error(colors.red(`Unknown --fail-on "${options.failOn}". Use one of: critical, high, medium, low.`));
+  if (![...SEVERITIES, 'none'].includes(String(options.failOn).trim().toLowerCase())) {
+    console.error(colors.red(`Unknown --fail-on "${options.failOn}". Use one of: critical, high, medium, low, or none.`));
     return 2;
   }
   options.failOn = String(options.failOn).trim().toLowerCase();
@@ -300,7 +314,7 @@ export async function cli(args = []) {
 
     // Exit code evaluation
     const severityLevels = { critical: 4, high: 3, medium: 2, low: 1 };
-    const threshold = severityLevels[options.failOn.toLowerCase()] || 3;
+    const threshold = options.failOn === 'none' ? Infinity : severityLevels[options.failOn] || 3;
 
     const hasBlockingFinding = scanResult.findings.some(f => {
       const level = severityLevels[f.severity.toLowerCase()] || 0;
@@ -371,7 +385,7 @@ async function startWatchMode(targetDir, options) {
 /** authwarden gate [path] [--base <ref>] [--staged] [--untrusted] */
 function gateCommand(args) {
   const usage = 'Usage: authwarden gate [path] [--base <ref>] [--staged] [--untrusted]';
-  const options = { base: null, staged: false, untrusted: process.env.INPUT_UNTRUSTED === 'true' || process.env.AUTHWARDEN_UNTRUSTED === 'true' };
+  const options = { base: null, staged: false, untrusted: inputIsOn('INPUT_UNTRUSTED') || inputIsOn('AUTHWARDEN_UNTRUSTED') };
   const paths = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -533,7 +547,7 @@ ${colors.bold('OPTIONS:')}
   --format <type>     Output format: terminal (default), html, sarif, markdown, json
   --show-all          Terminal: list every finding, also when many AUTH-003 have LOW confidence
   --output <file>     Write report output to specified file
-  --fail-on <level>   Threshold to exit with status 1: critical, high (default), medium, low
+  --fail-on <level>   Threshold to exit with status 1: critical, high (default), medium, low, none
   --baseline <file>   Filter out historical findings from baseline file
   --save-baseline <f> Save current scan findings to baseline snapshot file
   --config <file>     Path to custom configuration file (.authwardenrc.json)

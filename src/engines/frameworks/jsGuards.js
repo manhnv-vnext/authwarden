@@ -572,7 +572,8 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     }
     // if (!req.loggedIn) { return notAllowed(req, res); } next();  who has no user never gets to next()
     for (const { index, test, branch } of steps) {
-      if (!SIGNED_IN.test(test) || /(?<![\w$.])next\b/.test(skel.slice(from, from + index)) || /(?<![\w$.])next\b/.test(branch)) continue;
+      if (!SIGNED_IN.test(test) || /(?<![\w$.])next\b/.test(skel.slice(from, from + index))) continue;
+      if (/(?<![\w$.])next\b/.test(branch)) continue;
       if (/\breturn\b[^;{}]*;?\s*\}?\s*$/.test(branch) && /(?<![\w$.])res\b/.test(branch)) return { state: 'checked', own: true };
     }
     // handle = (input) => handleRequest(input): the hook is that function

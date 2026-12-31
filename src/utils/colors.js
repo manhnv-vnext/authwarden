@@ -44,6 +44,9 @@ export const colors = {
 
 export const badge = (text, bgFn, fgFn = colors.bold) => fgFn(bgFn(` ${text} `));
 
-/** Text of the scanned code: no control characters or line breaks, so that it can neither colour nor command anything. */
+/**
+ * Text of the scanned code: no control characters or line breaks, so that it can neither colour nor command anything.
+ * GitHub also takes "::error::" at the start of a line, spaces in front or not, and "##[error]" anywhere for a command.
+ */
 // eslint-disable-next-line no-control-regex
-export const plain = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+/g, ' ');
+export const plain = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+/g, ' ').replace(/^(\s*):(?=:)/, '$1: ').replace(/##(?=\[)/g, '## ');
