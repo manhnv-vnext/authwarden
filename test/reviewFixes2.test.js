@@ -119,7 +119,7 @@ test('`from . import users` resolves next to the importing file', async () => {
     'app/main.py': 'from fastapi import FastAPI, Depends\nfrom . import users\nfrom .deps import get_current_admin\napp = FastAPI()\napp.include_router(users.router, prefix="/admin", dependencies=[Depends(get_current_admin)])\n',
     'app/users.py': 'from fastapi import APIRouter\nrouter = APIRouter()\n@router.delete("/users/{id}")\ndef remove(id: int):\n    return {}\n',
     'app/crud/users.py': 'from fastapi import APIRouter\nrouter = APIRouter()\n@router.get("/export")\ndef export():\n    return {}\n',
-    'app/deps.py': 'def get_current_admin():\n    pass\n'
+    'app/deps.py': 'from fastapi import HTTPException, Request\ndef get_current_admin(request: Request):\n    if not request.session.get(\"user_id\"):\n        raise HTTPException(status_code=401)\n'
   });
   const res = await runScan(dir);
   const del = res.routes.find(r => r.method === 'DELETE');

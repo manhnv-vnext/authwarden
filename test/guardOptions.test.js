@@ -139,7 +139,7 @@ from app.auth import get_current_user
 app = FastAPI()
 ${include}
 ${extra}`,
-  'app/auth.py': 'def get_current_user(): ...\ndef anyone(): ...\n'
+  'app/auth.py': 'from company_auth import get_current_user\ndef anyone(): ...\n'
 });
 
 test('include_router(build_router(...), dependencies=[...])', async () => {
@@ -162,7 +162,7 @@ test('two routers with one name, each made by its own function', async () => {
 test('Depends(cast(Type, get_current_user))', async () => {
   const app = (who) => ({ 'main.py': `from typing import Any, Callable, cast
 from fastapi import FastAPI, Depends
-def get_current_user(): ...
+from company_auth import get_current_user
 def anyone(): ...
 app = FastAPI()
 @app.post("/orders")

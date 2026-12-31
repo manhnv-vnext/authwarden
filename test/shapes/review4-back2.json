@@ -6068,5 +6068,71 @@
       "POST /x unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
+  },
+  {
+    "name": "review 4 back2: FastAPI get_current_user with only dots lets everybody in",
+    "want": "not protected",
+    "files": {
+      "requirements.txt": [
+        "fastapi"
+      ],
+      "main.py": [
+        "from fastapi import FastAPI, Depends",
+        "app = FastAPI()",
+        "def get_current_user():",
+        "    ...",
+        "@app.post(\"/x\")",
+        "async def go(u=Depends(get_current_user)):",
+        "    db.add(1)"
+      ]
+    },
+    "result": [
+      "POST /x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: FastAPI get_current_user with only pass lets everybody in",
+    "want": "not protected",
+    "files": {
+      "requirements.txt": [
+        "fastapi"
+      ],
+      "main.py": [
+        "from fastapi import FastAPI, Depends",
+        "app = FastAPI()",
+        "def get_current_user():",
+        "    pass",
+        "@app.post(\"/x\")",
+        "async def go(u=Depends(get_current_user)):",
+        "    db.add(1)"
+      ]
+    },
+    "result": [
+      "POST /x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 4 back2: FastAPI get_current_user with only a docstring lets everybody in",
+    "want": "not protected",
+    "files": {
+      "requirements.txt": [
+        "fastapi"
+      ],
+      "main.py": [
+        "from fastapi import FastAPI, Depends",
+        "app = FastAPI()",
+        "def get_current_user():",
+        "    \"\"\"Return the user.\"\"\"",
+        "@app.post(\"/x\")",
+        "async def go(u=Depends(get_current_user)):",
+        "    db.add(1)"
+      ]
+    },
+    "result": [
+      "POST /x unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
   }
 ]

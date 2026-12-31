@@ -406,8 +406,6 @@ export function createPyDependencies(files, extraAuth = null) {
     return defs.length > 0 && defs.every(d => d && (d.index !== undefined || d.cls || d.value || d.made));
   };
 
-  /** def get_current_user(): ... (or pass): not written yet, or written out elsewhere */
-  const isSketch = (file, fn) => /^\s*(?:("{3}|'{3})[\s\S]*?\1\s*)?(?:\.\.\.|pass)\s*$/.test(getSkeleton(file).slice(...fn.body));
 
   /** True when an alias such as TokenDep is known to accept anonymous callers, whatever its name says. */
   const isOpenAlias = (file, name) => {
@@ -509,7 +507,7 @@ export function createPyDependencies(files, extraAuth = null) {
           const fn = d.index === undefined ? null : scopes.functionAt(d.file, d.index);
           const body = fn && !readsOptional(next.name) ? bodies.judge(d.file, fn, null, 0, d) : null;
           if (body && !body.checked && (body.doubt || (pyDependencyIsAuth(next.name) && !refusesNobody(d)))) node.doubt = node.doubt || `${next.name}()`;
-          if (fn && pyDependencyIsAuth(next.name) && (isSketch(d.file, fn) || bodies.leavesIt(d.file, fn))) return { direct: true, keys: [] };
+          if (fn && pyDependencyIsAuth(next.name) && bodies.leavesIt(d.file, fn)) return { direct: true, keys: [] };
           return { direct: Boolean(body?.checked), keys: places.map(p => p.key) };
         });
         node.asks = asks;

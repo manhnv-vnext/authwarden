@@ -97,7 +97,7 @@ from fastapi import FastAPI, Depends, HTTPException, Header
 from app.auth import find_buyer, find_guest, is_buyer
 from app.errors import Unauthorized
 app = FastAPI()
-def get_current_user(token: str = Header()): ...
+from company_auth import get_current_user
 def skip_body(): ...
 `;
 

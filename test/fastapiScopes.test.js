@@ -41,7 +41,7 @@ def build_router(*, open_conn, staff_gate):
 `;
 const APP = (gate, extra = '') => `from fastapi import FastAPI, Depends, HTTPException
 from webapi import orders
-def get_current_user(): ...
+from company_auth import get_current_user
 def make_app(open_conn):
     app = FastAPI()
     def staff_gate(user=Depends(get_current_user)):
@@ -140,7 +140,7 @@ test('guard = own or default: both have to be guards, and None falls through', a
 test('a guard defined next to the route inside a function counts there only', async () => {
   const inner = (use) => ({
     'main.py': `from fastapi import FastAPI, APIRouter, Depends
-def get_current_user(): ...
+from company_auth import get_current_user
 def make():
     router = APIRouter()
     def editors(user=Depends(get_current_user)):
@@ -161,7 +161,7 @@ def other():
 test('an inner name hides the guard of the same name outside', async () => {
   assert.notEqual(await label({
     'main.py': `from fastapi import FastAPI, Depends
-def get_current_user(): ...
+from company_auth import get_current_user
 def gate(user=Depends(get_current_user)):
     return user
 def make():
@@ -180,7 +180,7 @@ def make():
 
 const FEATURE = (inner) => `from fastapi import FastAPI, Depends
 app = FastAPI()
-def get_current_user(): ...
+from company_auth import get_current_user
 def anyone(): ...
 def feature(name, who):
 ${inner}

@@ -28,7 +28,7 @@ const HEAD = `from typing import Annotated, Final
 from fastapi import FastAPI, APIRouter, Depends, Header, HTTPException, Query, Request
 import base64, jwt
 app = FastAPI()
-def get_current_user(): ...
+from company_auth import get_current_user
 def anyone(): ...
 `;
 const route = (source, who = 'who=Depends(gate)', args = '') => ({ 'main.py': `${HEAD}${source}
