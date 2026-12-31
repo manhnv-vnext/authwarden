@@ -625,6 +625,7 @@ function follow(o) {
 
   /** A call that throws, or answers, for everybody it does not know. */
   const refusesAlone = (c, name, a, b, calls, returned, st) => {
+    if (/\balgorithms\s*:\s*\[[^\]]*['"]none['"]/i.test(said(c.open, c.close))) return false; // a token without a signature
     // passport.authenticate('saml', ...)(req, res): it sends the caller to sign in, or signs them in
     if (/^\s*(?:as\s+\w+\s*)?\)?\s*\(/.test(skel.slice(c.close + 1, b)) && /authenticate$/.test(name)) return false;
     if (o.trusted?.has(c.callee) || o.trusted?.has(name)) return !swallowed(c, a, b, calls);

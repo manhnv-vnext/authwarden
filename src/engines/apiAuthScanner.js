@@ -1058,7 +1058,7 @@ export function scanApiAuth(file, ctx = {}) {
   // checks nothing.
   const actionOwnerParams = [];
   // 2. Next.js Server Actions ('use server')
-  if (JS_ROUTE_EXTS.has(file.ext) && /(?:^|[\n;{])\s*['"]use server['"]/.test(code)) {
+  if (JS_ROUTE_EXTS.has(file.ext) && /['"]use server['"](?<=(?:^|[\n;{])\s*['"]use server['"])/.test(code)) {
     // export async function x() {} | export const x = async () => {} | export const x = client.action(async () => {})
     const actions = [];
     for (const m of skeleton.matchAll(/\bexport\s+async\s+function\s+([a-zA-Z0-9_$]+)\s*\(/g)) {

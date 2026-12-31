@@ -621,7 +621,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     // It answers "not signed in" to somebody, on grounds that could not be read
     if (/\bUNAUTHORIZED\b|\bUnauthorized\w*\s*\(|\bstatus\w*\s*[(:=]\s*401\b/.test(said.slice(0, upTo))) return { state: 'partly', covers, own: true };
     // Nothing here looks like a check, but it may turn somebody away in a form not known here
-    return paramsOf(skel, fn).length === 3 && !turnsNobodyAway(skel.slice(from, to)) ? { state: 'open', unsure: true, own: /\b40[13]\b|\bunauthori[sz]ed\b|\breject\s*\(|\bnew\s+[\w$.]*Error\s*\(/i.test(said) && /\b(?:headers?|cookies|authorization|sessions?)\b|jwt|token|\breq(?:uest)?\s*\.\s*(?:user|header|get)\b/i.test(skel.slice(from, to)) } : { state: 'open' };
+    return paramsOf(skel, fn).length === 3 && !turnsNobodyAway(skel.slice(from, to)) ? { state: 'open', unsure: true, own: /\b40[13]\b|\bunauthori[sz]ed\b|\breject\s*\(|\bnew\s+[\w$.]*Error\s*\(/i.test(said) && /\b(?:headers?|cookies|authorization|sessions?)\b|jwt|token|\breq(?:uest)?\s*\.\s*(?:user|member|account|api_?key|header|get)\b/i.test(skel.slice(from, to)) } : { state: 'open' };
   };
   const argsEnd = (skel, open) => { const args = argsOf(skel, open); return (args.length ? args[args.length - 1][1] : open + 1) + 1; };
 

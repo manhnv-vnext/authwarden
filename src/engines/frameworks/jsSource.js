@@ -379,8 +379,13 @@ function sameScope(file, skel, at, seenFrom) {
   return at < seenFrom ? known.get(at) >= seenFrom : known.get(at) === Infinity;
 }
 
+const namesOf = new WeakMap(); // project -> its names, with what was read once
 /** Looks names up across the files of a project. */
 export function jsNames(project) {
+  if (project && !namesOf.has(project)) namesOf.set(project, readNames(project));
+  return project ? namesOf.get(project) : readNames(project);
+}
+function readNames(project) {
   const resolver = project ? helperAuth(project, project.extraAuth || null) : NOWHERE;
 
   const read = (file) => {
