@@ -4197,5 +4197,43 @@
       "POST /orders unknown",
       "AUTH-002 MEDIUM LOW"
     ]
+  },
+  {
+    "name": "review 3: aspnet: filter, a key only has to be there",
+    "want": "unknown",
+    "files": {
+      "App.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"orders\")]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [ApiKey]",
+        "    [HttpPost]",
+        "    public IActionResult Create(OrderDto o) { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "ApiKeyAttribute.cs": [
+        "public class ApiKeyAttribute : ActionFilterAttribute",
+        "{",
+        "    public override void OnActionExecuting(ActionExecutingContext context)",
+        "    {",
+        "        var key = context.HttpContext.Request.Headers[\"X-Api-Key\"].FirstOrDefault();",
+        "        if (string.IsNullOrEmpty(key)) { context.Result = new UnauthorizedResult(); return; }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
   }
 ]

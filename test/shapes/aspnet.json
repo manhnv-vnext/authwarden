@@ -251,7 +251,7 @@
   },
   {
     "name": "controller: filter, refuses with a block and a return",
-    "want": "protected",
+    "want": "unknown",
     "files": {
       "Api/Api.csproj": [
         "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
@@ -292,7 +292,7 @@
       ]
     },
     "result": [
-      "POST /api/orders protected"
+      "POST /api/orders unknown"
     ]
   },
   {

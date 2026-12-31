@@ -130,7 +130,7 @@ export function scanAspnet(files, ctx) {
     const missing = (text) => {
       const kinds = splitOr(text).map(part => {
         const name = /^\s*(?:string\s*\.\s*|String\s*\.\s*)?IsNullOr(?:Empty|WhiteSpace)\s*\(\s*([\s\S]+)\)\s*$/.exec(part)?.[1] || /^\s*([\s\S]+?)\s*(?:==\s*null|is\s+null)\s*$/.exec(part)?.[1] || /^\s*!\s*([\s\S]*\bTryGetValue\s*\([\s\S]*)$/.exec(part)?.[1];
-        if (name) return NOT_SIGNED_IN.test(part) ? 'proof' : sent(name) ? 'presence' : null;
+        if (name) return sent(name) ? 'presence' : NOT_SIGNED_IN.test(part) ? 'proof' : null;
         if (NOT_SIGNED_IN.test(part)) return 'proof';
         // key != expected, !keys.Contains(key), !key.Equals(expected)
         const other = /^\s*([\w.?!\[\]"\s]+?)\s*!=\s*(?!null\b|-?\d)([\w.?!\[\]"\s]+?)\s*$/.exec(part);
