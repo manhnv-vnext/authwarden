@@ -19,7 +19,7 @@ const CHECKED_NAME = /^(?:protected|private|authed|authenticated|auth|admin|user
 const FIX = 'Build it on a procedure that checks the session: t.procedure.use(isAuthed), where isAuthed throws a TRPCError with the code UNAUTHORIZED.';
 
 /** Names of the routers around an offset: viewer: router({ webhook: router({ remove: ... }) }) gives ['viewer', 'webhook']. */
-function routerNames(skel, code, at) {
+export function routerNames(skel, code, at) {
   const names = [];
   let depth = 0;
   for (let i = at - 1; i >= 0; i--) {
@@ -37,14 +37,23 @@ function routerNames(skel, code, at) {
   return names.filter(n => n && !/^(?:app|root|_app|router)$/i.test(n));
 }
 
-const LINK_TOKEN = /\b(?:input|data)\s*\.\s*(?:token|(?:recipient|invite|invitation|verification|signing|share|access|unsubscribe)Token)\b|\{[^{}]*\b(?:token|(?:recipient|invite|invitation|verification|signing|share|access|unsubscribe)Token)\b[^{}]*\}\s*=\s*(?:opts\s*\.\s*)?input\b/;
+export const LINK_TOKEN = /\b(?:input|data)\s*\.\s*(?:token|(?:recipient|invite|invitation|verification|signing|share|access|unsubscribe)Token)\b|\{[^{}]*\b(?:token|(?:recipient|invite|invitation|verification|signing|share|access|unsubscribe)Token)\b[^{}]*\}\s*=\s*(?:opts\s*\.\s*)?input\b/;
 
-export function scanTrpc(files, ctx) {
-  const sources = files.filter(f => JS_EXTS.has(f.ext) && !isTestSource(f.relative));
-  if (!sources.some(f => /['"]@trpc\/server['"]/.test(getCode(f) || ''))) return [];
-  const guards = createJsGuards(ctx.project || null);
+/** Past the names of a contract: os.orders.create.use(...) */
+export function memberEnd(skel, at) {
+  for (;;) {
+    const m = skel.slice(at, at + 200).match(/^\s*\.\s*[A-Za-z_$][\w$]*(?![\w$]|\s*[<(])/);
+    if (!m) return at;
+    at += m[0].length;
+  }
+}
+
+/**
+ * createProcedures(guards) -> procedure(file, from, to): { guards, label } of what a procedure is built with, or null.
+ *   rootOf(file, parts, from) -> { label, after }: where a chain of another library starts (oRPC); tRPC's is t.procedure
+ */
+export function createProcedures(guards, rootOf = null) {
   const { names } = guards;
-  const { route, findings } = createReporter(ctx);
   const memo = new Map();
 
   /** What the procedure in [from, to) is built with: { guards, label }; null when it is no procedure. */
@@ -58,8 +67,12 @@ export function scanTrpc(files, ctx) {
     const called = skel[skipSpace(skel, from + head[0].length)] === '(';
     let base = null;
     let after = from + head[1].length; // the calls that follow start here
-    const direct = parts.indexOf('procedure', 1);
-    if (direct > 0) {
+    const start = rootOf?.(file, parts, from);
+    const direct = rootOf ? -1 : parts.indexOf('procedure', 1);
+    if (start) {
+      base = { guards: [], label: start.label };
+      after = start.after;
+    } else if (direct > 0) {
       base = { guards: [], label: 'procedure' };
       after = from + head[0].match(new RegExp(`^(?:[^.]*\\.){${direct}}\\s*procedure`))[0].length;
     } else {
@@ -70,13 +83,14 @@ export function scanTrpc(files, ctx) {
         if (base) after = from + head[0].match(/^[^.]*\.\s*[\w$]+/)[0].length;
       }
       if (base && factory) after = closeOf(skel, skipSpace(skel, after)) + 1;
+      if (base && rootOf) after = memberEnd(skel, after);
     }
     if (!base) return null;
     const list = [...base.guards];
     for (const call of chainFrom(skel, after).calls) {
       if (call.at >= to) break;
       const args = argsOf(skel, call.open);
-      if (call.name === 'use') list.push(...args.map(([a, b]) => guards.argument(file, a, b)));
+      if (call.name === 'use') list.push(...(rootOf ? args.slice(0, 1) : args).map(([a, b]) => guards.argument(file, a, b)));
       else if (/^(?:concat|unstable_concat)$/.test(call.name) && args.length) list.push(...(procedure(file, ...args[0], depth + 1)?.guards || [{ state: 'other', label: 'concat', file, line: lineAt(getCode(file), call.at) }]));
     }
     return { guards: list, label: base.label };
@@ -110,6 +124,17 @@ export function scanTrpc(files, ctx) {
     memo.set(key, made);
     return made;
   };
+
+  return procedure;
+}
+
+export function scanTrpc(files, ctx) {
+  const sources = files.filter(f => JS_EXTS.has(f.ext) && !isTestSource(f.relative));
+  if (!sources.some(f => /['"]@trpc\/server['"]/.test(getCode(f) || ''))) return [];
+  const guards = createJsGuards(ctx.project || null);
+  const { names } = guards;
+  const { route, findings } = createReporter(ctx);
+  const procedure = createProcedures(guards);
 
   let any = false;
   for (const file of sources) {

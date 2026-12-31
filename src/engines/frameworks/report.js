@@ -24,6 +24,13 @@ export function createReporter(ctx) {
   const reported = new Set();
   const doubts = new Map(); // a middleware that could not be judged -> { finding, more }
   const route = ({ file, line, framework, method, path, auth, evidence, note = '', fix, mutates = MUTATING_METHODS.has(method), limited = true, open: byDesign = false, harmless = false, about = path }) => {
+    // /api/rpc/*: it only hands the request to a router whose procedures are listed one by one
+    const served = auth === 'unprotected' && ctx.mountFiles?.get(file);
+    if (served && served !== framework && /\*|\.\.\./.test(path)) {
+      auth = 'unknown';
+      harmless = true;
+      evidence = `serves the ${served} router; each of its procedures is listed on its own`;
+    }
     const rel = relOf(file);
     const id = `${rel}:${line}:${method}:${path}:${auth}`;
     if (listed.has(id)) return;

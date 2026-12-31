@@ -416,7 +416,7 @@ function printRoutes(scanResult, options) {
     else if (options.format === 'openapi') {
       const { document, left } = toOpenApi(routes, { title: path.basename(path.resolve(scanResult.targetDir || '.')), version: VERSION });
       text = JSON.stringify(document, null, 2);
-      if (left.length) console.error(colors.gray(`${left.length} route(s) without a URL of their own (GraphQL, tRPC, server functions) are not in the document.`));
+      if (left.length) console.error(colors.gray(`${left.length} route(s) without a URL of their own (GraphQL, tRPC, oRPC, server functions) are not in the document.`));
     } else text = routesMarkdown(routes, summary);
     if (options.output) {
       fs.writeFileSync(path.resolve(options.output), text, 'utf8');
@@ -433,7 +433,7 @@ function printRoutes(scanResult, options) {
   console.log(colors.bold(`Route inventory: ${summary.total} route(s), ${summary.protected - proxyOnly} protected${proxyOnly ? `, ${proxyOnly} Proxy only` : ''}, ${summary.unprotected} without detected auth, ${summary.unknown || 0} unknown`));
   console.log(colors.gray('─'.repeat(72)));
   if (routes.length === 0) {
-    console.log(colors.gray('  No routes discovered (supported: Next.js, Express, Fastify, NestJS, AdonisJS, routing-controllers, Ts.ED, LoopBack 4, tsoa, Inversify, Hono, Elysia, Bun, Koa, hapi, SvelteKit, Nuxt, Astro, SolidStart, Qwik City, Cloudflare Pages, React Router, TanStack Start, tRPC, GraphQL, FastAPI, Flask, Django, Django Ninja, Connexion, aiohttp, Sanic, Litestar, Tornado, Falcon, Bottle, Pyramid, Flask-AppBuilder, Go, Laravel, Symfony, WordPress, Slim, CodeIgniter, Rails, Sinatra, Grape, Roda, Hanami, Phoenix, Axum, Actix Web, Rocket, Poem, Salvo, Warp, Tide, Loco, Leptos, Dioxus, Ktor, ASP.NET Core, Spring, JAX-RS, Quarkus, Micronaut, Javalin, Spark, Vert.x, http4k).'));
+    console.log(colors.gray('  No routes discovered (supported: Next.js, Express, Fastify, NestJS, AdonisJS, routing-controllers, Ts.ED, LoopBack 4, tsoa, Inversify, Hono, Elysia, Bun, Koa, hapi, SvelteKit, Nuxt, Astro, SolidStart, Qwik City, Cloudflare Pages, React Router, TanStack Start, tRPC, oRPC, GraphQL, FastAPI, Flask, Django, Django Ninja, Connexion, aiohttp, Sanic, Litestar, Tornado, Falcon, Bottle, Pyramid, Flask-AppBuilder, Go, Laravel, Symfony, WordPress, Slim, CodeIgniter, Rails, Sinatra, Grape, Roda, Hanami, Phoenix, Axum, Actix Web, Rocket, Poem, Salvo, Warp, Tide, Loco, Leptos, Dioxus, Ktor, ASP.NET Core, Spring, JAX-RS, Quarkus, Micronaut, Javalin, Spark, Vert.x, http4k).'));
   }
   const rank = (r) => r.auth === 'unprotected' ? 0 : r.auth === 'unknown' ? 1 : r.proxyOnly ? 2 : 3;
   const sorted = [...routes].sort((a, b) => (rank(a) - rank(b)) || a.path.localeCompare(b.path));

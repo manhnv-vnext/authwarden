@@ -167,8 +167,13 @@ function goesOnAt(skel) {
 export function letsPast(skel, goesOn = GOES_ON) {
   let result = null;
   for (const { cond, branch } of topLevelIfs(skel)) {
-    if (!goesOn.test(skel.slice(...branch))) continue;
     const text = skel.slice(...cond);
+    if (!goesOn.test(skel.slice(...branch))) {
+      // if (!user) throw ...: whoever is let on after this has been identified
+      const named = /\b(?:throw|return)\b/.test(skel.slice(...branch)) && text.split('||').map(part => part.match(/^[\s(]*!(?![=!])\s*(?:[\w$]+\s*\??\.\s*)*((?:current_?)?(?:user|session|account|member|viewer)(?:Id)?)(?:\s*\??\.\s*(?:id|user\w*))?[\s)]*$/i)).find(Boolean);
+      if (named && !RAW_CREDENTIAL.test(boundTo(skel, named[1]))) return result;
+      continue;
+    }
     if (/\b(?:path\w*|url|method|startsWith|match\w*|includes|route\w*|public\w*|is_?public\w*|exempt\w*|skip\w*|dev\w*|NODE_ENV)\b/i.test(text)) continue;
     const missing = text.split('||').some(part => !/&&/.test(part) && /^[\s(]*!(?![=!])\s*[\w$.?]*(?:user|session|token|auth\w*|account|caller|cookie|key)(?:\s*\??\.\s*(?:id|user\w*))?[\s)]*$/i.test(part));
     if (missing) return 'all';

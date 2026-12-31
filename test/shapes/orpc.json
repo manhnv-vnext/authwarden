@@ -1,0 +1,286 @@
+[
+  {
+    "name": "oRPC: a procedure that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import { os } from '@orpc/server'",
+        "",
+        "export const orders = {",
+        "  create: os",
+        "    .input(z.object({ name: z.string() }))",
+        "    .handler(async ({ input }) => db.order.create({ data: input })),",
+        "}"
+      ]
+    },
+    "result": [
+      "POST orders.create unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "oRPC: a procedure built on one that checks the session",
+    "want": "protected",
+    "files": {
+      "src/base.ts": [
+        "import { ORPCError, os } from '@orpc/server'",
+        "import { auth } from './auth'",
+        "",
+        "export const base = os.$context<{ headers: Headers }>()",
+        "",
+        "const requireUser = base.middleware(async ({ context, next }) => {",
+        "  const session = await auth.api.getSession({ headers: context.headers })",
+        "  if (!session?.user) throw new ORPCError('UNAUTHORIZED')",
+        "  return next({ context: { user: session.user } })",
+        "})",
+        "",
+        "const withUser = base.middleware(async ({ context, next }) => {",
+        "  const session = await auth.api.getSession({ headers: context.headers })",
+        "  return next({ context: { user: session?.user } })",
+        "})",
+        "",
+        "export const authed = base.use(requireUser)",
+        "export const open = base.use(withUser)"
+      ],
+      "src/orders.ts": [
+        "import { authed } from './base'",
+        "",
+        "export const createOrder = authed",
+        "  .route({ method: 'POST', path: '/orders' })",
+        "  .input(z.object({ name: z.string() }))",
+        "  .handler(async ({ input }) => db.order.create({ data: input }))"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "oRPC: a middleware that only looks the user up",
+    "want": "unprotected",
+    "files": {
+      "src/base.ts": [
+        "import { ORPCError, os } from '@orpc/server'",
+        "import { auth } from './auth'",
+        "",
+        "export const base = os.$context<{ headers: Headers }>()",
+        "",
+        "const requireUser = base.middleware(async ({ context, next }) => {",
+        "  const session = await auth.api.getSession({ headers: context.headers })",
+        "  if (!session?.user) throw new ORPCError('UNAUTHORIZED')",
+        "  return next({ context: { user: session.user } })",
+        "})",
+        "",
+        "const withUser = base.middleware(async ({ context, next }) => {",
+        "  const session = await auth.api.getSession({ headers: context.headers })",
+        "  return next({ context: { user: session?.user } })",
+        "})",
+        "",
+        "export const authed = base.use(requireUser)",
+        "export const open = base.use(withUser)"
+      ],
+      "src/orders.ts": [
+        "import { open } from './base'",
+        "",
+        "export const createOrder = open",
+        "  .route({ method: 'POST', path: '/orders' })",
+        "  .handler(async ({ input }) => db.order.create({ data: input }))"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "oRPC: the handler asks for the user",
+    "want": "protected",
+    "files": {
+      "src/base.ts": [
+        "import { ORPCError, os } from '@orpc/server'",
+        "import { auth } from './auth'",
+        "",
+        "export const base = os.$context<{ headers: Headers }>()",
+        "",
+        "const requireUser = base.middleware(async ({ context, next }) => {",
+        "  const session = await auth.api.getSession({ headers: context.headers })",
+        "  if (!session?.user) throw new ORPCError('UNAUTHORIZED')",
+        "  return next({ context: { user: session.user } })",
+        "})",
+        "",
+        "const withUser = base.middleware(async ({ context, next }) => {",
+        "  const session = await auth.api.getSession({ headers: context.headers })",
+        "  return next({ context: { user: session?.user } })",
+        "})",
+        "",
+        "export const authed = base.use(requireUser)",
+        "export const open = base.use(withUser)"
+      ],
+      "src/orders.ts": [
+        "import { ORPCError } from '@orpc/server'",
+        "import { open } from './base'",
+        "",
+        "export const createOrder = open",
+        "  .route({ method: 'POST', path: '/orders' })",
+        "  .handler(async ({ context, input }) => {",
+        "    if (!context.user) throw new ORPCError('UNAUTHORIZED')",
+        "    return db.order.create({ data: input })",
+        "  })"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "oRPC: a contract that is implemented, guarded for all",
+    "want": "protected",
+    "files": {
+      "src/orders.ts": [
+        "import { ORPCError, implement } from '@orpc/server'",
+        "import { contract } from './contract'",
+        "",
+        "const os = implement(contract).$context<{ headers: Headers }>().use(async ({ context, next }) => {",
+        "  const session = await auth.api.getSession({ headers: context.headers })",
+        "  if (!session) throw new ORPCError('UNAUTHORIZED')",
+        "  return next({ context: { session } })",
+        "})",
+        "",
+        "export const createOrder = os.orders.create.handler(async ({ input }) => db.order.create({ data: input }))"
+      ]
+    },
+    "result": [
+      "POST orders.create protected"
+    ]
+  },
+  {
+    "name": "oRPC: a contract that is implemented without a check",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import { implement } from '@orpc/server'",
+        "import { contract } from './contract'",
+        "",
+        "const os = implement(contract)",
+        "",
+        "export const createOrder = os.orders.create.handler(async ({ input }) => db.order.create({ data: input }))"
+      ]
+    },
+    "result": [
+      "POST orders.create unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "oRPC: a middleware on one procedure of a contract",
+    "want": "protected",
+    "files": {
+      "src/base.ts": [
+        "import { ORPCError, os } from '@orpc/server'",
+        "import { auth } from './auth'",
+        "",
+        "export const base = os.$context<{ headers: Headers }>()",
+        "",
+        "const requireUser = base.middleware(async ({ context, next }) => {",
+        "  const session = await auth.api.getSession({ headers: context.headers })",
+        "  if (!session?.user) throw new ORPCError('UNAUTHORIZED')",
+        "  return next({ context: { user: session.user } })",
+        "})",
+        "",
+        "const withUser = base.middleware(async ({ context, next }) => {",
+        "  const session = await auth.api.getSession({ headers: context.headers })",
+        "  return next({ context: { user: session?.user } })",
+        "})",
+        "",
+        "export const authed = base.use(requireUser)",
+        "export const open = base.use(withUser)"
+      ],
+      "src/orders.ts": [
+        "import { ORPCError, implement } from '@orpc/server'",
+        "import { contract } from './contract'",
+        "",
+        "const os = implement(contract)",
+        "const requireUser = os.middleware(async ({ context, next }) => {",
+        "  const session = await auth.api.getSession({ headers: context.headers })",
+        "  if (!session) throw new ORPCError('UNAUTHORIZED')",
+        "  return next()",
+        "})",
+        "",
+        "export const createOrder = os.orders.create.use(requireUser).handler(async ({ input }) => db.order.create({ data: input }))"
+      ]
+    },
+    "result": [
+      "POST orders.create protected"
+    ]
+  },
+  {
+    "name": "oRPC: a middleware that rate limits",
+    "want": "unprotected",
+    "files": {
+      "src/orders.ts": [
+        "import { os } from '@orpc/server'",
+        "import { createRatelimitMiddleware } from '@orpc/experimental-ratelimit'",
+        "",
+        "export const createOrder = os.use(createRatelimitMiddleware({ limiter, key: 'x' })).handler(async ({ input }) => db.order.create({ data: input }))"
+      ]
+    },
+    "result": [
+      "POST createOrder unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "oRPC: the route of a framework that serves the router",
+    "want": "not protected",
+    "files": {
+      "src/routes/api/rpc.$.ts": [
+        "import { RPCHandler } from '@orpc/server/fetch'",
+        "import { createFileRoute } from '@tanstack/react-router'",
+        "import { router } from '../../router'",
+        "",
+        "const handler = new RPCHandler(router)",
+        "",
+        "async function handle({ request }: { request: Request }) {",
+        "  const { response } = await handler.handle(request, { prefix: '/api/rpc', context: {} })",
+        "  return response ?? new Response('Not Found', { status: 404 })",
+        "}",
+        "",
+        "export const Route = createFileRoute('/api/rpc/$')({ server: { handlers: { POST: handle } } })"
+      ],
+      "src/router.ts": [
+        "import { ORPCError, os } from '@orpc/server'",
+        "",
+        "export const router = {",
+        "  ping: os.handler(async () => 'pong'),",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/rpc/* unknown",
+      "POST ping unprotected"
+    ]
+  },
+  {
+    "name": "oRPC: a procedure that is let on early, after the check of the user",
+    "want": "protected",
+    "files": {
+      "src/orders.ts": [
+        "import { ORPCError, os } from '@orpc/server'",
+        "",
+        "const protectedProcedure = ({ permission }: { permission: string | null }) =>",
+        "  os.use(async ({ context, next }) => {",
+        "    const { user } = context",
+        "    if (!user) throw new ORPCError('UNAUTHORIZED')",
+        "    if (!permission) return await next({ context: { user } })",
+        "    if (!user.permissions.includes(permission)) throw new ORPCError('FORBIDDEN')",
+        "    return await next({ context: { user } })",
+        "  })",
+        "",
+        "export const createOrder = protectedProcedure({ permission: null }).handler(async ({ input }) => db.order.create({ data: input }))"
+      ]
+    },
+    "result": [
+      "POST createOrder protected"
+    ]
+  }
+]

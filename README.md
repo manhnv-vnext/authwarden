@@ -76,7 +76,7 @@ This compares the working tree with the commit where the branch began, or with a
 
 | Language | Frameworks |
 |:---|:---|
-| **JavaScript, TypeScript** | Next.js (App Router, Pages Router, Server Actions), Express, Fastify, NestJS, AdonisJS, routing-controllers, Ts.ED, LoopBack 4, tsoa, Inversify, Hono, Elysia, Bun, Koa, hapi, SvelteKit, Nuxt / Nitro, Astro, SolidStart, Qwik City, Cloudflare Pages Functions, React Router / Remix, TanStack Start, tRPC, GraphQL (Apollo Server, GraphQL Yoga, Mercurius, Pothos, Nexus, TypeGraphQL) |
+| **JavaScript, TypeScript** | Next.js (App Router, Pages Router, Server Actions), Express, Fastify, NestJS, AdonisJS, routing-controllers, Ts.ED, LoopBack 4, tsoa, Inversify, Hono, Elysia, Bun, Koa, hapi, SvelteKit, Nuxt / Nitro, Astro, SolidStart, Qwik City, Cloudflare Pages Functions, React Router / Remix, TanStack Start, tRPC, oRPC, GraphQL (Apollo Server, GraphQL Yoga, Mercurius, Pothos, Nexus, TypeGraphQL) |
 | **Python** | FastAPI, Flask (Flask-RESTful, Flask-RESTX, class-based views), Quart, Starlette, Django, Django REST Framework, Django Ninja, Connexion, aiohttp, Sanic, Litestar, Tornado, Falcon, Bottle, Robyn, Pyramid, Cornice, Flask-AppBuilder |
 | **Go** | net/http, Gin, Echo, Fiber, chi, gorilla/mux, httprouter, Hertz, Iris, GoFrame, Beego, go-zero, Huma |
 | **PHP** | Laravel, Lumen, Symfony, WordPress plugins and themes, Slim, CodeIgniter 4 |
