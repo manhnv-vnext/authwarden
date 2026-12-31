@@ -147,6 +147,11 @@ test('emptied guards in Python', () => {
   const good = fastapi('    if not authorization:\n        raise HTTPException(401)\n    return decode(authorization)\n');
   blocks(gate(good, fastapi('    return {"id": 1}\n')), /DELETE \/x\/\{id\} lost its check|turns nobody away/);
   blocks(gate(good, fastapi('    return User(id=1)\n')), /get_current_user turns nobody away/);
+  const proven = fastapi('    try:\n        return jwt.decode(authorization, KEY, algorithms=["HS256"])\n    except jwt.PyJWTError:\n        raise HTTPException(401)\n');
+  blocks(gate(proven, fastapi('    return {"id": 1}\n')), /lost its check|turns nobody away/);
+  blocks(gate(proven, fastapi('    pass\n')), /lost its check|turns nobody away/);
+  blocks(gate(good, fastapi('    pass\n')), /lost its check|turns nobody away/);
+  passes(gate(good, proven));
 });
 
 test('new routes in files that the scanner leaves out are named, guarded ones that vanish into them stop the gate', () => {

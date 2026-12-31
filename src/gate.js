@@ -60,9 +60,11 @@ export function judgeChange(before, after, { emptied = () => [], renamed, asked 
   let signIn = 0;
   let faded = changes.filter(d => d.change === 'auth-unclear' && d.before.auth === 'protected' && !lostGuard(d) && !accepted.has(`${d.file}:${d.line}`));
   const fadedCount = faded.length;
-  const had = new Set(before.routes.filter(r => r.auth === 'protected').map(r => `${r.method} ${r.path}`));
+  // Unknown ones too: a guard that was not proven and refuses nobody any more is a loss all the same
+  const had = new Map();
+  for (const r of before.routes) if (r.auth !== 'unprotected' && had.get(`${r.method} ${r.path}`) !== 'protected') had.set(`${r.method} ${r.path}`, r.auth);
   const isAt = (d) => (r) => r.file === d.file && r.line === d.line && r.method === d.method && r.path === d.path;
-  const guarded = after.routes.filter(r => r.auth !== 'unprotected' && had.has(`${r.method} ${r.path}`));
+  const guarded = after.routes.filter(r => (r.auth !== 'unprotected' && had.has(`${r.method} ${r.path}`)) || had.get(`${r.method} ${r.path}`) === 'unknown');
   for (const g of emptied(guarded, faded.map(d => guarded.find(isAt(d))).filter(Boolean))) {
     faded = faded.filter(d => !g.routes.some(isAt(d)));
     if (g.accepted) { acceptedCount++; continue; }
