@@ -445,5 +445,148 @@
       "POST /jobs/result unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
+  },
+  {
+    "name": "only the plain handler checks, the socket is open",
+    "want": "unknown",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "const app = Fastify();",
+        "app.route({",
+        "  method: 'GET',",
+        "  url: '/console',",
+        "  wsHandler: async (socket, req) => {",
+        "    openConsole(socket);",
+        "  },",
+        "  handler: async (req, reply) => {",
+        "    if (!req.user) return reply.code(401).send();",
+        "    return list(req.user.id);",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "GET /console unknown"
+    ]
+  },
+  {
+    "name": "only the socket handler checks",
+    "want": "unknown",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "const app = Fastify();",
+        "app.route({",
+        "  method: 'GET',",
+        "  url: '/console',",
+        "  wsHandler: async (socket, req) => {",
+        "    if (!req.user) throw new UnauthorizedError();",
+        "    openConsole(socket, req.user);",
+        "  },",
+        "  handler: async (req, reply) => {",
+        "    return { message: 'upgrade required' };",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "GET /console unknown"
+    ]
+  },
+  {
+    "name": "socket closed for a caller without user, plain handler open",
+    "want": "unknown",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "const app = Fastify();",
+        "app.route({",
+        "  method: 'GET',",
+        "  url: '/console',",
+        "  wsHandler: async (socket, req) => {",
+        "    if (!req.user) {",
+        "      socket.close(4001, 'Sign in');",
+        "      return;",
+        "    }",
+        "    openConsole(socket, req.user);",
+        "  },",
+        "  handler: async (req, reply) => {",
+        "    return { message: 'upgrade required' };",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "GET /console unknown"
+    ]
+  },
+  {
+    "name": "socket handler and plain handler both check",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "const app = Fastify();",
+        "app.route({",
+        "  method: 'GET',",
+        "  url: '/console',",
+        "  wsHandler: async (socket, req) => {",
+        "    if (!req.user) throw new UnauthorizedError();",
+        "    openConsole(socket, req.user);",
+        "  },",
+        "  handler: async (req, reply) => {",
+        "    if (!req.user) return reply.code(401).send();",
+        "    return list(req.user.id);",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "GET /console protected"
+    ]
+  },
+  {
+    "name": "socket handler and plain handler both open",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"fastify\":\"^5.0.0\"}}"
+      ],
+      "src/app.ts": [
+        "import Fastify from 'fastify';",
+        "const app = Fastify();",
+        "app.route({",
+        "  method: 'GET',",
+        "  url: '/console',",
+        "  wsHandler: async (socket, req) => {",
+        "    openConsole(socket);",
+        "  },",
+        "  handler: async (req, reply) => {",
+        "    return { message: 'upgrade required' };",
+        "  }",
+        "});",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "GET /console unprotected"
+    ]
   }
 ]

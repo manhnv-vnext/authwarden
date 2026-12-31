@@ -1216,6 +1216,18 @@ export function scanApiAuth(file, ctx = {}) {
           const s = open + short.index + short[0].length;
           inBody = bodyHasAuth(s, expressionEnd(skeleton, s) - 1, routePath);
         }
+        // handler answers plain requests, wsHandler has the socket: a check in only one of them is a doubt
+        const ws = h || short ? /\bwsHandler\s*:\s*(?:async\s*)?\([^)]*\)\s*=>\s*\{/.exec(from) : null;
+        if (ws && !doubt) {
+          const [s, e] = balancedRange(skeleton, open + ws.index + ws[0].length - 1);
+          const plain = inBody;
+          inBody = bodyHasAuth(s, e, routePath);
+          if (inBody !== plain) {
+            forget();
+            inBody = false;
+            doubt = `only the ${plain ? 'plain' : 'WebSocket'} handler checks the caller`;
+          }
+        }
       }
       if (!inChain && !guard && handlerIsInline) {
         const arrow = skeleton.slice(handler.start, handler.end).search(/=>|\bfunction\b/);

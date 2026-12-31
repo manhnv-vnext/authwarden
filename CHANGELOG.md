@@ -112,6 +112,7 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- Fastify: a route with both `handler` and `wsHandler` is `protected` only when both check the caller. A check in only one of them is `unknown`, and the report says which one.
 - Express and Fastify: no `AUTH-002` for a route that only answers 404, 405, 410 or 501.
 - Flask: decorators that are methods of an object of the project (`@router.guard(...)`), and wrappers that hand the view on with `partial()`, are followed.
 - Fastify: hooks that only set cookies or headers no longer make every route `unknown`. Handlers written as `async (req) => finish(tokenOf(req))` and WebSocket handlers are read. A handler that asks for a token which another service verifies is `unknown` and says so.
