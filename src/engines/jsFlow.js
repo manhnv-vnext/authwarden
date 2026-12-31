@@ -222,6 +222,8 @@ function follow(o) {
     if (/^(?:null|undefined|false|0|void\b.*|(['"`])\1)$/.test(said(a, b).trim())) return 'empty';
     if (/^(?:true|-?\d|['"`]|\[|new\b|\/)/.test(text)) {
       const list = text[0] === '[' ? [...text.matchAll(/(?<![\w$.])[A-Za-z_$][\w$.?]*/g)].map(m => value(a + m.index, a + m.index + m[0].length, st, depth + 1)) : [];
+      // query('... WHERE hash = $1', [hash(req.get('x-api-key'))])
+      if (text[0] === '[' && argsOf(skel, a).some(x => value(...x, st, depth + 1) === 'raw')) return 'raw';
       return list.includes('given') ? 'given' : 'always';
     }
     if (text[0] === '{') {
@@ -351,6 +353,7 @@ function follow(o) {
     if (FAIL_PART.test(tail.split('.').filter(Boolean).at(-1) || '')) return 'fails';
     if (ASKS_ELSE.test(name)) return 'other';
     const about = args.map(x => value(...x, st, depth + 1));
+    if (about.includes('raw') && /^(?:sha\d+|md5|hash(?:ed)?(?:_?\w+)?|digest|hmac)$/i.test(name)) return 'raw';
     if (about.some(v => /^(?:caller|holder|raw)$/.test(v)) || args.some(x => mentions(...x, st))) return 'caller';
     const words = segments.slice(-2).join('.');
     if (ASKS.test(words)) {
@@ -360,7 +363,7 @@ function follow(o) {
       return !waits && /Async$/.test(name) ? 'always' : 'caller';
     }
     // const u = lookup(req); if (!u) return res.status(401).end();
-    if (!o.strict && args.some(x => /^(?:req|request|ctx|event|c)$/.test(skel.slice(...x).trim())) && !/body|param|quer|lang|ip$|agent|device|url|path|log|read|host|locale|page|count|limit|flag|feature/i.test(name)) return 'caller';
+    if ((!o.strict || /^(?:look_?up|identify|who_?am_?i|who_?is)$/i.test(name)) && args.some(x => /^(?:req|request|ctx|event|c)$/.test(skel.slice(...x).trim())) && !/body|param|quer|lang|ip$|agent|device|url|path|log|read|host|locale|page|count|limit|flag|feature/i.test(name)) return 'caller';
     if (about.includes('path') || args.some(([x, y]) => /\b(?:path\w*|url|originalUrl|baseUrl)\b/i.test(skel.slice(x, y)))) return 'path';
     if (about.includes('given') || own === 'given' || given.has(segments[0])) return 'given';
     return /^(?:this\.)?(?:auth|session|acl|guard)/i.test(text) ? 'caller' : 'other';
@@ -891,5 +894,5 @@ export function wayAround({ prove = false, ...options }) {
   if (r.tired) return null;
   if (r.leak || !r.reached || !prove) return r.leak;
   const strict = follow({ ...options, strict: true });
-  return strict.tired || strict.leak || !strict.reached ? null : { proven: true };
+  return strict.tired || !strict.reached ? null : strict.leak ? { unproven: strict.leak.at } : { proven: true };
 }

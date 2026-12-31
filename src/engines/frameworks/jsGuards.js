@@ -511,10 +511,12 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     if (!next.length && !inHook && !/(?<![\w$])next\s*\(/.test(skel.slice(fn.from, fn.to))) return verdict;
     const around = wayAround({
       file, skel: skel.slice(fn.from, fn.to + 1), code: getCode(file).slice(fn.from, fn.to + 1), base: fn.from, project,
-      goal: inHook && !next.length ? 'end' : 'next', next: next.length ? next : ['next'], given: made, empty: switchedOff, callers: more, trusted: trustedName(helper), everyPath: !verdict.covers, prove: verdict.state !== 'checked'
+      goal: inHook && !next.length ? 'end' : 'next', next: next.length ? next : ['next'], given: made, empty: switchedOff, callers: more, trusted: trustedName(helper), everyPath: !verdict.covers, prove: true
     });
     if (around?.why && orOpen) return { state: 'open' };
     if (around?.why) return verdict.why || /^(?:other|open)$/.test(verdict.state) ? verdict : { ...verdict, state: 'partly', doubted: true, why: `${relOf(file)}:${lineAt(getCode(file), around.at)} lets a request go on without a caller being known` };
+    // if (req.cookies.nonce !== req.headers['x-nonce']) refuse: it is decided, but not by who is calling
+    if (verdict.state === 'checked' && around?.unproven !== undefined) return { ...verdict, state: 'partly', doubted: true, why: `${relOf(file)}:${lineAt(getCode(file), around.unproven)} can be reached without a check that says who is calling` };
     return verdict.state !== 'checked' && around?.proven && !/while the secret is not set/.test(verdict.why || '') ? { state: 'checked', covers: verdict.covers } : verdict;
   };
   /** The parameters of a function that makes a middleware, and what it works out from them. */
@@ -621,7 +623,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     // It answers "not signed in" to somebody, on grounds that could not be read
     if (/\bUNAUTHORIZED\b|\bUnauthorized\w*\s*\(|\bstatus\w*\s*[(:=]\s*401\b/.test(said.slice(0, upTo))) return { state: 'partly', covers, own: true };
     // Nothing here looks like a check, but it may turn somebody away in a form not known here
-    return paramsOf(skel, fn).length === 3 && !turnsNobodyAway(skel.slice(from, to)) ? { state: 'open', unsure: true, own: /\b40[13]\b|\bunauthori[sz]ed\b|\breject\s*\(|\bnew\s+[\w$.]*Error\s*\(/i.test(said) && /\b(?:headers?|cookies|authorization|sessions?)\b|jwt|token|\breq(?:uest)?\s*\.\s*(?:user|member|account|api_?key|header|get)\b/i.test(skel.slice(from, to)) } : { state: 'open' };
+    return paramsOf(skel, fn).length === 3 && !turnsNobodyAway(skel.slice(from, to)) ? { state: 'open', unsure: true, own: /\b40[13]\b|\bunauthori[sz]ed\b|\breject\s*\(|\bredirect\s*\(|\bnew\s+[\w$.]*Error\s*\(/i.test(said) && /\b(?:headers?|cookies|authorization|sessions?)\b|jwt|token|\breq(?:uest)?\s*\.\s*(?:user|member|account|api_?key|header|get)\b/i.test(skel.slice(from, to)) } : { state: 'open' };
   };
   const argsEnd = (skel, open) => { const args = argsOf(skel, open); return (args.length ? args[args.length - 1][1] : open + 1) + 1; };
 
@@ -755,7 +757,8 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     const packaged = names.packagesOf(file).get(first);
     // asyncHandler(async (req, res, next) => ...) of a package: errors go to next()
     if (packaged && /^(?:express_?)?(?:async_?(?:handler|wrap(?:per)?|middleware|error\w*)|catch_?(?:async|errors?)\w*|wrap_?async|try_?catch)$/i.test(callee) && args.length === 1 && functionAt(skel, args[0][0])) return { where: null, ...expression(file, ...args[0], depth + 1, more) };
-    if (packaged && !names.bindingsOf(file).has(first)) {
+    // const app = require('fastify')(); app.signedIn is what app.decorate('signedIn', ...) has put there
+    if (packaged && !names.bindingsOf(file).has(first) && !(inHook && members.length && decoration(members.at(-1)))) {
       const known = packages({ ...packaged, name: packaged.name === '*' || packaged.name === null ? members[0] || packaged.name : packaged.name }, own);
       if (known === 'inner') return all(args.map(([a, b]) => expression(file, a, b, depth + 1, more)));
       // createMiddleware().middleware([auth]).server(async ({ next }) => ...)
