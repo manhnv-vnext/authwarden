@@ -5,6 +5,7 @@ import { RATE_LIMIT_SIGNALS } from '../apiAuthScanner.js';
 import { createJsGuards } from './jsGuards.js';
 import { createReporter } from './report.js';
 import { walkRouters, stateOf } from './routerTree.js';
+import { createRuns } from './jsRuns.js';
 
 /**
  * Hono and Koa: routers are objects that middleware and routes are added to, and that are mounted on
@@ -72,7 +73,7 @@ export function scanHonoKoa(files, ctx) {
   const all = [];
 
   const newNode = (file, kind, at, extra = {}) => {
-    const node = { file, kind, at, prefix: '', events: [], ordered: true, ...extra };
+    const node = { file, kind, at, home: { file, at }, prefix: '', events: [], ordered: true, ...extra };
     all.push(node);
     return node;
   };
@@ -146,15 +147,10 @@ export function scanHonoKoa(files, ctx) {
     const resolveEntry = (name, at) => info.named.filter(n => n.name === name && n.scope[0] < at && at < n.scope[1])
       .sort((a, b) => b.scope[0] - a.scope[0] || b.at - a.at)[0] || null;
     info.resolve = (name, at) => resolveEntry(name, at)?.node || null;
-    const conditional = (at) => {
-      const [open] = scopeOf(at);
-      return open > 0 && /\b(?:if\s*\([^{}]*\)|else)\s*$/.test(skel.slice(Math.max(0, open - 200), open));
-    };
-
     /** Adds the events of the calls chained at `end`; returns the node the chain ends on. */
     const readChain = (node, end) => {
       let current = node;
-      for (const call of chainFrom(skel, end).calls) current = readCall(file, current, call, conditional(call.at)) || current;
+      for (const call of chainFrom(skel, end).calls) current = readCall(file, current, call) || current;
       return current;
     };
     for (const [start, made] of [...info.byStart].sort((a, b) => a[0] - b[0])) {
@@ -192,7 +188,7 @@ export function scanHonoKoa(files, ctx) {
       const fn = value && (value.method ? methodAt : functionAt)(getSkeleton(value.file), value.from);
       if (!fn || value.file === file && fn.from <= at && at <= fn.to) return;
       const child = parameterNode(value.file, analyse(value.file), fn, index, node.kind);
-      if (child && child !== node) node.events.push({ type: 'mount', at: node.file === file ? at : 1e9 + at, prefix: '', child, guards: [], conditional: conditional(at) });
+      if (child && child !== node) node.events.push({ type: 'mount', at: node.file === file ? at : 1e9 + at, prefix: '', child, guards: [], pos: { file, at } });
     };
     info.readNamed();
     return info;
@@ -268,7 +264,7 @@ export function scanHonoKoa(files, ctx) {
   };
 
   /** Turns one call on a router into events. Returns the node later calls of the chain belong to. */
-  const readCall = (file, node, call, conditional) => {
+  const readCall = (file, node, call) => {
     const skel = getSkeleton(file);
     const code = getCode(file);
     const args = argsOf(skel, call.open);
@@ -279,7 +275,7 @@ export function scanHonoKoa(files, ctx) {
       const list = [...more, ...rest.slice(0, -1).filter(([a]) => !skel.startsWith('...', a)).map(guard)];
       const verdict = () => handler ? guards.handler(file, ...handler) : null;
       for (const method of methods) for (const p of paths) {
-        node.events.push({ type: 'route', at, method, path: p, line: lineAt(code, call.at), file, guards: list, verdict, handler });
+        node.events.push({ type: 'route', at, method, path: p, line: lineAt(code, call.at), file, guards: list, verdict, handler, pos: { file, at: call.at } });
       }
       node.lastPath = paths[0];
     };
@@ -289,7 +285,7 @@ export function scanHonoKoa(files, ctx) {
       if (target) {
         const child = wholeApp(nodeOf(file, args[args.length - 1][1], args[args.length - 1][1], 0, target[1]));
         if (child && child !== wholeApp(node)) {
-          if (!node.events.some(e => e.type === 'mount' && e.child === child)) node.events.push({ type: 'mount', at, prefix: '', child, whole: true, guards: args.slice(1, -1).map(guard), conditional });
+          if (!node.events.some(e => e.type === 'mount' && e.child === child)) node.events.push({ type: 'mount', at, prefix: '', child, whole: true, guards: args.slice(1, -1).map(guard), pos: { file, at: call.at } });
           return null;
         }
       }
@@ -308,15 +304,15 @@ export function scanHonoKoa(files, ctx) {
         const path = args.length ? pathAt(file, ...args[0]) : null;
         const unread = path === null && args.length > 1 && pathName(file, ...args[0]) !== null;
         for (const arg of path === null && !unread ? args : args.slice(1)) {
-          node.events.push({ type: 'use', at, guard: guard(arg), covers: unread ? () => null : path === null ? null : (p) => honoCovers(path, p), conditional });
+          node.events.push({ type: 'use', at, guard: guard(arg), covers: unread ? () => null : path === null ? null : (p) => honoCovers(path, p), pos: { file, at: call.at } });
         }
       } else if (call.name === 'route' && args.length === 2) {
         const child = wholeApp(nodeOf(file, ...args[1]));
         const prefix = pathAt(file, ...args[0]);
-        if (child && child !== wholeApp(node)) node.events.push({ type: 'mount', at, prefix: prefix ?? '', child, guards: [], conditional });
+        if (child && child !== wholeApp(node)) node.events.push({ type: 'mount', at, prefix: prefix ?? '', child, guards: [], pos: { file, at: call.at } });
       } else if (call.name === 'basePath') {
         const view = newNode(file, 'hono', at, { loose: true, parent: node });
-        node.events.push({ type: 'mount', at, prefix: args[0] ? pathAt(file, ...args[0]) ?? '' : '', child: view, guards: [] });
+        node.events.push({ type: 'mount', at, prefix: args[0] ? pathAt(file, ...args[0]) ?? '' : '', child: view, guards: [], pos: { file, at: call.at } });
         return view;
       }
       return null;
@@ -337,12 +333,12 @@ export function scanHonoKoa(files, ctx) {
       const before = [];
       for (const arg of paths ? args.slice(1) : args) {
         const mounted = koaChild(file, ...arg);
-        if (mounted) for (const p of paths || ['']) node.events.push({ type: 'mount', at, prefix: p + mounted.prefix, child: mounted.child, guards: [...before], conditional });
+        if (mounted) for (const p of paths || ['']) node.events.push({ type: 'mount', at, prefix: p + mounted.prefix, child: mounted.child, guards: [...before], pos: { file, at: call.at } });
         else if (/\.\s*routes\s*\(\s*\)$/.test(skel.slice(...arg))) continue; // a router that could not be found: it is no guard
         else {
           const g = guard(arg);
           before.push(g);
-          if (g.state !== 'open') node.events.push({ type: 'use', at, guard: g, covers: paths ? (p) => paths.some(x => koaCovers(x, p) === true) : null, conditional });
+          if (g.state !== 'open') node.events.push({ type: 'use', at, guard: g, covers: paths ? (p) => paths.some(x => koaCovers(x, p) === true) : null, pos: { file, at: call.at } });
         }
       }
     }
@@ -410,7 +406,7 @@ export function scanHonoKoa(files, ctx) {
       file, line: event.line, framework: koa ? 'Koa' : 'Hono', method: event.method, path, ...state, mutates: any, limited: limits || RATE_LIMIT_SIGNALS.some(s => s.test(getSkeleton(file))),
       fix: koa ? 'Add your authentication middleware before the handler, or router.use(requireAuth) before the route.' : "Add your authentication middleware before the handler, or app.use('/path/*', requireAuth) before the route."
     });
-  });
+  }, undefined, createRuns(sources));
   return findings;
 }
 

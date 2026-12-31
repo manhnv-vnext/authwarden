@@ -1,7 +1,10 @@
 import { getCode, getSkeleton, lineAt, isTestSource } from '../../utils/fileContext.js';
 import { JS_EXTS, argsOf, classesOf, closeOf, escapeRe, expressionEnd, functionAt, propertiesOf, property, relOf, skipSpace } from './jsSource.js';
+import { trustedName } from '../bodyJudge.js';
 import { createJsGuards, letsPast, methodsLeftOut, topLevelIfs, HARMLESS_NAME, AUTH_WORD } from './jsGuards.js';
 import { createReporter, joinUrl } from './report.js';
+import { underCondition } from './jsRuns.js';
+import { wayAround } from '../jsFlow.js';
 import { honoCovers } from './honoKoa.js';
 import { stateOf } from './routerTree.js';
 
@@ -139,7 +142,10 @@ export function scanNest(files, ctx) {
       const passed = new RegExp('\\breturn\\s+(?:\\(?\\s*(?:await\\s+)?|!!\\s*\\(?\\s*(?:await\\s+)?)super\\s*\\.\\s*canActivate|!\\s*\\(?\\s*(?:await\\s+)?super\\s*\\.\\s*canActivate|(?:^|[;{}])\\s*await\\s+super\\s*\\.\\s*canActivate').test(body);
       const kept = /\b(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*(?:\(?\s*await\s+)?\(?\s*(?:await\s+)?super\s*\.\s*canActivate/.exec(body);
       const used = kept && new RegExp(`\\breturn\\s+(?:\\(?\\s*)?${escapeRe(kept[1])}\\b|!\\s*${escapeRe(kept[1])}\\b`).test(body);
-      if ((passed || used) && !/\bcatch\s*(?:\([^)]*\)\s*)?\{[^{}]*\breturn\s+true\b/.test(body)) return plain('checked', rest);
+      if ((passed || used) && !/\bcatch\s*(?:\([^)]*\)\s*)?\{[^{}]*\breturn\s+true\b/.test(body)) {
+        const around = wayAround({ file, skel: body, code, base: from, goal: 'yes', project, given: metadata.names, callers: ['(?:request|req)\\.user'], trusted: new Set(['super.canActivate']) });
+        if (!around?.why) return plain('checked', rest);
+      }
       return plain('partly', { ...rest, why: `${cls.name} does not always pass on the answer of the guard it extends` });
     }
     // const valid = this.auth.validate(token); if (!valid) throw ...: a promise is always there
@@ -159,12 +165,17 @@ export function scanNest(files, ctx) {
       if (!compared) return plain('open');
       if (!/\.\s*(?:headers|cookies|header|get)\b/.test(body)) return plain('partly', { ...rest, why: `${cls.name} only looks at what the request says about itself` });
     }
-    if (judged.checked) return plain('checked', rest);
+    /** A check that counts, unless there is a way to `return true` for somebody unknown. */
+    const checkedUnless = () => {
+      const around = wayAround({ file, skel: body, code, base: from, goal: 'yes', project, given: metadata.names, callers: ['(?:request|req)\\.user'], trusted: trustedName(judged.helper) });
+      return around?.why ? plain('partly', { ...rest, why: `${cls.name} (${relOf(file)}:${lineAt(getCode(file), around.at)}) can answer yes without a caller being known` }) : plain('checked', rest);
+    };
+    if (judged.checked) return checkedUnless();
     // What it says about the caller; AuthException is only the name of an error
     const caller = CALLER.test(body.replace(/\b\w*(?:Exception|Error)\w*|\bmessages?\b/g, ' '));
     if (!refuses) return AUTHISH.test(cls.name) && /\breturn\b(?!\s+true)/.test(body) ? plain('partly', rest) : plain('open');
     // return Boolean(request.user), return this.auth.validate(request), if (!allowed) return false
-    if (caller && (AUTHISH.test(cls.name) || /\b(?:Unauthorized|Forbidden)\w*Exception\b/.test(code))) return plain('checked', rest);
+    if (caller && (AUTHISH.test(cls.name) || /\b(?:Unauthorized|Forbidden)\w*Exception\b/.test(code))) return checkedUnless();
     if (caller || AUTHISH.test(cls.name)) return plain('partly', rest);
     return asksElsewhere(file, cls, from, to) ? plain('other', rest) : plain('open');
   };
@@ -232,7 +243,7 @@ export function scanNest(files, ctx) {
     const requires = [];
     const keyOf = (open) => { const args = argsOf(skel, open); return args.length ? metadataKey(file, ...args[0]) : null; };
     const reads = []; // { name, key }
-    for (const m of body.matchAll(/(?:\b(?:const|let)\s+(\w+|\{[^}]*\})\s*(?::[^=;]+)?=\s*)?(?:await\s+)?(?:this\s*\.\s*)?(\w*[rR]eflector\w*\s*\.\s*(?:get\w*)|get\w*(?:Options|Metadata|Roles|Permissions)|is\w*(?:Public|Anonymous)\w*)\s*(?:<(?:[^<>()]|<[^<>]*>)*>\s*)?\(/g)) {
+    for (const m of body.matchAll(/(?:\b(?:const|let)\s+(\w+|\{[^}]*\})\s*(?::[^=;]+)?=\s*)?(?:await\s+)?(?:this\s*\.\s*)?(\w*[rR]eflector\w*\s*\??\.\s*(?:get\w*)|get\w*(?:Options|Metadata|Roles|Permissions)|is\w*(?:Public|Anonymous)\w*)\s*(?:<(?:[^<>()]|<[^<>]*>)*>\s*)?\(/g)) {
       const open = from + m.index + m[0].length - 1;
       let key = null;
       if (/eflector/.test(m[2])) key = keyOf(open);
@@ -301,6 +312,8 @@ export function scanNest(files, ctx) {
     if (HARMLESS_NAME.test(name) || /^(?:Optional|Throttler|CacheInterceptor|ClassSerializer|File|Files|AnyFiles|NoFiles)/.test(name)) return plain('open');
     // import { PoliciesGuard } from '@shop/api/guards': a file of the project that could not be found
     if (packaged && names.isInstalled(packaged.spec, '@nestjs/common') === false) return plain('other');
+    // AuthGuard(['jwt', 'anonymous']): passport takes the last one for everybody without a token
+    if (/['"`]anonymous['"`]/.test(text(file, from, to))) return plain('open');
     if (packaged && AUTH_WORD.test(`${packaged.spec} ${name}`)) return plain('checked');
     if (packaged && /^@nestjs\/(?!passport)/.test(packaged.spec)) return plain('open');
     return plain(guards.isAuthName(name) || AUTHISH.test(name) ? 'checked' : 'other');
@@ -429,7 +442,7 @@ export function scanNest(files, ctx) {
         };
       }
     }
-    for (const m of skel.matchAll(/\.\s*useGlobalGuards\s*\(/g)) for (const arg of argsOf(skel, m.index + m[0].length - 1)) app.guards.push(guardAt(file, arg, 'for the whole app'));
+    for (const m of skel.matchAll(/\.\s*useGlobalGuards\s*\(/g)) for (const arg of argsOf(skel, m.index + m[0].length - 1)) app.guards.push({ ...guardAt(file, arg, 'for the whole app'), conditional: underCondition(skel, m.index + m[0].indexOf('useGlobalGuards')) });
   };
 
   // A file that only sets the app up may import nothing but its type, from @nestjs/platform-express
@@ -453,7 +466,7 @@ export function scanNest(files, ctx) {
         const made = skel.slice(props.get('useFactory').from, props.get('useFactory').to).match(/\bnew\s+(?=[A-Z])/);
         if (made) guard = guardAt(file, [props.get('useFactory').from + made.index, props.get('useFactory').to], 'for the whole app');
       }
-      if (guard) into.forEach(a => a.guards.push({ ...guard, at: m.index, conditional: !app }));
+      if (guard) into.forEach(a => a.guards.push({ ...guard, at: m.index, conditional: !app || underCondition(skel, open) }));
     }
     // consumer.apply(AuthMiddleware).exclude('/health').forRoutes('*')
     for (const m of skel.matchAll(/(?<![\w$])\w+\s*\.\s*apply\s*\((?=[\s\S]{0,2000}?\.\s*forRoutes\s*\()/g)) {
@@ -647,6 +660,10 @@ export function scanNest(files, ctx) {
             // @CurrentUser() user: the caller, in a parameter
             const callers = [...there.slice(m.params[0], m.params[1]).matchAll(/@(\w*(?:User|Session|Auth|Account|Member|Viewer)\w*)\s*\([^()]*\)\s*(?:(?:private|readonly)\s+)*(\w+)/g)].map(x => x[2]);
             verdict = verdict || judgeMethod(where, owner, m, { more: callers });
+            // postEvent(@Headers('stripe-signature') signature) { await this.webhooks.handle(signature); }
+            const credential = [...getCode(where).slice(m.params[0], m.params[1]).matchAll(/@Headers\s*\(\s*['"`]([\w-]*(?:authorization|signature|api-?key|token|secret)[\w-]*)['"`]\s*\)\s*(\w+)/gi)]
+              .find(x => new RegExp(`[(,]\\s*${x[2]}\\s*[,)]`).test(there.slice(...m.body)));
+            if (credential && !verdict.checked && !verdict.doubt && !verdict.late && !verdict.floating) verdict = { ...verdict, doubt: `${credential[2]} (the header ${credential[1]}) is handed on, and whether it is verified could not be read` };
             return verdict;
           };
           if (resolver) {
