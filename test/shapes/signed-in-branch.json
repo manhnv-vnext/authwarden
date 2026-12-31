@@ -86,5 +86,109 @@
       "AUTH-002 HIGH MEDIUM",
       "AUTH-005 MEDIUM MEDIUM"
     ]
+  },
+  {
+    "name": "a refusal for signed-in callers of one kind",
+    "want": "unprotected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.post('/orders', async (req, res) => {",
+        "  if (req.user && !req.user.isAdmin) return res.status(403).end();",
+        "  res.json(await db.order.create({ data: req.body }));",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "the same after everybody else was refused",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.post('/orders', async (req, res) => {",
+        "  if (!req.user) return res.status(401).end();",
+        "  if (req.user && !req.user.isAdmin) return res.status(403).end();",
+        "  res.json(await db.order.create({ data: req.body }));",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders protected",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "only an admin gets the answer, a refusal follows",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.post('/orders', async (req, res) => {",
+        "  if (req.user && req.user.isAdmin) {",
+        "    return res.json(await db.order.create({ data: req.body }));",
+        "  }",
+        "  return res.status(401).end();",
+        "  res.json(await db.order.create({ data: req.body }));",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders protected",
+      "AUTH-005 MEDIUM MEDIUM",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "only an admin goes on, everybody else is refused in the else branch",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.post('/orders', async (req, res) => {",
+        "  if (req.user && req.user.isAdmin) {",
+        "    req.log.info('admin');",
+        "  } else {",
+        "    return res.status(401).end();",
+        "  }",
+        "  res.json(await db.order.create({ data: req.body }));",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders protected",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "a middleware that refuses signed-in callers who are blocked",
+    "want": "not protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const onlyActive = (req, res, next) => {",
+        "  if (req.user && !(req.user.isActive)) { return res.status(403).end(); }",
+        "  next();",
+        "};",
+        "app.post('/orders', onlyActive, async (req, res) => {",
+        "  res.json(await db.order.create({ data: req.body }));",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
   }
 ]

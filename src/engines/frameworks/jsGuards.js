@@ -1,5 +1,5 @@
 import { getCode, getSkeleton, lineAt, withText } from '../../utils/fileContext.js';
-import { AUTH_IDENT, askingNames, NON_ENFORCING, unlessPaths, patternBindings, credentialRecords } from '../authContext.js';
+import { AUTH_IDENT, askingNames, withoutSignedIn, NON_ENFORCING, unlessPaths, patternBindings, credentialRecords } from '../authContext.js';
 import { NOT_AUTH_MIDDLEWARE } from '../apiAuthScanner.js';
 import { createBodyJudge } from '../bodyJudge.js';
 import { helperAuth, firstWrite } from '../helperAuth.js';
@@ -568,6 +568,9 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     for (const m of skel.slice(from, to).matchAll(LOGGED)) said = said.slice(0, m.index) + blanked(m[0]) + said.slice(m.index + m[0].length);
     // It hands the request to something else, or answers it
     if (last === -1 && paramsOf(skel, fn).length > 1) return { state: 'other' };
+    // if (ctx.user && ctx.user.blocked) { ctx.status = 403; return; }: a guest never gets in there
+    const guest = withoutSignedIn(skel.slice(from, to));
+    if (guest !== skel.slice(from, to)) said = said.split('').map((c, i) => (guest[i] === skel[from + i] ? c : guest[i])).join('');
     if (REFUSES.test(said.slice(0, before)) && CALLER.test(skel.slice(from, from + before))) return { state: 'partly', covers };
     // It answers "not signed in" to somebody, on grounds that could not be read
     if (/\bUNAUTHORIZED\b|\bUnauthorized\w*\s*\(|\bstatus\w*\s*[(:=]\s*401\b/.test(said.slice(0, before))) return { state: 'partly', covers };

@@ -320,6 +320,37 @@ function loadsChosenUser(skel) {
   }));
 }
 
+/** if (req.user) {, if (session?.user) {, if (await getUser()) is not read: only names that hold the caller or a credential. */
+export const IF_SIGNED_IN = /(?<![\w$.])(?<!\belse\s+)if\s*\(\s*(?:!!\s*)?(?:[\w$]+\s*\??\.\s*)*(?:(?:current|auth|logged_?in|session)?_?(?:user|session|viewer|account|member)(?:_?id)?|(?:access|auth|bearer|session|id)?_?token|auth_?header|authorization|is_?(?:authenticated|logged_?in|signed_?in)(?:\s*\(\s*\))?)(\s*&&(?:[^|{};()]|\((?:[^|{};()]|\([^|{};()]*\))*\))*)?\s*\)\s*/gi;
+
+/**
+ * if (req.user) { if (!req.user.isAdmin) return res.status(403).end(); } goOn();
+ * What is refused in there is refused to people who have signed in; everybody else goes past it. Such a branch is
+ * emptied, same length, up to its last `return`, so that a refusal that follows it still counts.
+ */
+export function withoutSignedIn(skel) {
+  let out = skel;
+  for (const m of skel.matchAll(IF_SIGNED_IN)) {
+    const open = m.index + m[0].length;
+    // if (user && !user.isAdmin) reads if (user): what else is asked is asked of somebody who has signed in
+    if (m[1]) { const at = m.index + m[0].indexOf(m[1]); out = out.slice(0, at) + m[1].replace(/[^\n]/g, ' ') + out.slice(at + m[1].length); }
+    if (skel[open] !== '{') {
+      // if (req.user && req.user.blocked) return res.status(403).end();
+      if (m[1] && /^(?:return|throw)\b/.test(skel.slice(open, open + 7))) { const end = open + skel.slice(open).search(/;|\n|$/); out = out.slice(0, open) + skel.slice(open, end).replace(/[^\n]/g, ' ') + out.slice(end); }
+      continue;
+    }
+    const close = balancedRange(skel, open, skel.length)[1];
+    if (close <= open || !(m[1] || /\bif\s*\(/.test(skel.slice(open, close)))) continue;
+    let depth = 0;
+    let last = 0;
+    for (let i = open + 1; i < close; i++) if ('({['.includes(skel[i])) depth++; else if (')}]'.includes(skel[i])) depth--; else if (!depth && /^\breturn\b/.test(skel.slice(i, i + 7)) && !/[\w$.]/.test(skel[i - 1]) && !/\bif\s*\([^;{}]*\)\s*$/.test(skel.slice(open, i))) last = i;
+    const inner = skel.slice(open + 1, close).replace(/[^\n]/g, ' ');
+    const at = last ? last - open - 1 : 0;
+    out = out.slice(0, open + 1) + (last ? `${inner.slice(0, at)}return${inner.slice(at + 6)}` : inner) + out.slice(close);
+  }
+  return out;
+}
+
 /**
  * True when a function body enforces auth:
  *  - it calls something that rejects on its own (not inside a try/catch that swallows the error), or
@@ -335,7 +366,8 @@ function loadsChosenUser(skel) {
 export function bodyEnforces(source, codeText = source, extraAuth = null, options = {}) {
   if (hasEnforcingCall(source, options) || Boolean(extraAuth && extraAuth.test(source))) return true;
   // req.user = users[req.params.id] is the record that the caller asked for, not the caller
-  const skel = loadsChosenUser(source) ? source.replace(/\b(req|request)\.user\b/g, '$1.____') : source;
+  const asked = withoutSignedIn(source);
+  const skel = loadsChosenUser(asked) ? asked.replace(/\b(req|request)\.user\b/g, '$1.____') : asked;
   const vars = new Set([...identityVariables(skel), ...(options.identities || [])]);
   const names = [...vars].map(v => v.replace(/\$/g, '\\$'));
   const subject = '(?:' + [
@@ -359,6 +391,7 @@ export function bodyEnforces(source, codeText = source, extraAuth = null, option
   const credentialCompared = (condCode) => CREDENTIAL_REF.test(condCode) && /!==?|===?/.test(condCode) && !/===?\s*(?:null|undefined)\b/.test(condCode);
 
   const positive = new RegExp(subject);
+  const alone = new RegExp(`^\\s*(?:!!\\s*)?${subject}(?:\\s*\\??\\.\\s*[\\w$]+)*\\s*$`);
   const rejects = options.stops || STRONG_REJECTION;
   for (const m of skel.matchAll(/\bif\s*\(/g)) {
     const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
@@ -376,7 +409,8 @@ export function bodyEnforces(source, codeText = source, extraAuth = null, option
       continue;
     }
     // Positive form from the docs: if (req.auth) return data; return 401   |   if (session) {...} else { 401 }
-    if (!positive.test(condSkel) || /&&|\|\|/.test(condSkel)) continue;
+    // if (user && user.isAdmin) return data; return 401: a guest is refused by the first part alone
+    if (!positive.test(condSkel) || condSkel.includes('||') || (condSkel.includes('&&') && !alone.test(condSkel.slice(1, -1).split('&&')[0]))) continue;
     let r = consEnd;
     while (/\s/.test(skel[r] || '')) r++;
     if (/^else\b/.test(skel.slice(r, r + 5))) {

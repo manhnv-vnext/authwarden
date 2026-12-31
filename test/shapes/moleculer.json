@@ -1,0 +1,427 @@
+[
+  {
+    "name": "Moleculer: a gateway without authorization",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"moleculer\": \"^0.14.0\", \"moleculer-web\": \"^0.10.0\" } }"
+      ],
+      "services/api.service.js": [
+        "const ApiGateway = require('moleculer-web');",
+        "const { UnAuthorizedError } = ApiGateway.Errors;",
+        "module.exports = {",
+        "  name: 'api',",
+        "  mixins: [ApiGateway],",
+        "  settings: {",
+        "    routes: [{",
+        "      path: '/api',",
+        "      autoAliases: true,",
+        "    }],",
+        "  },",
+        "  methods: {",
+        "  },",
+        "};"
+      ],
+      "services/orders.service.js": [
+        "module.exports = {",
+        "  name: 'orders',",
+        "  actions: {",
+        "    create: {",
+        "      rest: 'POST /',",
+        "      async handler(ctx) {",
+        "        return this.adapter.insert(ctx.params);",
+        "      },",
+        "    },",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Moleculer: authorize() that throws",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"moleculer\": \"^0.14.0\", \"moleculer-web\": \"^0.10.0\" } }"
+      ],
+      "services/api.service.js": [
+        "const ApiGateway = require('moleculer-web');",
+        "const { UnAuthorizedError } = ApiGateway.Errors;",
+        "module.exports = {",
+        "  name: 'api',",
+        "  mixins: [ApiGateway],",
+        "  settings: {",
+        "    routes: [{",
+        "      path: '/api',",
+        "      authorization: true,",
+        "      autoAliases: true,",
+        "    }],",
+        "  },",
+        "  methods: {",
+        "    async authorize(ctx, route, req) {",
+        "      const user = await ctx.call('users.resolveToken', { token: req.headers.authorization });",
+        "      if (!user) throw new UnAuthorizedError();",
+        "      ctx.meta.user = user;",
+        "    },",
+        "  },",
+        "};"
+      ],
+      "services/orders.service.js": [
+        "module.exports = {",
+        "  name: 'orders',",
+        "  actions: {",
+        "    create: {",
+        "      rest: 'POST /',",
+        "      async handler(ctx) {",
+        "        return this.adapter.insert(ctx.params);",
+        "      },",
+        "    },",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Moleculer: authorize() that is not turned on",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"moleculer\": \"^0.14.0\", \"moleculer-web\": \"^0.10.0\" } }"
+      ],
+      "services/api.service.js": [
+        "const ApiGateway = require('moleculer-web');",
+        "const { UnAuthorizedError } = ApiGateway.Errors;",
+        "module.exports = {",
+        "  name: 'api',",
+        "  mixins: [ApiGateway],",
+        "  settings: {",
+        "    routes: [{",
+        "      path: '/api',",
+        "      authorization: false,",
+        "      autoAliases: true,",
+        "    }],",
+        "  },",
+        "  methods: {",
+        "    async authorize(ctx, route, req) {",
+        "      const user = await ctx.call('users.resolveToken', { token: req.headers.authorization });",
+        "      if (!user) throw new UnAuthorizedError();",
+        "      ctx.meta.user = user;",
+        "    },",
+        "  },",
+        "};"
+      ],
+      "services/orders.service.js": [
+        "module.exports = {",
+        "  name: 'orders',",
+        "  actions: {",
+        "    create: {",
+        "      rest: 'POST /',",
+        "      async handler(ctx) {",
+        "        return this.adapter.insert(ctx.params);",
+        "      },",
+        "    },",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Moleculer: authorize() asks for the action, which wants a user",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"moleculer\": \"^0.14.0\", \"moleculer-web\": \"^0.10.0\" } }"
+      ],
+      "services/api.service.js": [
+        "const ApiGateway = require('moleculer-web');",
+        "const { UnAuthorizedError } = ApiGateway.Errors;",
+        "module.exports = {",
+        "  name: 'api',",
+        "  mixins: [ApiGateway],",
+        "  settings: {",
+        "    routes: [{",
+        "      path: '/api',",
+        "      authorization: true,",
+        "      autoAliases: true,",
+        "    }],",
+        "  },",
+        "  methods: {",
+        "    async authorize(ctx, route, req) {",
+        "      let user;",
+        "      if (req.headers.authorization) user = await ctx.call('users.resolveToken', { token: req.headers.authorization });",
+        "      if (req.$action.auth === 'required' && !user) throw new UnAuthorizedError();",
+        "    },",
+        "  },",
+        "};"
+      ],
+      "services/orders.service.js": [
+        "module.exports = {",
+        "  name: 'orders',",
+        "  actions: {",
+        "    create: {",
+        "      rest: 'POST /',",
+        "      auth: 'required',",
+        "      async handler(ctx) {",
+        "        return this.adapter.insert(ctx.params);",
+        "      },",
+        "    },",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Moleculer: authorize() asks for the action, which wants nobody",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"moleculer\": \"^0.14.0\", \"moleculer-web\": \"^0.10.0\" } }"
+      ],
+      "services/api.service.js": [
+        "const ApiGateway = require('moleculer-web');",
+        "const { UnAuthorizedError } = ApiGateway.Errors;",
+        "module.exports = {",
+        "  name: 'api',",
+        "  mixins: [ApiGateway],",
+        "  settings: {",
+        "    routes: [{",
+        "      path: '/api',",
+        "      authorization: true,",
+        "      autoAliases: true,",
+        "    }],",
+        "  },",
+        "  methods: {",
+        "    async authorize(ctx, route, req) {",
+        "      let user;",
+        "      if (req.headers.authorization) user = await ctx.call('users.resolveToken', { token: req.headers.authorization });",
+        "      if (req.$action.auth === 'required' && !user) throw new UnAuthorizedError();",
+        "    },",
+        "  },",
+        "};"
+      ],
+      "services/orders.service.js": [
+        "module.exports = {",
+        "  name: 'orders',",
+        "  actions: {",
+        "    create: {",
+        "      rest: 'POST /',",
+        "      async handler(ctx) {",
+        "        return this.adapter.insert(ctx.params);",
+        "      },",
+        "    },",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Moleculer: authenticate() that lets guests in",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"moleculer\": \"^0.14.0\", \"moleculer-web\": \"^0.10.0\" } }"
+      ],
+      "services/api.service.js": [
+        "const ApiGateway = require('moleculer-web');",
+        "const { UnAuthorizedError } = ApiGateway.Errors;",
+        "module.exports = {",
+        "  name: 'api',",
+        "  mixins: [ApiGateway],",
+        "  settings: {",
+        "    routes: [{",
+        "      path: '/api',",
+        "      authentication: true,",
+        "      autoAliases: true,",
+        "    }],",
+        "  },",
+        "  methods: {",
+        "    async authenticate(ctx, route, req) {",
+        "      const token = req.headers.authorization;",
+        "      if (!token) return null;",
+        "      return ctx.call('users.resolveToken', { token });",
+        "    },",
+        "  },",
+        "};"
+      ],
+      "services/orders.service.js": [
+        "module.exports = {",
+        "  name: 'orders',",
+        "  actions: {",
+        "    create: {",
+        "      rest: 'POST /',",
+        "      async handler(ctx) {",
+        "        return this.adapter.insert(ctx.params);",
+        "      },",
+        "    },",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Moleculer: the action asks for the caller",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"moleculer\": \"^0.14.0\", \"moleculer-web\": \"^0.10.0\" } }"
+      ],
+      "services/api.service.js": [
+        "const ApiGateway = require('moleculer-web');",
+        "const { UnAuthorizedError } = ApiGateway.Errors;",
+        "module.exports = {",
+        "  name: 'api',",
+        "  mixins: [ApiGateway],",
+        "  settings: {",
+        "    routes: [{",
+        "      path: '/api',",
+        "      authentication: true,",
+        "      autoAliases: true,",
+        "    }],",
+        "  },",
+        "  methods: {",
+        "    async authenticate(ctx, route, req) {",
+        "      const token = req.headers.authorization;",
+        "      if (!token) return null;",
+        "      return ctx.call('users.resolveToken', { token });",
+        "    },",
+        "  },",
+        "};"
+      ],
+      "services/orders.service.js": [
+        "module.exports = {",
+        "  name: 'orders',",
+        "  actions: {",
+        "    create: {",
+        "      rest: 'POST /',",
+        "      async handler(ctx) {",
+        "        if (!ctx.meta.user) throw new Error('Unauthorized');",
+        "        return this.adapter.insert(ctx.params);",
+        "      },",
+        "    },",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Moleculer: an alias that is written out",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"moleculer\": \"^0.14.0\", \"moleculer-web\": \"^0.10.0\" } }"
+      ],
+      "services/api.service.js": [
+        "const ApiGateway = require('moleculer-web');",
+        "const { UnAuthorizedError } = ApiGateway.Errors;",
+        "module.exports = {",
+        "  name: 'api',",
+        "  mixins: [ApiGateway],",
+        "  settings: {",
+        "    routes: [{",
+        "      path: '/api',",
+        "      authorization: true,",
+        "      aliases: { 'POST orders': 'orders.create' },",
+        "    }],",
+        "  },",
+        "  methods: {",
+        "    async authorize(ctx, route, req) {",
+        "      const user = await ctx.call('users.resolveToken', { token: req.headers.authorization });",
+        "      if (!user) throw new UnAuthorizedError();",
+        "      ctx.meta.user = user;",
+        "    },",
+        "  },",
+        "};"
+      ],
+      "services/orders.service.js": [
+        "module.exports = {",
+        "  name: 'orders',",
+        "  actions: {",
+        "    create: {",
+        "      rest: 'POST /',",
+        "      async handler(ctx) {",
+        "        return this.adapter.insert(ctx.params);",
+        "      },",
+        "    },",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Moleculer: an action that is not published",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"moleculer\": \"^0.14.0\", \"moleculer-web\": \"^0.10.0\" } }"
+      ],
+      "services/api.service.js": [
+        "const ApiGateway = require('moleculer-web');",
+        "const { UnAuthorizedError } = ApiGateway.Errors;",
+        "module.exports = {",
+        "  name: 'api',",
+        "  mixins: [ApiGateway],",
+        "  settings: {",
+        "    routes: [{",
+        "      path: '/api',",
+        "      authorization: true,",
+        "      aliases: {",
+        "        'POST hook'(req, res) { res.end('ok'); },",
+        "      },",
+        "    }],",
+        "  },",
+        "  methods: {",
+        "    async authorize(ctx, route, req) {",
+        "      const user = await ctx.call('users.resolveToken', { token: req.headers.authorization });",
+        "      if (!user) throw new UnAuthorizedError();",
+        "      ctx.meta.user = user;",
+        "    },",
+        "  },",
+        "};"
+      ],
+      "services/orders.service.js": [
+        "module.exports = {",
+        "  name: 'orders',",
+        "  actions: {",
+        "    create: {",
+        "      rest: 'POST /',",
+        "      async handler(ctx) {",
+        "        return this.adapter.insert(ctx.params);",
+        "      },",
+        "    },",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/hook protected"
+    ]
+  }
+]

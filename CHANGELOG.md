@@ -5,6 +5,7 @@
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
 ### Added
+- Egg, Feathers and Moleculer: routes, middlewares by file name, service hooks, and the gateway's authorize() judged for each action.
 - Sails: routes, policies, controllers, standalone actions and blueprint routes.
 - CakePHP 2 to 5: scopes, prefixes, plugins, resources and fallbacks, judged by the Auth and Authentication components.
 - Yii 2 controllers and REST rules, and the access rules of HumHub and Craft CMS.
@@ -103,6 +104,7 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- JavaScript: `if (req.user && req.user.blocked) return 403` is no check on guests; `if (req.user && req.user.isAdmin) return data; return 401` is one.
 - JavaScript: a refusal inside of `if (req.user) { ... }` only meets callers who have signed in, and no longer makes the route `protected`.
 - PHP: a property declared as `= null` is no longer taken to be null when the action runs, which made code after `if ($this->space === null) throw ...` look unreachable.
 - A library packed into one file next to longer readable lines is recognised as such. A scan of Vikunja took 7 minutes and takes 3 seconds.

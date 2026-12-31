@@ -94,6 +94,20 @@ export function withText(file, edit) {
   return made;
 }
 
+/**
+ * The same file with pieces replaced: [[from, to, text], ...], in any length, by their place in the skeleton.
+ * Code and skeleton stay in step, which withText() cannot promise for an edit that changes the length.
+ */
+export function withPieces(file, pieces) {
+  const sorted = [...pieces].sort((a, b) => a[0] - b[0]);
+  return withText(file, (t) => {
+    let out = '';
+    let at = 0;
+    for (const [from, to, text] of sorted) if (from >= at) { out += t.slice(at, from) + text; at = to; }
+    return out + t.slice(at);
+  });
+}
+
 /** Source with comments blanked. Same length as the raw content. */
 export function getCode(file) {
   return getMasked(file).code;

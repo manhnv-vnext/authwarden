@@ -1,4 +1,4 @@
-import { getCode, getSkeleton, isTestSource, lineAt, readText, withText } from '../../utils/fileContext.js';
+import { getCode, getSkeleton, isTestSource, lineAt, readText, withPieces } from '../../utils/fileContext.js';
 import { firstWrite } from '../helperAuth.js';
 import { JS_EXTS, argsOf, escapeRe, functionAt, literalAt, methodAt, paramsOf, propertiesOf, relOf, skipSpace } from './jsSource.js';
 import { createJsGuards } from './jsGuards.js';
@@ -48,7 +48,7 @@ export function scanSails(files, ctx) {
     /** req.me is who signed in; read as req.user, which is known. Lines stay where they are. */
     const plain = new Map();
     const readable = (file) => {
-      if (!plain.has(file)) plain.set(file, /\breq\s*\??\.\s*me\b/.test(getSkeleton(file) || '') ? withText(file, (t) => t.replace(/\b(req\s*\??\.\s*)me\b/g, '$1user')) : file);
+      if (!plain.has(file)) plain.set(file, /\breq\s*\??\.\s*me\b/.test(getSkeleton(file) || '') ? withPieces(file, [...getSkeleton(file).matchAll(/\breq\s*\??\.\s*me\b/g)].map(m => [m.index + m[0].length - 2, m.index + m[0].length, 'user'])) : file);
       return plain.get(file);
     };
 
@@ -90,8 +90,8 @@ export function scanSails(files, ctx) {
       const fn = functionAt(skel, from);
       const next = fn && paramsOf(skel, fn)[2];
       if (!next || next === 'next' || !/^[\w$]+$/.test(next)) return guards.argument(file, from, to, { more: CALLERS });
-      const range = [fn.params[0], fn.to + 1];
-      const made = withText(file, (t) => t.slice(0, range[0]) + t.slice(...range).replace(new RegExp(`(?<![\\w$.])${escapeRe(next)}(?![\\w$])`, 'g'), 'next') + t.slice(range[1]));
+      const places = [...skel.slice(fn.params[0], fn.to + 1).matchAll(new RegExp(`(?<![\\w$.])${escapeRe(next)}(?![\\w$])`, 'g'))].map(m => fn.params[0] + m.index);
+      const made = withPieces(file, places.map(at => [at, at + next.length, 'next']));
       return guards.argument(made, from, functionAt(getSkeleton(made), from).to + 1, { more: CALLERS });
     };
     const policies = new Map();

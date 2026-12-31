@@ -1,31 +1,7 @@
 import { hollowGuards } from './hollowGuards.js';
-import { balancedRange, lineAt } from '../utils/fileContext.js';
-import { bodyEnforces, swallowingTries } from './authContext.js';
+import { lineAt } from '../utils/fileContext.js';
+import { IF_SIGNED_IN, bodyEnforces, swallowingTries, withoutSignedIn } from './authContext.js';
 import { helperAuth, firstWrite } from './helperAuth.js';
-
-/** if (req.user) {, if (session?.user) {, if (await getUser()) is not read: only names that hold the caller or a credential. */
-const IF_SIGNED_IN = /(?<![\w$.])(?<!\belse\s+)if\s*\(\s*(?:!!\s*)?(?:[\w$]+\s*\??\.\s*)*(?:(?:current|auth|logged_?in|session)?_?(?:user|session|viewer|account|member)(?:_?id)?|(?:access|auth|bearer|session|id)?_?token|auth_?header|authorization|is_?(?:authenticated|logged_?in|signed_?in)(?:\s*\(\s*\))?)\s*\)\s*(?=\{)/gi;
-
-/**
- * if (req.user) { if (!req.user.isAdmin) return res.status(403).end(); } goOn();
- * What is refused in there is refused to people who have signed in; everybody else goes past it. Such a branch is
- * emptied, same length, up to its last `return`, so that a refusal that follows it still counts.
- */
-function withoutSignedIn(skel) {
-  let out = skel;
-  for (const m of skel.matchAll(IF_SIGNED_IN)) {
-    const open = m.index + m[0].length;
-    const close = balancedRange(skel, open, skel.length)[1];
-    if (close <= open || !/\bif\s*\(/.test(skel.slice(open, close))) continue;
-    let depth = 0;
-    let last = 0;
-    for (let i = open + 1; i < close; i++) if ('({['.includes(skel[i])) depth++; else if (')}]'.includes(skel[i])) depth--; else if (!depth && /^\breturn\b/.test(skel.slice(i, i + 7)) && !/[\w$.]/.test(skel[i - 1]) && !/\bif\s*\([^;{}]*\)\s*$/.test(skel.slice(open, i))) last = i;
-    const inner = skel.slice(open + 1, close).replace(/[^\n]/g, ' ');
-    const at = last ? last - open - 1 : 0;
-    out = out.slice(0, open + 1) + (last ? `${inner.slice(0, at)}return${inner.slice(at + 6)}` : inner) + out.slice(close);
-  }
-  return out;
-}
 
 /**
  * Judges the body of a JavaScript / TypeScript handler or middleware: does it turn every caller

@@ -69,6 +69,8 @@ export function propertiesOf(skel, code, open) {
     else {
       const method = text.match(/^(?:async\s+)?(?:\*\s*)?([A-Za-z_$][\w$]*)\s*(?:<[^(]*>\s*)?\(/);
       if (method) out.push({ key: method[1], from: a, to: b, at: a, method: true });
+      // 'GET /hi'(req, res) { ... }
+      else if (/^(['"])\s*\1\s*\(/.test(text)) out.push({ key: code.slice(a + 1, skel.indexOf(text[0], a + 1)), from: a + text.search(/\s*\(/), to: b, at: a, method: true });
       else if (/^[A-Za-z_$][\w$]*$/.test(text)) out.push({ key: text, from: a, to: b, at: a, method: false });
     }
   }
