@@ -20,6 +20,7 @@ const UNSURE_ACTION = /^(?:not|hasIpAddress|hasVariable)$/;
 const MATCHERS = 'requestMatchers|antMatchers|mvcMatchers|regexMatchers|pathMatchers|anyRequest|anyExchange';
 const RULES = new RegExp(`\\b(?:${MATCHERS}|permitAll)\\b|(?<![\\w.])authorize\\s*\\(`);
 const LOWEST = 2147483647;
+const MOST = 5000; // rules of one chain, with those of the helpers it calls
 
 /** String constants declared in a Java / Kotlin file: NAME -> [values]. */
 function stringConstants(code, globalConstants) {
@@ -172,7 +173,8 @@ function eventsOf(place, helpers, depth = 0) {
     if (!fits.length || /\b(?:void|fun|\w+(?:<[^;(){}]*>)?)\s+$/.test(skeleton.slice(Math.max(from, m.index - 60), m.index)) && !/\breturn\s+$/.test(skeleton.slice(Math.max(from, m.index - 60), m.index))) continue;
     if (fits.length > 1) { add(m.index, { patterns: [], methods: null, unresolved: true, action: 'unsure' }); continue; }
     fits[0].used = true;
-    const inner = eventsOf(fits[0], helpers, depth + 1);
+    const inner = (fits[0].read ||= eventsOf(fits[0], helpers, depth + 1));
+    if (events.length + inner.events.length > MOST) { add(m.index, { patterns: [], methods: null, unresolved: true, action: 'unsure' }); break; }
     scopes.push(...inner.scopes);
     for (const e of inner.events) { const { at, sometimes, ...event } = e; add(m.index, event); if (sometimes) events[events.length - 1].sometimes = true; }
   }
