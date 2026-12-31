@@ -1,0 +1,1639 @@
+[
+  {
+    "name": "no filter",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected"
+    ]
+  },
+  {
+    "name": "a rule for '@'",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return [",
+        "            'access' => [",
+        "                'class' => AccessControl::class,",
+        "                'rules' => [",
+        "                    ['allow' => true, 'roles' => ['@']],",
+        "                ],",
+        "            ],",
+        "            'verbs' => ['class' => VerbFilter::class, 'actions' => ['delete' => ['POST']]],",
+        "        ];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete protected"
+    ]
+  },
+  {
+    "name": "a rule for '@' on another action, nothing for this one",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return [",
+        "            'access' => [",
+        "                'class' => AccessControl::class,",
+        "                'rules' => [",
+        "                    ['allow' => true, 'actions' => ['index'], 'roles' => ['@']],",
+        "                ],",
+        "            ],",
+        "            'verbs' => ['class' => VerbFilter::class, 'actions' => ['delete' => ['POST']]],",
+        "        ];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete protected"
+    ]
+  },
+  {
+    "name": "only names another action",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return [",
+        "            'access' => [",
+        "                'class' => AccessControl::class,",
+        "                'only' => ['create'],",
+        "                'rules' => [",
+        "                    ['allow' => true, 'roles' => ['@']],",
+        "                ],",
+        "            ],",
+        "            'verbs' => ['class' => VerbFilter::class, 'actions' => ['delete' => ['POST']]],",
+        "        ];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "the action is left out with except",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return [",
+        "            'access' => [",
+        "                'class' => AccessControl::class,",
+        "                'except' => ['index', 'delete'],",
+        "                'rules' => [",
+        "                    ['allow' => true, 'roles' => ['@']],",
+        "                ],",
+        "            ],",
+        "            'verbs' => ['class' => VerbFilter::class, 'actions' => ['delete' => ['POST']]],",
+        "        ];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "a rule for '?' before the one for '@'",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return [",
+        "            'access' => [",
+        "                'class' => AccessControl::class,",
+        "                'rules' => [",
+        "                    ['allow' => true, 'roles' => ['?', '@']],",
+        "                    ['allow' => true, 'roles' => ['@']],",
+        "                ],",
+        "            ],",
+        "            'verbs' => ['class' => VerbFilter::class, 'actions' => ['delete' => ['POST']]],",
+        "        ];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "a rule without roles lets everybody in",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return [",
+        "            'access' => [",
+        "                'class' => AccessControl::class,",
+        "                'rules' => [",
+        "                    ['allow' => true, 'actions' => ['delete']],",
+        "                ],",
+        "            ],",
+        "            'verbs' => ['class' => VerbFilter::class, 'actions' => ['delete' => ['POST']]],",
+        "        ];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "a deny rule for guests first",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return [",
+        "            'access' => [",
+        "                'class' => AccessControl::class,",
+        "                'rules' => [",
+        "                    ['allow' => false, 'roles' => ['?']],",
+        "                    ['allow' => true],",
+        "                ],",
+        "            ],",
+        "            'verbs' => ['class' => VerbFilter::class, 'actions' => ['delete' => ['POST']]],",
+        "        ];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete protected"
+    ]
+  },
+  {
+    "name": "a rule with a matchCallback",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return [",
+        "            'access' => [",
+        "                'class' => AccessControl::class,",
+        "                'rules' => [",
+        "                    ['allow' => true, 'matchCallback' => function ($rule, $action) { return Yii::$app->params['open']; }],",
+        "                ],",
+        "            ],",
+        "            'verbs' => ['class' => VerbFilter::class, 'actions' => ['delete' => ['POST']]],",
+        "        ];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "only the verbs are filtered",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return ['verbs' => ['class' => VerbFilter::class, 'actions' => ['delete' => ['POST']]]];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "ActiveController without an authenticator",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends \\yii\\rest\\ActiveController",
+        "{",
+        "    public $modelClass = 'app\\models\\Order';",
+        "",
+        "    public function actions()",
+        "    {",
+        "        $actions = parent::actions();",
+        "        unset($actions['index'], $actions['view'], $actions['update'], $actions['delete']);",
+        "        return $actions;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/create unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "ActiveController with a bearer token",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends \\yii\\rest\\ActiveController",
+        "{",
+        "    public $modelClass = 'app\\models\\Order';",
+        "",
+        "    public function behaviors()",
+        "    {",
+        "        $behaviors = parent::behaviors();",
+        "        $behaviors['authenticator'] = [",
+        "            'class' => HttpBearerAuth::class,",
+        "        ];",
+        "        return $behaviors;",
+        "    }",
+        "",
+        "    public function actions()",
+        "    {",
+        "        $actions = parent::actions();",
+        "        unset($actions['index'], $actions['view'], $actions['update'], $actions['delete']);",
+        "        return $actions;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/create protected"
+    ]
+  },
+  {
+    "name": "authenticator with except added afterwards",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends \\yii\\rest\\ActiveController",
+        "{",
+        "    public $modelClass = 'app\\models\\Order';",
+        "",
+        "    public function behaviors()",
+        "    {",
+        "        $behaviors = parent::behaviors();",
+        "        $behaviors['authenticator']['class'] = HttpBearerAuth::class;",
+        "        $behaviors['authenticator'] = ['class' => HttpBearerAuth::class];",
+        "        $behaviors['authenticator']['except'] = ['create'];",
+        "        return $behaviors;",
+        "    }",
+        "",
+        "    public function actions()",
+        "    {",
+        "        $actions = parent::actions();",
+        "        unset($actions['index'], $actions['view'], $actions['update'], $actions['delete']);",
+        "        return $actions;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/create unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "authenticator that is optional",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends \\yii\\rest\\ActiveController",
+        "{",
+        "    public $modelClass = 'app\\models\\Order';",
+        "",
+        "    public function behaviors()",
+        "    {",
+        "        return ArrayHelper::merge(parent::behaviors(), ['authenticator' => ['class' => HttpBearerAuth::class, 'optional' => ['*']]]);",
+        "    }",
+        "",
+        "    public function actions()",
+        "    {",
+        "        $actions = parent::actions();",
+        "        unset($actions['index'], $actions['view'], $actions['update'], $actions['delete']);",
+        "        return $actions;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/create unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CompositeAuth without methods",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends \\yii\\rest\\ActiveController",
+        "{",
+        "    public $modelClass = 'app\\models\\Order';",
+        "",
+        "    public function behaviors()",
+        "    {",
+        "        return array_merge(parent::behaviors(), ['authenticator' => ['class' => CompositeAuth::class]]);",
+        "    }",
+        "",
+        "    public function actions()",
+        "    {",
+        "        $actions = parent::actions();",
+        "        unset($actions['index'], $actions['view'], $actions['update'], $actions['delete']);",
+        "        return $actions;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/create unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CompositeAuth with methods",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends \\yii\\rest\\ActiveController",
+        "{",
+        "    public $modelClass = 'app\\models\\Order';",
+        "",
+        "    public function behaviors()",
+        "    {",
+        "        return array_merge(parent::behaviors(), ['authenticator' => ['class' => CompositeAuth::class, 'authMethods' => [HttpBearerAuth::class]]]);",
+        "    }",
+        "",
+        "    public function actions()",
+        "    {",
+        "        $actions = parent::actions();",
+        "        unset($actions['index'], $actions['view'], $actions['update'], $actions['delete']);",
+        "        return $actions;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/create protected"
+    ]
+  },
+  {
+    "name": "the filter is in the parent class",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends \\app\\components\\BaseController",
+        "{",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ],
+      "components/BaseController.php": [
+        "<?php",
+        "namespace app\\components;",
+        "use yii\\filters\\AccessControl;",
+        "",
+        "abstract class BaseController extends \\yii\\web\\Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return ['access' => ['class' => AccessControl::class, 'rules' => [['allow' => true, 'roles' => ['@']]]]];",
+        "    }",
+        "",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete protected"
+    ]
+  },
+  {
+    "name": "behaviors() without those of the parent",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends \\app\\components\\BaseController",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return ['verbs' => ['class' => VerbFilter::class, 'actions' => ['delete' => ['POST']]]];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ],
+      "components/BaseController.php": [
+        "<?php",
+        "namespace app\\components;",
+        "use yii\\filters\\AccessControl;",
+        "",
+        "abstract class BaseController extends \\yii\\web\\Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return ['access' => ['class' => AccessControl::class, 'rules' => [['allow' => true, 'roles' => ['@']]]]];",
+        "    }",
+        "",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "the filter of the parent is taken out",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends \\app\\components\\BaseController",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        $behaviors = parent::behaviors();",
+        "        unset($behaviors['access']);",
+        "        return $behaviors;",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ],
+      "components/BaseController.php": [
+        "<?php",
+        "namespace app\\components;",
+        "use yii\\filters\\AccessControl;",
+        "",
+        "abstract class BaseController extends \\yii\\web\\Controller",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return ['access' => ['class' => AccessControl::class, 'rules' => [['allow' => true, 'roles' => ['@']]]]];",
+        "    }",
+        "",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected"
+    ]
+  },
+  {
+    "name": "beforeAction() sends guests away",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function beforeAction($action)",
+        "    {",
+        "        if (Yii::$app->user->isGuest) {",
+        "            Yii::$app->user->loginRequired();",
+        "            return false;",
+        "        }",
+        "        return parent::beforeAction($action);",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete protected"
+    ]
+  },
+  {
+    "name": "beforeAction() sends guests away from another action",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function beforeAction($action)",
+        "    {",
+        "        if ($action->id === 'create' && Yii::$app->user->isGuest) {",
+        "            throw new ForbiddenHttpException();",
+        "        }",
+        "        return parent::beforeAction($action);",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected"
+    ]
+  },
+  {
+    "name": "beforeAction() without a check",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function beforeAction($action)",
+        "    {",
+        "        $this->layout = 'admin';",
+        "        return parent::beforeAction($action);",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected"
+    ]
+  },
+  {
+    "name": "the action asks for a permission",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function actionDelete($id)",
+        "    {",
+        "        if (!Yii::$app->user->can('deleteOrder')) {",
+        "            throw new ForbiddenHttpException('No');",
+        "        }",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete protected"
+    ]
+  },
+  {
+    "name": "the action sends guests to the login page",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function actionDelete($id)",
+        "    {",
+        "        if (Yii::$app->user->isGuest) {",
+        "            return $this->redirect(['site/login']);",
+        "        }",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete protected"
+    ]
+  },
+  {
+    "name": "the action only greets who is signed in",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function actionDelete($id)",
+        "    {",
+        "        if (!Yii::$app->user->isGuest) {",
+        "            Yii::info('by ' . Yii::$app->user->id);",
+        "        }",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected"
+    ]
+  },
+  {
+    "name": "a rule of the urlManager gives the path",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ],
+      "config/web.php": [
+        "<?php",
+        "",
+        "$config = [",
+        "    'id' => 'shop',",
+        "    'components' => [",
+        "        'user' => ['identityClass' => 'app\\models\\User'],",
+        "        'urlManager' => [",
+        "            'enablePrettyUrl' => true,",
+        "            'rules' => [",
+        "                'POST orders/<id:\\d+>/delete' => 'order/delete',",
+        "            ],",
+        "        ],",
+        "    ],",
+        "];",
+        "",
+        "return $config;"
+      ]
+    },
+    "result": [
+      "POST /orders/{id}/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "a filter on the application",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ],
+      "config/web.php": [
+        "<?php",
+        "",
+        "$config = [",
+        "    'id' => 'shop',",
+        "    'components' => [",
+        "        'user' => ['identityClass' => 'app\\models\\User'],",
+        "        'urlManager' => [",
+        "            'enablePrettyUrl' => true,",
+        "            'rules' => [",
+        "                'POST orders/<id:\\d+>/delete' => 'order/delete',",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'as access' => [",
+        "        'class' => 'yii\\filters\\AccessControl',",
+        "        'except' => ['site/login'],",
+        "        'rules' => [['allow' => true, 'roles' => ['@']]],",
+        "    ],",
+        "];",
+        "",
+        "return $config;"
+      ]
+    },
+    "result": [
+      "POST /orders/{id}/delete protected"
+    ]
+  },
+  {
+    "name": "a filter on the application that leaves the controller out",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "controllers/OrderController.php": [
+        "<?php",
+        "",
+        "namespace app\\controllers;",
+        "",
+        "use Yii;",
+        "use app\\models\\Order;",
+        "use yii\\filters\\AccessControl;",
+        "use yii\\filters\\VerbFilter;",
+        "use yii\\filters\\auth\\CompositeAuth;",
+        "use yii\\filters\\auth\\HttpBearerAuth;",
+        "use yii\\helpers\\ArrayHelper;",
+        "use yii\\web\\Controller;",
+        "use yii\\web\\ForbiddenHttpException;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ],
+      "config/web.php": [
+        "<?php",
+        "",
+        "$config = [",
+        "    'id' => 'shop',",
+        "    'components' => [",
+        "        'user' => ['identityClass' => 'app\\models\\User'],",
+        "        'urlManager' => [",
+        "            'enablePrettyUrl' => true,",
+        "            'rules' => [",
+        "                'POST orders/<id:\\d+>/delete' => 'order/delete',",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'as access' => [",
+        "        'class' => 'yii\\filters\\AccessControl',",
+        "        'except' => ['order/*'],",
+        "        'rules' => [['allow' => true, 'roles' => ['@']]],",
+        "    ],",
+        "];",
+        "",
+        "return $config;"
+      ]
+    },
+    "result": [
+      "POST /orders/{id}/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "a filter on the module",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "modules/admin/controllers/OrderController.php": [
+        "<?php",
+        "namespace app\\modules\\admin\\controllers;",
+        "use app\\models\\Order;",
+        "",
+        "class OrderController extends \\yii\\web\\Controller",
+        "{",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ],
+      "modules/admin/Module.php": [
+        "<?php",
+        "namespace app\\modules\\admin;",
+        "use yii\\filters\\AccessControl;",
+        "",
+        "class Module extends \\yii\\base\\Module",
+        "{",
+        "    public function behaviors()",
+        "    {",
+        "        return ['access' => ['class' => AccessControl::class, 'rules' => [['allow' => true, 'roles' => ['admin']]]]];",
+        "    }",
+        "",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order/delete protected"
+    ]
+  },
+  {
+    "name": "console commands are no routes, the module has no filter",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"yiisoft/yii2\":\"~2.0.52\"}}"
+      ],
+      "modules/admin/controllers/OrderController.php": [
+        "<?php",
+        "namespace app\\modules\\admin\\controllers;",
+        "use app\\models\\Order;",
+        "",
+        "class OrderController extends \\yii\\web\\Controller",
+        "{",
+        "    public function actionDelete($id)",
+        "    {",
+        "        Order::findOne($id)->delete();",
+        "        return $this->redirect(['index']);",
+        "    }",
+        "}"
+      ],
+      "commands/CleanController.php": [
+        "<?php",
+        "namespace app\\commands;",
+        "class CleanController extends \\yii\\console\\Controller",
+        "{",
+        "    public function actionIndex() { return 0; }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order/delete unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "Craft CMS: every action asks for a session",
+    "want": "protected",
+    "files": {
+      "src/controllers/OrdersController.php": [
+        "<?php",
+        "namespace shop\\orders\\controllers;",
+        "use Craft;",
+        "use craft\\web\\Controller;",
+        "",
+        "class OrdersController extends Controller",
+        "{",
+        "    public function actionDelete()",
+        "    {",
+        "        $this->requirePostRequest();",
+        "        Craft::$app->getElements()->deleteElementById($this->request->getRequiredBodyParam('id'));",
+        "        return $this->asSuccess('Deleted');",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /actions/orders/delete protected"
+    ]
+  },
+  {
+    "name": "Craft CMS: $allowAnonymous names the action",
+    "want": "unprotected",
+    "files": {
+      "src/controllers/OrdersController.php": [
+        "<?php",
+        "namespace shop\\orders\\controllers;",
+        "use Craft;",
+        "use craft\\web\\Controller;",
+        "",
+        "class OrdersController extends Controller",
+        "{",
+        "    protected array|bool|int $allowAnonymous = ['delete'];",
+        "",
+        "    public function actionDelete()",
+        "    {",
+        "        $this->requirePostRequest();",
+        "        Craft::$app->getElements()->deleteElementById($this->request->getRequiredBodyParam('id'));",
+        "        return $this->asSuccess('Deleted');",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /actions/orders/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Craft CMS: $allowAnonymous names another action",
+    "want": "protected",
+    "files": {
+      "src/controllers/OrdersController.php": [
+        "<?php",
+        "namespace shop\\orders\\controllers;",
+        "use Craft;",
+        "use craft\\web\\Controller;",
+        "",
+        "class OrdersController extends Controller",
+        "{",
+        "    protected array|bool|int $allowAnonymous = ['show' => self::ALLOW_ANONYMOUS_LIVE];",
+        "",
+        "    public function actionDelete()",
+        "    {",
+        "        $this->requirePostRequest();",
+        "        Craft::$app->getElements()->deleteElementById($this->request->getRequiredBodyParam('id'));",
+        "        return $this->asSuccess('Deleted');",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /actions/orders/delete protected"
+    ]
+  },
+  {
+    "name": "Craft CMS: $allowAnonymous is true and the action asks",
+    "want": "protected",
+    "files": {
+      "src/controllers/OrdersController.php": [
+        "<?php",
+        "namespace shop\\orders\\controllers;",
+        "use Craft;",
+        "use craft\\web\\Controller;",
+        "",
+        "class OrdersController extends Controller",
+        "{",
+        "    protected array|bool|int $allowAnonymous = true;",
+        "",
+        "    public function actionDelete()",
+        "    {",
+        "        $this->requirePostRequest();",
+        "        $this->requireLogin();",
+        "        Craft::$app->getElements()->deleteElementById($this->request->getRequiredBodyParam('id'));",
+        "        return $this->asSuccess('Deleted');",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /actions/orders/delete protected"
+    ]
+  },
+  {
+    "name": "HumHub: the rule 'login'",
+    "want": "protected",
+    "files": {
+      "controllers/OrderController.php": [
+        "<?php",
+        "namespace humhub\\modules\\orders\\controllers;",
+        "use humhub\\components\\Controller;",
+        "use humhub\\components\\access\\ControllerAccess;",
+        "use humhub\\modules\\orders\\models\\Order;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    protected function getAccessRules()",
+        "    {",
+        "        return [['login']];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        $this->forcePostRequest();",
+        "        Order::findOne($id)->delete();",
+        "        return $this->asJson(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete protected"
+    ]
+  },
+  {
+    "name": "HumHub: the rule 'login' for another action",
+    "want": "unknown",
+    "files": {
+      "controllers/OrderController.php": [
+        "<?php",
+        "namespace humhub\\modules\\orders\\controllers;",
+        "use humhub\\components\\Controller;",
+        "use humhub\\components\\access\\ControllerAccess;",
+        "use humhub\\modules\\orders\\models\\Order;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    protected function getAccessRules()",
+        "    {",
+        "        return [[ControllerAccess::RULE_LOGGED_IN_ONLY => ['create']]];",
+        "    }",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        $this->forcePostRequest();",
+        "        Order::findOne($id)->delete();",
+        "        return $this->asJson(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "HumHub: no rules: open when guest access is on",
+    "want": "unknown",
+    "files": {
+      "controllers/OrderController.php": [
+        "<?php",
+        "namespace humhub\\modules\\orders\\controllers;",
+        "use humhub\\components\\Controller;",
+        "use humhub\\components\\access\\ControllerAccess;",
+        "use humhub\\modules\\orders\\models\\Order;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    public function actionDelete($id)",
+        "    {",
+        "        $this->forcePostRequest();",
+        "        Order::findOne($id)->delete();",
+        "        return $this->asJson(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "HumHub: ControllerAccess without rules",
+    "want": "unprotected",
+    "files": {
+      "controllers/OrderController.php": [
+        "<?php",
+        "namespace humhub\\modules\\orders\\controllers;",
+        "use humhub\\components\\Controller;",
+        "use humhub\\components\\access\\ControllerAccess;",
+        "use humhub\\modules\\orders\\models\\Order;",
+        "",
+        "class OrderController extends Controller",
+        "{",
+        "    protected $access = ControllerAccess::class;",
+        "",
+        "    public function actionDelete($id)",
+        "    {",
+        "        $this->forcePostRequest();",
+        "        Order::findOne($id)->delete();",
+        "        return $this->asJson(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

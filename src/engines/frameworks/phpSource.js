@@ -363,6 +363,7 @@ class Reader {
     }
     if (word === 'return') { this.i++; const e = this.is(';') || !this.tok ? null : this.expr(); this.eat(';'); return { s: 'return', e }; }
     if (word === 'break' || word === 'continue') { this.i++; if (this.tok?.t === 'num') this.i++; this.eat(';'); return { s: word }; }
+    if (word === 'unset' && this.is('(', 1)) { this.i++; const args = this.args(); this.eat(';'); return { s: 'unset', args }; }
     if (/^(?:echo|global|unset|const|goto|use|namespace|declare)$/.test(word || '') || (word === 'static' && this.toks[this.i + 1]?.t === 'var')) {
       this.i++;
       while (this.tok && !this.is(';') && !this.is('{')) { if (this.is('(') || this.is('[')) this.skipPair(); else this.i++; }

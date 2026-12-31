@@ -48,9 +48,10 @@ const WP_WRITES = /^(?:(?:add|update|delete)_(?:option|site_option|network_optio
 
 /**
  * plain: PSR-7 requests, PSR-15 handlers and CodeIgniter objects are known by their names
+ * yii: Yii::$app, its user, and what a Yii controller has
  * wordpress: { filters(name) } when the code runs in WordPress: the functions the project adds to a filter, null when they cannot be told
  */
-export function createPhpCaller(php, { extraAuth = null, granted = null, wordpress = null, plain = false } = {}) {
+export function createPhpCaller(php, { extraAuth = null, granted = null, wordpress = null, plain = false, yii = false } = {}) {
   let policies = null;
   /** update(?User $user, ...): a policy or gate that also answers for guests */
   const allowsGuests = (ability) => {
@@ -289,6 +290,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
         return o.nul && o.why === 'caller' ? NOBODY : o.sent ? SENT : o.why === 'setting' ? SETTING : CHOICE;
       }
       case 'prop': return property(e, st);
+      case 'sprop': return yii && e.name === 'app' && /(?:^|\\)(?:Yii|Craft)$/.test(e.cls.v || '') ? { truth: true, type: 'yiiapp' } : CHOICE;
       case 'const': return e.name === 'class' ? THING : { truth: true, constant: e };
       case 'call': return call(e, st);
       case 'mcall': return methodCall(e, st);
@@ -385,17 +387,36 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     return { truth: true, cls: full ? php.classOf(full, st.file) : null, sent: args.some(a => a.sent) && !full };
   };
 
+  /** Yii::$app->user, $this->request, $action->id; null for anything else */
+  const yiiProperty = (low, o, own, st) => {
+    if (o.type === 'yiiapp' || own) {
+      if (/^(?:get)?user$/.test(low) && (!own || !php.propOf(st.cls, 'user'))) return { truth: true, type: 'yiiuser' };
+      if (/^(?:get)?request$/.test(low)) return REQUEST;
+      if (/^(?:get)?session$/.test(low)) return { truth: true, type: 'session' };
+      if (own) return low === 'action' ? { truth: true, type: 'yiiaction' } : null;
+      return low === 'params' ? SETTING : /^(?:get)?(?:is|has)/.test(low) ? CHOICE : { ...THING, type: 'yiipart' };
+    }
+    if (o.type === 'yiiaction' && st.route?.action) return low === 'id' ? { truth: true, known: true, v: st.route.action, action: true } : low === 'uniqueid' || low === 'getuniqueid' ? { truth: true, known: true, v: st.route.route, action: true } : null;
+    if (o.type !== 'yiiuser') return null;
+    if (/^(?:get)?isguest$/.test(low)) return st.signedIn ? NO : YES;
+    if (/^(?:get)?(?:identity|id|username|guid)$/.test(low)) return st.signedIn ? THING : NOBODY;
+    return /^(?:can|checkpermission|(?:get)?is\w*admin|(?:get)?haselevatedsession|has\w*(?:role|permission))$/.test(low) ? (st.signedIn ? CHOICE : NO) : null;
+  };
+
   const property = (e, st) => {
+    if (yii && e.name && e.obj.name === 'this' && e.obj.k === 'var' && !st.vars.get(`this->${e.name}`)) { const v = yiiProperty(e.name.toLowerCase(), {}, true, st); if (v) return v; }
     if (plain && e.name === 'session') return { truth: true, type: 'session' };
     if (plain && e.name === 'request' && e.obj.name === 'this') return REQUEST;
     if (e.obj.k === 'var' && e.obj.name === 'this') {
       const set = st.vars.get(`this->${e.name}`);
       if (set) return set;
+      // public $space = null; is what it holds before somebody sets it
       const prop = php.propOf(st.cls, e.name || '');
-      return prop ? typed(prop.type, prop.cls.file, prop.value ? value(prop.value, { ...st, vars: new Map() }) : CHOICE) : /^user$/i.test(e.name || '') ? UNSURE : CHOICE;
+      return prop ? typed(prop.type, prop.cls.file, prop.value && !(prop.value.k === 'name' && /^null$/i.test(prop.value.v)) ? value(prop.value, { ...st, vars: new Map() }) : CHOICE) : /^user$/i.test(e.name || '') ? UNSURE : CHOICE;
     }
     const o = value(e.obj, st);
     if (o.type === 'wpuser') return e.name === 'ID' ? ZERO : NOBODY;
+    if (yii && e.name) { const v = yiiProperty(e.name.toLowerCase(), o, false, st); if (v) return v; }
     if (o.nul && o.why === 'caller') { if (e.safe) return NOBODY; stop(st, 'null'); }
     if (o.type === 'request') return e.name === 'user' ? UNSURE : SENT;
     if (o.sent) return SENT;
@@ -543,6 +564,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       case 'in_array': case 'array_key_exists':
         // in_array($request->route()->getName(), $this->except): the group may have put a prefix before the name
         if (a?.routeName !== undefined && b?.items?.every(x => x.value.k === 'str')) return a.routeName === undefined ? SETTING : { truth: a.routeName !== null && b.items.some(x => x.value.v.endsWith(a.routeName)), why: 'route' };
+        if (a?.action && b?.items?.every(x => x.value.k === 'str')) return { truth: b.items.some(x => x.value.v === a.v), why: 'route' };
         return a?.nul && a.why === 'caller' ? NO : b?.nul && b.why === 'caller' ? NO : a?.sent && (b?.secret || b?.constant) ? UNSURE : CHOICE;
       case 'app': case 'resolve': { const cls = e.args[0]?.e.k === 'const' && e.args[0].e.cls.k === 'name' ? typed(e.args[0].e.cls.v, st.file, THING) : null; return cls || (/^auth/.test(textOfArg(e.args, 0) || '') ? GUARD : /^request$/.test(textOfArg(e.args, 0) || '') ? REQUEST : THING); }
       case 'rescue': return UNSURE;
@@ -662,9 +684,17 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     if (o.nul && o.soft) return o;
     if (o.type === 'wpuser') return /^(?:exists|has_cap)$/.test(low) ? NO : CHOICE;
     if (wordpress && e.obj.name === 'wpdb' && /^(?:insert|update|delete|replace)$/.test(low)) { wrote(st, e); return CHOICE; }
+    if (yii && o.type === 'yiiapp' && low === 'end') return done(st);
+    if (yii && o.type === 'yiiuser' && low === 'loginrequired') { st.asked = true; return REFUSAL; }
+    if (yii && o.type === 'yiiuser' && /^(?:login|loginbyuserid)$/.test(low)) { if (args[0]?.why !== 'caller') st.signedIn = true; return CHOICE; }
+    if (yii && !self) { const v = yiiProperty(low, o, false, st); if (v) return v; }
+    if (yii && /^checkaccess$/.test(low) && !self && args.some(a => a.nul && a.why === 'caller')) return NO;
     if (self) {
       const found = php.methodOf(st.cls, name);
       if (found.method) return ownMethod({ ...found, as: st.cls }, args, st, e);
+      if (yii && found.outside && /^craft\\/.test(found.outside) && /^require(?:login|admin|permission|authorization|elevatedsession|cprequest)$/.test(low) && low !== 'requirecprequest') return stop(st, 'throw');
+      if (yii && /^(?:redirect|gohome|goback|refresh)$/.test(low)) return LATER;
+      if (yii) { const v = yiiProperty(low, {}, true, st); if (v) return v; }
       if (plain && /^fail/.test(low)) return /^fail(?:unauthorized|forbidden)$/.test(low) ? REFUSAL : LATER;
       const symfony = symfonyCall(low, e, st);
       if (symfony) return symfony;
@@ -718,6 +748,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
   const query = (q, name, e, args, st) => {
     const low = name.toLowerCase();
     const next = { ...q };
+    // find()->where(['user_id' => Yii::$app->user->id])->one()
+    if (yii) for (const a of args) if (a.items?.some(i => { const v = quietValue(i.value, st); return v.nul && v.why === 'caller' && !v.ends; })) next.own = true;
     if (/where|find/.test(low)) {
       const column = e.args.map(a => a.e).concat(e.args.flatMap(a => a.e.k === 'arr' ? a.e.items.map(i => i.key).filter(Boolean) : [])).map(x => x.k === 'str' ? x.v : null).filter(Boolean);
       const sent = args.some(a => a.sent || (a.secret && a.truth === true));
@@ -725,7 +757,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       if (args.some(a => a.nul && a.why === 'caller')) next.own = true;
     }
     if (WRITES.test(name)) { if (next.own || next.cred) st.doubt = weaker(st.doubt, 'scoped'); else wrote(st, e); return CHOICE; }
-    if (!FIRST.test(name) || (/^find/.test(low) && !args.length)) return { ...next, type: 'query' };
+    if (!(FIRST.test(name) || (yii && /^(?:findone|findall|one|scalar)$/.test(low))) || (/^find/.test(low) && !args.length)) return { ...next, type: 'query' };
     if (next.cred || next.own) {
       if (/orfail$|^sole$/.test(low)) return stop(st, 'missing');
       return low === 'doesntexist' ? YES : low === 'get' || low === 'all' || low === 'paginate' || low === 'pluck' ? { ...CHOICE } : /^(?:exists|count)$/.test(low) ? NO : NOBODY;
@@ -743,6 +775,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       const parent = /^parent$/i.test(short);
       const from = parent ? (st.cls.parent ? php.classOf(st.cls.parent, st.cls.file) : null) : st.cls;
       const found = parent && st.cls.parent && !from ? { outside: st.cls.parent } : php.methodOf(from, name);
+      if (yii && low === 'beforeaction' && parent && (!found.method || /^(?:craft\\web|humhub\\components)\\/.test(found.cls.full))) return CHOICE;
+      if (yii && low === 'currentuser') return st.signedIn ? THING : NOBODY;
       if (found.method) return ownMethod({ ...found, as: st.cls }, args, st, e);
       if (found.outside && /\\Middleware\\(?:Authenticate\w*|Authorize|EnsureEmailIsVerified)$/.test(found.outside)) return stop(st, 'throw');
       if (low === 'handle' && args.some(a => a.type === 'next')) { st.passed.push({ doubt: st.doubt }); st.gone = true; return THING; }
@@ -775,7 +809,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     }
     if (/token|apikey/i.test(name) && /^find|^get/i.test(name) && args.some(a => a.sent)) return /orfail/i.test(name) ? stop(st, 'missing') : NOBODY;
     if (STATIC_WRITES.test(name)) { wrote(st, e); return CHOICE; }
-    if (FIRST.test(name) || /^(?:where|query|with|on|select|orderby|latest)/i.test(name)) return query({ truth: true, type: 'query' }, name, e, args, st);
+    if (FIRST.test(name) || /^(?:where|query|with|on|select|orderby|latest)/i.test(name) || (yii && /^find/i.test(name))) return query({ truth: true, type: 'query' }, name, e, args, st);
     if (/^(?:Permission|Access|Authorization|Acl)/i.test(short)) return UNSURE;
     return outside(name, st, args);
   };
@@ -871,7 +905,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     return { state: 'open', away: through.every(o => o.value?.refusal === 'decided' && !o.wrote) };
   };
   /** A function that says whether a request may go on: 'refuses' | 'partly' | 'open' for a caller who has not signed in */
-  const permission = (file, cls, params, body, route) => {
+  const permission = (file, cls, params, body, route, first = REQUEST) => {
     const all = [];
     let falls = false;
     const script = [];
@@ -879,7 +913,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
     for (let runs = 0; runs < 48; runs++) {
       const st = fresh(file, cls, route);
       Object.assign(st.budget, { script, sizes, forks: 0 });
-      params.forEach((p, i) => st.vars.set(p.name, i ? CHOICE : REQUEST));
+      params.forEach((p, i) => st.vars.set(p.name, i ? CHOICE : first));
       falls = run(body, st) || falls;
       all.push(...st.out);
       // the next way through the checks, as an odometer counts
@@ -889,11 +923,16 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       script[script.length - 1]++;
     }
     const through = all.filter(o => o.kind === 'return' && !o.refused && !o.value.refusal && o.value.truth !== false);
-    if (through.every(o => o.doubt === 'absent')) return { state: falls || all.length ? 'refuses' : 'partly', why: DOUBT.unsure };
+    if (through.every(o => o.doubt === 'absent')) return { state: falls || all.length ? 'refuses' : 'partly', why: DOUBT.unsure, asked: all.some(o => o.asked || o.refused || o.value?.why === 'caller') };
     const doubt = (o) => o.doubt || (o.value.weak ? 'unset' : /^(?:unsure|setting|nonce|caller)$/.test(o.value.why || '') ? (o.value.why === 'caller' ? 'unsure' : o.value.why) : null);
     const open = through.find(o => !doubt(o) && o.doubt !== 'absent');
     // return $this->allowed($request): nothing was seen that depends on who asks
     return open ? { state: 'open', line: null } : { state: 'partly', why: DOUBT[doubt(through[0])] };
   };
-  return { middleware, filter, handler, permission, value: (e, file, cls) => { const st = fresh(file, cls, null); try { return value(e, st); } catch (err) { if (err instanceof Stop) return UNSURE; throw err; } } };
+  /** beforeAction($action) of Yii */
+  const gate = (file, cls, params, body, route) => {
+    const v = permission(file, cls, params, body, route, { truth: true, type: 'yiiaction' });
+    return v.state === 'refuses' && !v.asked ? { state: 'partly', why: DOUBT.unsure } : v;
+  };
+  return { middleware, filter, handler, permission, gate, value: (e, file, cls) => { const st = fresh(file, cls, null); try { return value(e, st); } catch (err) { if (err instanceof Stop) return UNSURE; throw err; } } };
 }
