@@ -106,7 +106,7 @@ One question, one answer: does this change make access worse? It has no levels t
 
 Vulnerable packages and most of what stands in tests are left to `scan`: going from one vulnerable version to a better one must not be stopped.
 
-What was there before never blocks. What could not be judged does not block either; the gate says how many routes that are, and lists those that had a check before under `LOOK AT THIS`. If it cannot compare, it stops with exit code 2 instead of passing.
+What was there before never blocks. What could not be judged does not block either; the gate says how many routes that are, and lists under `LOOK AT THIS` those that had a check before and changes that somebody should read, such as a new route in a build directory. If it cannot compare, it stops with exit code 2 instead of passing.
 
 It compares with the target branch of the pull request, otherwise with where the branch left `main`, and on `main` with what was there before the push; `--base <ref>` names another commit, and `--staged` checks what is about to be committed. Settings and custom rules are read from the base, so a change cannot loosen its own gate. A route that is meant to be open gets a comment on its line, where a reviewer sees it: `// authwarden-ignore: public form`. For pull requests from forks, `--untrusted` ignores these comments and all settings.
 
@@ -226,7 +226,7 @@ Tags of an action can be moved. For a security check, pin the commit instead: `m
 
 `diff: origin/${{ github.base_ref }}` lists every change of access instead, and `fail-on` then takes the names from [the table above](#what-a-change-does-to-access).
 
-Inputs: `path`, `gate`, `diff`, `format` (`terminal`, `html`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. The job summary always gets a Markdown table of the findings.
+Inputs: `path`, `gate`, `diff`, `format` (`terminal`, `html`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. `fail-on` and `format` fall back to `.authwardenrc.json`. The job summary always gets a Markdown table of the findings.
 
 ### GitLab CI
 
@@ -283,7 +283,7 @@ A finding matches the baseline by rule, file and code, not by line number, so mo
 
 | Option | What it does |
 |:---|:---|
-| `--fail-on <level>` | Exit with 1 from this severity on: `critical`, `high` (default), `medium`, `low` |
+| `--fail-on <level>` | Exit with 1 from this severity on: `critical`, `high` (default), `medium`, `low`, or `none` |
 | `--diff <ref>` | With `routes`: compare access with a git ref or a saved inventory, see [above](#what-a-change-does-to-access) |
 | `--format <type>` | `terminal` (default), `html`, `sarif`, `markdown`, `json`; with `routes` also `openapi`, and no `html` or `sarif` |
 | `--output <file>` | Write the report to a file |

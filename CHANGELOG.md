@@ -70,8 +70,14 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 - Laravel: the options of `$this->middleware()` (`except`, `only`), policies that allow guests and `withoutMiddleware` are read. Symfony: production settings and paths without a firewall are respected.
 - Spring: filter chains are read one by one with order, conditions and methods, `@PreAuthorize` expressions are read, and interceptors count only when they check the caller. ASP.NET: policies that let everybody in no longer count.
 - `gate` also blocks when a guard no longer refuses anybody or a HIGH or CRITICAL custom rule finds something new. It stops with exit code 2 when a file with routes is hidden from the scanner or the right commit to compare with is not there.
+- `gate` compares the pushed commits also when an earlier CI step left files behind, follows a role that moves between a route and the router it is mounted on (Express, FastAPI, Laravel) and blocks when it is dropped there. New routes in files the scanner leaves out are named, and a clone of a single branch says how to go on.
+- Action: `failOn` and `format` of the configuration count when the input is not set, `fail-on: none` is allowed, and boolean inputs that are neither true nor false are refused.
 - `routes --diff` and `gate` take settings, `.gitignore` and custom rules from the base. A guarded route that becomes an open route for all methods counts as `auth-removed`.
 - `--diff` together with `--staged`, a misspelled `fail-on` in the action and a `gate` input that is neither true nor false are refused. `authwarden gate` and `authwarden mcp` are commands now: scan a directory of that name with `scan`.
+- JavaScript: checks of CSRF tokens, origin, host or tenant alone, session helpers that always return an object, and session calls without `await` are no check of the caller. express-jwt under any name, `next(new AppError(..., 401))`, destructured users, promisified `jwt.verify`, `res.locals.user` and checks inside `asyncHandler` are recognised.
+- FastAPI: a dependency of the project is judged by what it does, also when it is called `get_current_user`. HTTP Basic needs the password compared, and a login form is no check.
+- Spring: filters that only log a wrong token, and beans in `@PreAuthorize` that always say yes, no longer count. ASP.NET: setting a status code without ending the request is no refusal.
+- Checks at the start of a handler (Spring, ASP.NET, Symfony), role, group and API key guards in Flask and Django, and Go middleware that goes on only inside a successful check are read.
 - Python: a router that is included twice is listed once for each place, each with the guards in front of that place. Decorators of the project that lead to a 401 or 403 give `unknown` instead of `unprotected`.
 - Faster: comments and strings are blanked five times as fast.
 - Express and Fastify: the paths of routers are followed through every file they are mounted in. A router that is mounted twice is listed once for each place, each with the guards in front of that place.
@@ -97,6 +103,7 @@ Projects in the new frameworks had no route inventory until now, and guards are 
 ### Fixed
 - `gate --staged` passed a change that only deletes files.
 - A long line of data in a JavaScript file, such as an image in base64, hid all routes of the file.
+- Source files saved as UTF-16 are read, and annotations of the gate use paths from the root of the repository.
 - YAML anchors, aliases and merge keys are read.
 - Patterns, router graphs and nesting in a scanned project can no longer make the scan hang, and long Go, Rust and Python route files are read much faster.
 - FastAPI and Starlette: `middleware=[Middleware(...)]` is read.
