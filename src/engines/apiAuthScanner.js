@@ -914,6 +914,15 @@ export function scanApiAuth(file, ctx = {}) {
           const to = i + 1 < cases.length ? body[0] + cases[i + 1].index : body[1];
           branches.set(m[1], [from, to]);
         });
+        // if (req.method !== 'GET') { await save(req.body); ... }: every other method is served in there
+        for (const m of bodyCode.matchAll(/\bif\s*\(\s*(?:[A-Za-z_$][\w$]*\.)?method\s*!==?\s*['"](?:GET|POST|PUT|DELETE|PATCH)['"]\s*\)\s*/g)) {
+          const from = body[0] + m.index + m[0].length;
+          const range = skeleton[from] === '{' ? balancedRange(skeleton, from) : [from, statementEnd(from)];
+          const inside = code.slice(range[0], range[1] + 1);
+          // Only a refusal for the method itself: 405 and the like, or an answer without any work
+          if (/\b40[45]\b|\b501\b|\bAllow\b|not_?allowed|\bthrow\b(?![\s\S]*\bawait\b)|^\{?\s*return\s*;?\s*\}?$/i.test(inside) || !/\bawait\b|\breq\s*[,)]|\bbody\b/.test(inside)) continue;
+          if (!branches.has('ANY')) branches.set('ANY', range);
+        }
       }
       // Code outside every method branch applies to all methods
       let outsideSkel = body ? skeleton.slice(body[0], body[1] + 1) : '';
@@ -940,7 +949,7 @@ export function scanApiAuth(file, ctx = {}) {
 
       // Methods the handler branches on; requests that match no branch usually fall through to GET
       const found = [...new Set([...bodyCode.matchAll(/\bmethod\s*[!=]==?\s*['"](GET|POST|PUT|DELETE|PATCH)['"]|\bcase\s+['"](GET|POST|PUT|DELETE|PATCH)['"]/g)].map(m => m[1] || m[2]))];
-      const methods = found.length === 0 ? ['ANY'] : (found.includes('GET') || /\b405\b/.test(bodyCode) ? found : [...found, 'GET']);
+      const methods = found.length === 0 ? ['ANY'] : branches.has('ANY') ? [...found, 'ANY'] : (found.includes('GET') || /\b405\b/.test(bodyCode) ? found : [...found, 'GET']);
       // A method branch that only hands off to an imported function: case 'DELETE': return deleteComment(req, res)
       const delegated = new Map();
       const doubts = new Map(); // method -> why its check may not cover everyone
@@ -998,7 +1007,7 @@ export function scanApiAuth(file, ctx = {}) {
           remediation: `Check the session at the start of the handler: const session = await getServerSession(req, res, authOptions); if (!session) return res.status(401).end();`
         });
       } else if (!hasAuth) {
-        const mutating = unguarded.filter(m => ['POST', 'PUT', 'DELETE'].includes(m));
+        const mutating = unguarded.filter(m => ['POST', 'PUT', 'DELETE'].includes(m) || (m === 'ANY' && branches.has('ANY')));
         if (mutating.length && !/login|register|signup|forgot|webhook|callback|health/i.test(routeUrl)) {
           findings.push({
             ruleId: 'AUTH-002',

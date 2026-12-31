@@ -644,6 +644,9 @@ export function jsNames(project) {
         const skel = getSkeleton(value.file);
         const prop = skel[value.from] === '{' ? property(skel, getCode(value.file), value.from, key) : null;
         value = prop && { file: value.file, from: prop.from, to: prop.to, name: key, method: prop.method };
+        // { users: { root: usersRoot } }: the constant behind it
+        const id = value && !value.method && skel.slice(value.from, value.to).match(/^[A-Za-z_$][\w$]*$/);
+        if (id) value = declaration(value.file, id[0], value.from) || value;
       }
       return value;
     }

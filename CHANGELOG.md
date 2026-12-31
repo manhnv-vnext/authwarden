@@ -91,6 +91,8 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- Next.js pages: the methods served under `if (req.method !== 'GET') { ... }` were missing, so a write in there without a check was not reported. They are listed as `ANY`.
+- NestJS: paths from constants inside nested objects (`routes.user.root`).
 - Koa and Hono: in code without semicolons, the routes of a router made after one with a `prefix` were missing.
 - Koa: routers behind `export { default } from './orders'`, and files that export `router.routes()`, keep their prefix and guards.
 - Rails: the routes of a whole project were missing when a class had a prepended module.

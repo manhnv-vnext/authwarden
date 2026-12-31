@@ -1,0 +1,93 @@
+[
+  {
+    "name": "next pages: every method but GET is served in a branch without a check",
+    "want": "unprotected",
+    "files": {
+      "next.config.js": [
+        "module.exports = {};"
+      ],
+      "pages/api/items.js": [
+        "export default async function handler(req, res) {",
+        "  if (req.method !== 'GET') {",
+        "    await save(req.body);",
+        "    return res.status(201).end();",
+        "  }",
+        "  res.json(await list());",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /api/items unprotected",
+      "GET /api/items unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "next pages: every method but GET is handed to a function",
+    "want": "unprotected",
+    "files": {
+      "next.config.js": [
+        "module.exports = {};"
+      ],
+      "pages/api/items.js": [
+        "export default function handler(req, res) {",
+        "  if (req.method !== 'GET') return write(req, res);",
+        "  res.json(list());",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /api/items unprotected",
+      "GET /api/items unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "next pages: the check stands only in front of the writes",
+    "want": "mixed",
+    "files": {
+      "next.config.js": [
+        "module.exports = {};"
+      ],
+      "pages/api/items.js": [
+        "import { getServerSession } from 'next-auth';",
+        "export default async function handler(req, res) {",
+        "  if (req.method !== 'GET') {",
+        "    const session = await getServerSession(req, res, options);",
+        "    if (!session) return res.status(401).end();",
+        "    await save(req.body);",
+        "    return res.status(201).end();",
+        "  }",
+        "  res.json(await list());",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /api/items protected",
+      "GET /api/items unprotected"
+    ]
+  },
+  {
+    "name": "next pages: other methods are refused",
+    "want": "unprotected",
+    "files": {
+      "next.config.js": [
+        "module.exports = {};"
+      ],
+      "pages/api/items.js": [
+        "export default async function handler(req, res) {",
+        "  if (req.method !== 'POST') {",
+        "    res.setHeader('Allow', 'POST');",
+        "    return res.status(405).json({ body: 'no' });",
+        "  }",
+        "  await save(req.body);",
+        "  res.end();",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/items unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]
