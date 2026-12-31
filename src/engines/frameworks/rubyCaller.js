@@ -25,6 +25,11 @@ const NIL = { truth: false, nul: true, known: true, v: null };
 const REQUEST = { truth: true, type: 'request' };
 
 const CREDENTIAL = /token|api_?key|secret|signature|credential|session|hash|password|digest|hmac|jwt|(?:^|_)key$|uuid|auth_code/i;
+/** Columns only somebody who holds the secret can look a record up by; a uuid, a hash or a key may also be its public name */
+const SECRET_COLUMN = /token|(?:api|access|auth|private|secret)_?key|secret|signature|credential|password|hmac|jwt|auth_code/i;
+const MAYBE_COLUMN = /hash|session|digest|(?:^|_)key$|uuid|^(?:value|code)$/i;
+const SENT_AS_KEY = /token|api[-_]?key|secret|signature|authorization|credential|session|bearer/i;
+const BUILT_IN_ERROR = /^(?:Exception|\w*Error)$/;
 const IDENTITY = /user|admin|login|logged|auth|account|member|customer|employee|staff|person|operator|warden|\bu?id$/i;
 /** Tokens that are written into a public web page */
 const PUBLIC = /website_token|widget_token|site_?key|publishable|public_(?:key|token|id)|client_id|tracking/i;
@@ -144,12 +149,15 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
   /** Runs a list and gives the value of its last expression, or undefined when its end is not reached. */
   const run = (list, st) => {
     let v = NIL;
-    for (const e of list) {
+    for (const [i, e] of list.entries()) {
+      const was = st.performed;
       try { v = value(e, st); } catch (err) {
         if (!(err instanceof Leave)) throw err;
         if (err.outcome) st.out.push(err.outcome);
         return undefined;
       }
+      // status 401 unless current_user; json Order.all: what comes next is sent all the same
+      if (st.performed?.open && st.performed !== was && i < list.length - 1 && e.name !== 'status') st.performed = { ...st.performed, open: false, went: true, refused: false };
     }
     return v;
   };
@@ -325,7 +333,7 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
         if (!target.obj) { st.vars.set(target.name, v); st.set.delete(keyOf(target)); return; }
         {
           const o = value(target.obj, st);
-          if (rack && o.type === 'response' && target.name === 'status') { const s = statusOf(v); st.req.set('status', v); if (s >= 400) perform(st, s, {}, target.at); return; }
+          if (rack && o.type === 'response' && target.name === 'status') { const s = statusOf(v); st.req.set('status', v); if (s >= 400) onlyStatus(st, s, target.at); return; }
           if (o.nul && o.why === 'caller' && !target.safe) stop(st, 'NoMethodError');
           const setter = !o.current && o.klass && classMethodOf(o.klass, `${target.name}=`);
           if (o.current) st.req.set(`Current.${target.name}`, v);
@@ -514,18 +522,40 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     inner.out = [];
     let v = run(e.body, inner);
     if (v !== undefined && e.other) v = run(e.other, inner);
-    const catches = (r, o) => !r.types.length || r.types.some(t => {
+    /** Whether a rescue gets what was raised: 'yes' | 'no' | 'maybe' when the classes are not in the project */
+    const catches = (r, o) => {
+      const all = r.types.map(t => gets(t, o));
+      return !all.length || all.includes('yes') ? 'yes' : all.includes('maybe') ? 'maybe' : 'no';
+    };
+    const gets = (t, o) => {
       const name = t.k === 'const' ? t.v : '';
-      if (!name || /^(?:StandardError|Exception|RuntimeError)$/.test(name) || !o.how) return true;
+      if (!name || /^(?:StandardError|Exception)$/.test(name) || !o.how) return 'yes';
       const a = name.split('::').pop();
       const b = o.how.split('::').pop();
-      return a === b || (o.how.startsWith('JWT') && /JWT|Decode|Verif|Expired/.test(name)) || (/^(?:RecordNotFound)$/.test(b) && /NotFound|ActiveRecordError/.test(a)) || (o.how === '?' && /auth|token|invalid|error|expired|verif|signature/i.test(a));
-    });
+      const klass = ruby.classOf(name, st.owner?.scopes, st.file);
+      const raised = o.how === '?' ? null : ruby.classOf(o.how, o.scopes, o.file);
+      if (raised) {
+        const { list, outside } = ancestors(raised);
+        if (klass ? list.includes(klass) : outside.some(x => x.split('::').pop() === a)) return 'yes';
+        // a class of the project is not above one that comes from outside
+        return klass || outside.every(x => BUILT_IN_ERROR.test(x)) ? 'no' : 'maybe';
+      }
+      if ( (o.how.startsWith('JWT') && /JWT|Decode|Verif|Expired/.test(name)) || (/^(?:RecordNotFound)$/.test(b) && /NotFound|ActiveRecordError/.test(a)) || (o.how === '?' && /auth|token|invalid|error|expired|verif|signature/i.test(a))) return 'yes';
+      if (o.how === '?') return 'maybe';
+      return klass || (BUILT_IN_ERROR.test(o.how) && o.how !== 'RuntimeError') || name.split('::')[0] !== o.how.split('::')[0] ? (a === 'RuntimeError' && !BUILT_IN_ERROR.test(o.how) ? 'maybe' : 'no') : 'maybe';
+    };
     const ways = [{ st: inner, v }];
     const caught = new Map();
     for (const o of inner.out) {
-      const r = o.kind === 'stop' && e.rescues.find(x => catches(x, o));
-      if (r) caught.set(r, [...(caught.get(r) || []), o]); else st.out.push(o);
+      let sure = false;
+      if (o.kind === 'stop') for (const r of e.rescues) {
+        const how = catches(r, o);
+        if (how === 'no') continue;
+        sure = how === 'yes';
+        caught.set(r, [...(caught.get(r) || []), sure ? o : { ...o, st: { ...o.st, doubt: under(o.st.doubt, 'unsure', `rescue@${e.at}`, true) } }]);
+        if (sure) break;
+      }
+      if (!sure) st.out.push(o);
     }
     for (const [r, os] of caught) {
       const b = child(st);
@@ -632,9 +662,11 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     if (!st.performed) st.performed = { refused: status === 401 || status === 403 || (st.decided && !elsewhere && (away || vague || status >= 400 || /log_?in|sign_?in|unauth|forbidden|denied|session/i.test(text))), missing: status >= 400 || away, away, vague, at };
     return THING;
   };
+  /** status 401: the answer has that status, but the code goes on */
+  const onlyStatus = (st, status, at) => { const was = st.performed; perform(st, status, {}, at); if (!was) st.performed.open = true; };
   const wrote = (st, e) => {
     st.wrote = st.wrote || e.at;
-    if (st.performed?.refused) st.after = st.after || e.at;
+    if (st.performed?.refused || st.performed?.went) st.after = st.after || e.at;
   };
 
   // ── calls ──
@@ -852,7 +884,7 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     const { pos } = values();
     const status = statusAmong(name === 'error!' ? pos.slice(1) : pos);
     const said = st.req.get('status')?.v;
-    if (name === 'status') { if (!e.args.length) return CHOICE; if (status) st.req.set('status', { truth: true, known: true, v: status }); if (status >= 400) perform(st, status, {}, e.at); return THING; }
+    if (name === 'status') { if (!e.args.length) return CHOICE; if (status) st.req.set('status', { truth: true, known: true, v: status }); if (status >= 400) onlyStatus(st, status, e.at); return THING; }
     if (name === 'redirect') return answer(st, 302, { away: true, text: nameIn(pos[0]) || '' }, e.at);
     if (name === 'error' && !e.args.length) return CHOICE;
     return answer(st, status ?? (name === 'not_found' ? 404 : /^error/.test(name) ? 500 : typeof said === 'number' ? said : 200), {}, e.at);
@@ -867,7 +899,7 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
         e.args.forEach(x => value(x.e, st));
         if (rack && e.args.some(x => x.e.k === 'call' && x.e.args.some(y => y.e.k === 'num' && y.e.v === 401)) || /Unauthori[sz]ed|Unauthenticated|NotAuthenticated/.test(cls || '')) turnedAway++;
         if (st.decided) st.asked = true;
-        return leave('stop', st, NIL, { how: cls || 'RuntimeError' });
+        return leave('stop', st, NIL, { how: cls || (a && a.e.k !== 'str' ? '?' : 'RuntimeError'), scopes: st.owner?.scopes, file: st.file });
       }
       case 'render': case 'render_to_body': {
         const { pos, kw } = values();
@@ -1086,18 +1118,36 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
   /** User.find_by(api_token: sent): there is no such user for somebody who has no token */
   /** AnonymousUser.find_by(...), Guest.new: the object a project has for somebody without an account */
   const stranger = (name) => { const cls = name && /(?:^|::)(?:Anonymous|Guest|Nobody|Null)\w*$/.test(name) ? ruby.classOf(name) : null; return cls && { truth: true, cls, iv: new Map(), who: true }; };
+  /** Whether what is handed over is a token by its name: hash(params[:token]), request.headers['X-Api-Key'] */
+  const namesKey = (n, depth = 0) => {
+    if (!n || typeof n !== 'object' || depth > 9) return false;
+    if (Array.isArray(n)) return n.some(x => namesKey(x, depth + 1));
+    if (/^(?:call|ivar|sym|str)$/.test(n.k) && SENT_AS_KEY.test(n.name || n.v || '')) return true;
+    return [n.e, n.obj, n.args, n.l, n.r, n.items].some(x => namesKey(x, depth + 1));
+  };
   const query = (q, name, args, st, e) => {
     const next = { ...q, type: 'query' };
     if (args.pos.length || args.kw.size || (args.block && !FIRST.test(name))) next.narrow = true;
     const pairs = [...args.kw, ...args.pos.flatMap(p => [...(p.map || [])])];
     const by = /^find_by_(\w+?)!?$/.exec(name);
     if (by && args.pos[0]) pairs.push([by[1], args.pos[0]]);
-    for (const [k, v] of pairs) {
-      if ((v.sent || (v.secret && v.truth === true)) && ((CREDENTIAL.test(k) && !PUBLIC.test(k)) || (/^(?:value|code)$/.test(k) && /(?:Token|Key|Session|Credential)$/.test(q.of || '')))) next.cred = true;
+    // where('a = ? AND b = ?', x, y): [condition, value] for each; none for a condition with OR, NOT or !=
+    const sql = typeof args.pos[0]?.v === 'string' && /[\s=?:]/.test(args.pos[0].v) ? args.pos[0].v : null;
+    const terms = [];
+    if (sql && !/\bor\b/i.test(sql)) {
+      let n = 1;
+      for (const term of sql.split(/\band\b/i)) {
+        const given = (term.match(/\?/g) || []).map(() => args.pos[n++]).concat([...term.matchAll(/(?<!:):(\w+)/g)].map(m => pairs.find(([k]) => k === m[1])?.[1])).filter(Boolean);
+        if (!/!=|<>|[<>]|\b(?:not|i?like)\b/i.test(term)) terms.push(...given.map(v => [term, v]));
+      }
+    } else if (!sql && !/^(?:not|or|where_not|excluding|without|invert_where)$/.test(name)) terms.push(...pairs, ...args.pos.map(v => ['', v]));
+    const key = namesKey(e.args) || /(?:Token|Key|Session|Credential)$/.test(q.of || '');
+    for (const [k, v] of terms) {
+      if ((v.sent || (v.secret && v.truth === true)) && !PUBLIC.test(k) && (SECRET_COLUMN.test(k) || ((key || v.secret) && MAYBE_COLUMN.test(k)))) next.cred = true;
       if (v.nul && v.why === 'caller') next.own = true;
     }
-    if (args.pos.some(p => p.nul && p.why === 'caller')) next.own = true;
-    if (typeof args.pos[0]?.v === 'string' && CREDENTIAL.test(args.pos[0].v) && args.pos.slice(1).some(p => p.sent)) next.cred = true;
+    // a.or(b) finds what either finds
+    if (name === 'or') { const other = args.pos[0] || {}; next.own = Boolean(q.own && (other.own || other.cred)); next.cred = Boolean(q.cred && (other.own || other.cred)); }
     if (WRITES.test(name) || (name === 'delete' && !args.pos.length)) { if (next.own || next.cred) perhaps(st, 'scoped', `there is a user@${e.at}`); else wrote(st, e); return CHOICE; }
     if (pairs.some(([, v]) => v.why === 'unsure') || args.pos.some(p => p.why === 'unsure')) next.vague = true;
     if (!FIRST.test(name)) return next;
@@ -1245,6 +1295,7 @@ export function createRubyCaller(ruby, { extraAuth = null, gems = new Set(), sco
     st.asked = st.asked || asked;
     if (gone && !passes.length) return;
     if (passes.length) { const p = passes[passes.length - 1].st; st.doubt = anyOf(passes.map(x => x.st.doubt)); st.performed = p.performed; if (p.cls === st.cls) { st.iv = p.iv; st.req = p.req; } }
+    if (st.performed?.open || st.performed?.went) st.performed = null; // only halt ends the request
     if (st.performed) { ends.push({ kind: 'ended', st: { ...st }, by: cb }); return; }
     if (!concerns) st.doubt = doubt; else if (st.doubt && !st.by) st.by = cb;
     res.nexts.push(st);

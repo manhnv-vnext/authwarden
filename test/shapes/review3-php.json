@@ -2115,5 +2115,568 @@
       "POST /wp-json/shop/v1/wipe unknown",
       "AUTH-002 MEDIUM LOW"
     ]
+  },
+  {
+    "name": "Rails: where(\"public = ? OR user_id = ?\") finds the records of others too",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.where(\"public = ? OR user_id = ?\", true, current_user&.id).find(params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: where(\"user_id = ? AND deleted_at IS NULL\") finds only one's own",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.where(\"user_id = ? AND deleted_at IS NULL\", current_user&.id).find(params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Rails: .or() with the public ones finds the records of others too",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.where(user_id: current_user&.id).or(Photo.where(public: true)).find(params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: where.not(user_id:) finds the records of others",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.where.not(user_id: current_user&.id).find(params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: where(user_id:).where.not(state:) finds only one's own",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.where(user_id: current_user&.id).where.not(state: 'gone').find(params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Rails: a uuid in the address is the public name of a photo",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    render json: Photo.find_by!(uuid: params[:id])",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: a content hash in the address is the public name of a photo",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  def show",
+        "    photo = Photo.find_by(content_hash: params[:id])",
+        "    return head :not_found unless photo",
+        "    render json: photo",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: a client looked up by the digest of its token",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_client",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_client",
+        "    token = request.headers['Authorization'].to_s.split.last",
+        "    @client = Client.find_by(digest: Digest::SHA256.hexdigest(token))",
+        "    head :unauthorized unless @client",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Rails: a callback rescues its own refusal by the class above it",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/errors.rb": [
+        "class AppError < StandardError; end",
+        "class NotSignedIn < AppError; end",
+        "class CartEmpty < AppError; end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_user",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_user",
+        "    raise NotSignedIn unless current_user",
+        "  rescue AppError => e",
+        "    logger.info(e.message)",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unprotected"
+    ]
+  },
+  {
+    "name": "Rails: a callback rescues another error than its refusal",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/errors.rb": [
+        "class AppError < StandardError; end",
+        "class NotSignedIn < AppError; end",
+        "class CartEmpty < AppError; end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_user",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_user",
+        "    raise NotSignedIn unless current_user",
+        "  rescue CartEmpty => e",
+        "    logger.info(e.message)",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Rails: a callback rescues its refusal and answers",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/errors.rb": [
+        "class AppError < StandardError; end",
+        "class NotSignedIn < AppError; end",
+        "class CartEmpty < AppError; end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_user",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_user",
+        "    raise NotSignedIn unless current_user",
+        "  rescue AppError",
+        "    head :unauthorized",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id protected"
+    ]
+  },
+  {
+    "name": "Rails: a callback rescues an error whose class is not in the project",
+    "want": "unknown",
+    "files": {
+      "Gemfile": [
+        "gem \"rails\""
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  get '/photos/:id', to: 'photos#show'",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  def current_user",
+        "    @current_user ||= User.find_by(id: session[:user_id])",
+        "  end",
+        "end"
+      ],
+      "app/errors.rb": [
+        "class NotSignedIn < Shop::Failure; end"
+      ],
+      "app/controllers/photos_controller.rb": [
+        "class PhotosController < ApplicationController",
+        "  before_action :require_user",
+        "  def show",
+        "    render json: Photo.find(params[:id])",
+        "  end",
+        "  private",
+        "  def require_user",
+        "    raise NotSignedIn unless current_user",
+        "  rescue Errors::Base => e",
+        "    logger.info(e.message)",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/:id unknown"
+    ]
+  },
+  {
+    "name": "Sinatra: status 401 alone does not end the route",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "gem \"sinatra\""
+      ],
+      "app.rb": [
+        "require 'sinatra'",
+        "enable :sessions",
+        "get '/orders' do",
+        "  status 401 unless session[:user_id]",
+        "  json Order.all",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /orders unprotected"
+    ]
+  },
+  {
+    "name": "Sinatra: status 401 with the answer in its branch",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"sinatra\""
+      ],
+      "app.rb": [
+        "require 'sinatra'",
+        "enable :sessions",
+        "get '/orders' do",
+        "  if session[:user_id]",
+        "    json Order.all",
+        "  else",
+        "    status 401",
+        "    json error: 'sign in'",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /orders protected"
+    ]
+  },
+  {
+    "name": "Sinatra: status 401 in a before block does not end the request",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "gem \"sinatra\""
+      ],
+      "app.rb": [
+        "require 'sinatra'",
+        "enable :sessions",
+        "before do",
+        "  status 401 unless session[:user_id]",
+        "end",
+        "post '/orders' do",
+        "  Order.create(params)",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sinatra: halt 401 in a before block",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"sinatra\""
+      ],
+      "app.rb": [
+        "require 'sinatra'",
+        "enable :sessions",
+        "before do",
+        "  halt 401 unless session[:user_id]",
+        "end",
+        "post '/orders' do",
+        "  Order.create(params)",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Roda: response.status = 401 does not end the request",
+    "want": "not protected",
+    "files": {
+      "Gemfile": [
+        "gem \"roda\""
+      ],
+      "app.rb": [
+        "class App < Roda",
+        "  plugin :sessions, secret: 'x'",
+        "  route do |r|",
+        "    r.on 'admin' do",
+        "      response.status = 401 unless session['user_id']",
+        "      r.get('orders') { Order.all.to_json }",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /admin/orders unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "Roda: r.redirect ends the request",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem \"roda\""
+      ],
+      "app.rb": [
+        "class App < Roda",
+        "  plugin :sessions, secret: 'x'",
+        "  route do |r|",
+        "    r.on 'admin' do",
+        "      r.redirect '/login' unless session['user_id']",
+        "      r.get('orders') { Order.all.to_json }",
+        "    end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /admin/orders protected"
+    ]
   }
 ]
