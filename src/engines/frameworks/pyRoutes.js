@@ -298,10 +298,21 @@ export function scanPyRoutes(files, ctx) {
     for (const place of placesOf(entry)) {
       const path = place.path.replace(/\/{2,}/g, '/').replace(/^(?!\/)/, '/');
       const front = place.lost ? [maybe('where the router is included')] : [];
+      const behind = [];
+      const asks = (at, args) => { if (args) behind.push({ file: at, from: args[0], to: args[1] + 1 }); };
       place.chain.forEach((link, n) => {
-        if (link.mount) { if (!link.mount.through) front.push(listed(link.mount.file, link.mount.range, `${flask ? 'register_blueprint' : 'include_router'} dependencies`)); return; }
+        if (link.mount) {
+          if (link.mount.through) return;
+          front.push(listed(link.mount.file, link.mount.range, `${flask ? 'register_blueprint' : 'include_router'} dependencies`));
+          asks(link.mount.file, link.mount.range);
+          return;
+        }
         const r = link.router;
-        if (!link.through || n === 0) front.push(routerGuard(r));
+        if (!link.through || n === 0) {
+          front.push(routerGuard(r));
+          if (r.decl) asks(r.decl.file, r.decl.args);
+          if (r.built) asks(r.built.file, r.built.args);
+        }
         for (const hook of r.hooks) {
           let g = hook.middleware ? middlewareGuard(hook) : hookGuard(hook.fn, flask);
           if (g.exempts?.some(p => path.startsWith(p) || entry.path.startsWith(p))) continue;
@@ -317,7 +328,7 @@ export function scanPyRoutes(files, ctx) {
         const verdict = first([...onRoute, own, ...front.map(g => (g.hook ? forPath(g, place.rooted ? path : null, method) : g))]);
         const unseen = !verdict.checked && !verdict.doubt && !fn;
         route({
-          file: placeFile, line: placeLine, framework: label, method, path,
+          file: placeFile, line: placeLine, framework: label, method, path, behind,
           auth: verdict.checked ? 'protected' : verdict.doubt || unseen ? 'unknown' : 'unprotected',
           evidence: verdict.checked || (verdict.doubt ? `${/^middleware /.test(verdict.doubt) ? '' : 'not proven to check the caller: '}${verdict.doubt}` : unseen ? 'the view was not found' : flask ? 'no auth check found' : 'no security dependency found'),
           fix: flask ? 'Add @login_required (Flask-Login) or @jwt_required() (Flask-JWT-Extended) below the route decorator.' : 'Add a security dependency: current_user = Depends(get_current_user), or dependencies=[Depends(...)] on the router.'

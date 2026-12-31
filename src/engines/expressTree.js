@@ -2,11 +2,12 @@ import path from 'node:path';
 import { isBundled, isPacked, getCode, getSkeleton, balancedRange, braceBlocks, enclosingBlock, isTestSource, lineAt, filesWithWord, regexOf } from '../utils/fileContext.js';
 import { JS_EXTS, argsOf, chainFrom, classesOf, escapeRe, expressionEnd, functionAt, literalAt, methodAt, propertiesOf, relOf, skipSpace, skipTypeArgs, startOfChain } from './frameworks/jsSource.js';
 import { createJsGuards } from './frameworks/jsGuards.js';
-import { walkRouters, stateOf } from './frameworks/routerTree.js';
+import { coversPath, walkRouters, stateOf } from './frameworks/routerTree.js';
 import { createRuns } from './frameworks/jsRuns.js';
 import { allCovers, prefixCovers } from './authContext.js';
 import { hollowGuards } from './hollowGuards.js';
 import { createRouteHelpers } from './expressHelpers.js';
+import { mayAsk } from '../routes/requirements.js';
 
 // Paths of one route: routers that mount each other twice would reach millions
 const MAX_PLACES = 200;
@@ -837,7 +838,7 @@ function buildTree(project, routedElsewhere) {
   const judge = ({ file, skel }, [a, b], values = null, hook = false) => {
     const g = guards.argument(file, a, b, values, { hook });
     const why = g.state === 'open' || g.state === 'other' ? null : hollowGuards(project).guard(file, skel.slice(a, b).trim(), a);
-    return why ? { ...g, state: 'partly', why } : g;
+    return { ...g, ...(why ? { state: 'partly', why } : {}), region: { file, from: a, to: b } };
   };
 
   const use = (info, node, call, args, env, at, guard) => {
@@ -873,7 +874,12 @@ function buildTree(project, routedElsewhere) {
         // app.use('/health', (req, res) => res.send('ok')): it answers whatever comes there
         const fn = paths && item === items[items.length - 1] && arg === args[args.length - 1] && paths.every(p => /[\w]/.test(p)) ? functionAt(skel, item[0]) : null;
         if (fn && /^(?:open|other)$/.test(g.state) && argsOf(skel, fn.params[0]).length <= 2 && skel[fn.params[0]] === '(' && /(?<![\w$.])(?:res|response|reply)\b/.test(skel.slice(fn.from, fn.to)) && !/\b(?:40[134]|5\d\d|NOT_FOUND|UNAUTHORIZED|FORBIDDEN)\b|not[\s_]?found/i.test(code.slice(fn.from, fn.to)) && !isTestSource(relOf(file))) call.answers?.(paths);
-        if (g.state === 'open' || g.state === 'other') continue;
+        if (g.state === 'open' || g.state === 'other') {
+          // It says nothing about who is signed in, but it may name a role: routes/requirements.js
+          if (!mayAsk(code.slice(...item)) || functionAt(skel, item[0])) continue;
+          Object.assign(g, { state: 'open' });
+        }
+        if (paths && !/['"`]/.test(skel.slice(...args[0]))) g.region.named = true; // app.use(config.adminPath, ...): where that is was guessed
         before.push(g);
         // The same line again in the same place adds nothing
         const run = runs(file, call.at);
@@ -1022,7 +1028,7 @@ function buildTree(project, routedElsewhere) {
     const seen = `${state.auth} ${full}`;
     if (site.placed.has(seen)) return;
     site.placed.add(seen);
-    site.places.push({ path: full, auth: state.auth, evidence: state.evidence });
+    site.places.push({ path: full, auth: state.auth, evidence: state.evidence, behind: around.filter(g => g.region).map(g => [g, coversPath(g, full, event.method)]).filter(([g, covers]) => covers !== false || g.region.named).map(([g, covers]) => ({ ...g.region, unsure: !covers || Boolean(g.conditional) })) });
   }, 200000, runs);
 
   /** A parameter called `client` is a router only when a router is handed to it; a bare `app.get(x, y)` may be a cache. */

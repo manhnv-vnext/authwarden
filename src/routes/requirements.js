@@ -1,4 +1,4 @@
-import { getCode, getSkeleton, getSkeletonLines, getLines, balancedRange, regexOf } from '../utils/fileContext.js';
+import { getCode, getSkeleton, getSkeletonLines, getLines, balancedRange, lineAt, regexOf } from '../utils/fileContext.js';
 
 /**
  * What a route asks of its caller beyond being signed in, as it is written around the route:
@@ -8,8 +8,10 @@ import { getCode, getSkeleton, getSkeletonLines, getLines, balancedRange, regexO
  *   Security(get_user, scopes=["orders:write"])                              scope:orders:write
  *
  * Read from the declaration itself: decorators and attributes, the arguments of the call, the head of
- * every block around it (a class, a Laravel group) and router.use() before it in the same file. It is a
- * description, never a reason to call a route protected. What is asked for somewhere else is not listed.
+ * every block around it (a class, a Laravel group), router.use() before it in the same file, and what the
+ * engine has read in front of the router (`behind`): app.use('/admin', requireRole('admin'), router) and
+ * include_router(router, dependencies=[...]). It is a description, never a reason to call a route protected.
+ * What is asked for somewhere else is not listed.
  */
 
 const MAX = 6000;
@@ -84,7 +86,7 @@ function blockAround(skel, { around, braces }, at) {
 }
 
 /** The parts of a file that say something about the route on a line: [[from, to], ...]. */
-function regionsOf(file, line, method) {
+function regionsOf(file, line, method, uses = true) {
   const skel = getSkeleton(file);
   const lines = getSkeletonLines(file);
   const layout = layoutOf(file);
@@ -109,13 +111,16 @@ function regionsOf(file, line, method) {
   out.push([from, to]);
   // The heads of the blocks around it: class X with its decorators, Route::middleware(...)->group(function () {
   for (let open = blockAround(skel, layout, from); open !== -1 && out.length < 8;) {
-    const head = startOf(skel, open);
+    let head = startOf(skel, open);
+    // Route::middleware('role:admin')->group(function () {: what stands before the call is part of it
+    const call = /\bgroup\s*\(\s*$/.exec(skel.slice(Math.max(0, head - 40), head));
+    if (call) head = startOf(skel, head - call[0].length);
     out.push([head, open]);
     open = blockAround(skel, layout, head);
   }
   // router.use(requireRole('admin')) before it
   const receiver = (skel.slice(at, to).match(/^([A-Za-z_$][\w$]*)\s*\.\s*\w+\s*\(/) || [])[1];
-  if (receiver && /^\.(?:[cm]?[jt]sx?|go)$/.test(file.ext)) {
+  if (uses && receiver && /^\.(?:[cm]?[jt]sx?|go)$/.test(file.ext)) {
     if (!layout.uses.has(receiver)) {
       layout.uses.set(receiver, [...skel.matchAll(regexOf(`(?<![\\w$.])${escape(receiver)}\\s*\\.\\s*[uU]se\\s*\\(`, 'g'))].map(m => m.index + m[0].length - 1)
         .map(open => [open, balancedRange(skel, open, skel.length)[1]])
@@ -194,7 +199,18 @@ function valuesIn(code, skel) {
 
 const SPRING = /\b(hasRole|hasAnyRole|hasAuthority|hasAnyAuthority|hasPermission)\s*\(([^()]*)\)/g;
 
-function readRegion(code, skel, found, add, go = false) {
+/** helmet({ referrerPolicy: { policy: 'no-referrer' } }): a policy for browsers, which asks the caller for nothing */
+function withoutHeaders(text, skel) {
+  for (const m of skel.matchAll(/(?<![\w$.])helmet\s*(?:\.\s*\w+\s*)?\(/g)) {
+    const [open, close] = balancedRange(skel, m.index + m[0].length - 1, skel.length);
+    text = text.slice(0, m.index) + ' '.repeat(open - m.index) + text.slice(open, close + 1).replace(/[^\n]/g, ' ') + text.slice(close + 1);
+  }
+  return text;
+}
+
+function readRegion(code0, skel0, found, add, go = false) {
+  const code = withoutHeaders(code0, skel0);
+  const skel = withoutHeaders(skel0, skel0);
   const plain = withoutBodies(skel);
   for (const m of code.matchAll(SPRING)) {
     const values = [...m[2].matchAll(/['"]([\w:.-]+)['"]/g)].map(x => x[1]);
@@ -216,6 +232,7 @@ function readRegion(code, skel, found, add, go = false) {
     if (/^\s*(?:async\b|function\b|\([^()]*\)\s*=>)/.test(inner[1])) continue;
     const values = valuesIn(...inner).map(v => v.replace(/^ROLE_/, ''));
     if (values.length) add(kind, values, kind === 'role');
+    else if (/\w/.test(inner[1])) found.unread.add(name); // requireRole(ADMIN)
   }
   // Roles = "Admin", scopes=["read"], { permission: Permission.UserRead }, permission_classes = [IsAdmin]
   for (const m of plain.matchAll(/(?<![\w$.])([A-Za-z_]\w*)\s*(?:=(?![=>])|:(?!:))\s*(?=(['"`[({]|[A-Z]\w*(?:\.|::)))/g)) {
@@ -243,25 +260,61 @@ function readRegion(code, skel, found, add, go = false) {
   for (const m of plain.matchAll(/(?<![\w$])([A-Za-z_]\w*)\b/g)) {
     const who = m[1].match(NAMED);
     if (who) add('role', [(who[1] || who[2] || who[3] || 'staff').replace(/_/g, '')]);
-    else found.names.add(m[1]);
+    if (!/\b(?:def|function)\s+$/.test(plain.slice(Math.max(0, m.index - 12), m.index))) found.names.add(m[1]);
   }
 }
 
 /** Sets `requires` on every route whose declaration names a role, permission, scope or policy. */
 export function attachRequirements(routes, filesByRel) {
   const memo = new Map();
+  const once = (key, read) => {
+    if (!memo.has(key)) {
+      try { memo.set(key, read()); } catch { memo.set(key, { list: [], names: new Set(), unread: new Set() }); }
+    }
+    return memo.get(key);
+  };
   for (const route of routes) {
+    const alone = !route.behind; // what the engine has read in front of the route is not looked for here
+    const behind = route.behind || [];
+    delete route.behind;
     if (route.auth === 'unprotected') continue;
     const file = filesByRel.get(route.file);
     if (!file || !getLines(file).length) continue;
-    const key = `${route.file}:${route.line}${file.ext === '.py' ? ` ${route.method}` : ''}`;
-    if (!memo.has(key)) {
-      try { memo.set(key, requirementsAt(file, route.line, route.method)); } catch { memo.set(key, []); }
-    }
-    let list = memo.get(key);
-    if (route.framework === 'Django') list = djangoRequirements(route.evidence);
+    const own = once(`${route.file}:${route.line}${file.ext === '.py' ? ` ${route.method}` : ''}`, () => readRegions(file, regionsOf(file, route.line, route.method, alone)));
+    const readAt = (r) => once(`${r.file.relative}:${r.from}-${r.to}`, () => readRegions(r.file, [[r.from, r.to]]));
+    const read = [own, ...behind.filter(r => !r.unsure).map(readAt)];
+    const list = route.framework === 'Django' ? djangoRequirements(route.evidence) : [...new Set(read.flatMap(r => r.list))].sort();
     if (list.length) route.requires = list;
+    // For `authwarden gate`, in no report: the words around the route, among them its guards, and what a router
+    // asks for that may stand in front of it
+    Object.defineProperties(route, { names: { value: read.map(r => r.names) }, unread: { value: read.flatMap(r => [...r.unread]) }, perhaps: { value: behind.filter(r => r.unsure).flatMap(r => readAt(r).list) } });
   }
+}
+
+/** Whether a text can name a role, permission, scope or policy at all. */
+export const mayAsk = (text) => /role|perm|privilege|scope|polic|abilit|authorit|\bcan\b|admin|superuser|staff|owner|moderator|manager|editor/i.test(text);
+
+/**
+ * What a file asks for where it guards many routes at once: { requirement: [line, ...] }. Which routes that are is
+ * not said; `authwarden gate` uses it to tell a requirement that has moved from one that is gone.
+ */
+export function askedForMany(file) {
+  const out = new Map();
+  if (!mayAsk(getCode(file) || '')) return out;
+  const skel = getSkeleton(file);
+  for (const m of skel.matchAll(/(?:\.|->|::)\s*(?:use|Use|UseMiddleware|group|Group|middleware|include_router|register_blueprint|addHook|before_request|mount|pipe|requestMatchers|antMatchers|mvcMatchers|securityMatcher|MapGroup|layer|route_layer|wrap)\s*\(|\b(?:APIRouter|FastAPI|Blueprint|useGlobalGuards|before_action|pipe_through)\b\s*\(?/g)) {
+    const open = m.index + m[0].length - 1;
+    const from = startOf(skel, m.index);
+    // requestMatchers("/admin/**").hasRole("ADMIN")
+    const end = skel[open] === '(' ? balancedRange(skel, open, skel.length)[1] + 1 : open + 1;
+    const line = skel.slice(end).search(/[;\n]|$/);
+    const text = skel.slice(from, end + line);
+    if (/middleware/.test(m[0]) && !/\bgroup\s*\(/.test(text)) continue; // of one route
+    const body = text.search(/=>|\bfunction\b|\bfunc\b|\{\s*\n/);
+    const { list } = readRegions(file, [[from, body === -1 ? end + line : from + body]]);
+    for (const r of list) out.set(r, [...new Set([...(out.get(r) || []), lineAt(skel, m.index)])]);
+  }
+  return out;
 }
 
 /** Django routes stand in urls.py, away from what guards them: the evidence names it. */
@@ -279,7 +332,8 @@ function assignedIn(file) {
   return assigned.get(file);
 }
 
-function requirementsAt(file, line, method) {
+/** { list, names, unread }: what the parts of a file ask for, every name in them, and the guards whose values could not be read. */
+function readRegions(file, regions) {
   const code = getCode(file);
   const skel = getSkeleton(file);
   const out = new Set();
@@ -290,12 +344,11 @@ function requirementsAt(file, line, method) {
     if (oneOf) out.add(`${kind}:${clean.join('|')}`);
     else for (const v of clean) out.add(`${kind}:${v}`);
   };
-  const found = { names: new Set() };
-  const regions = regionsOf(file, line, method);
+  const found = { names: new Set(), unread: new Set() };
   for (const [from, to] of regions) readRegion(code.slice(from, to), skel.slice(from, to), found, add, file.ext === '.go');
   // const managers = [requireAuth, requireRole('manager')]: the name is used on the route
   for (const name of found.names) {
-    if (name.length < 3 || !assignedIn(file).has(name)) continue;
+    if (name.length < 3 || NAMED.test(name) || !assignedIn(file).has(name)) continue;
     const m = new RegExp(`(?:^|\\n)[ \\t]*(?:export\\s+)?(?:(?:const|let|var)\\s+)?${escape(name)}\\s*(?::=|=)\\s*(?=[\\w$[@])`).exec(skel);
     if (!m) continue;
     const from = m.index + m[0].length;
@@ -305,7 +358,7 @@ function requirementsAt(file, line, method) {
     const to = balancedRange(skel, from + first, skel.length)[1] + 1;
     // A function, or a router made with options, is not a list of guards
     if (to - from > 600 || /=>|\bfunction\b|Router|express|FastAPI|require\s*\(/.test(skel.slice(from, to))) continue;
-    readRegion(code.slice(from, to), skel.slice(from, to), { names: new Set() }, add, file.ext === '.go');
+    readRegion(code.slice(from, to), skel.slice(from, to), { names: new Set(), unread: found.unread }, add, file.ext === '.go');
   }
-  return [...out].sort();
+  return { list: [...out].sort(), ...found };
 }
