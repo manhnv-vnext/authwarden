@@ -306,14 +306,29 @@ export function tailOf(skel, [open, close]) {
   return back === -1 ? null : open + back + 7;
 }
 
+/** Every value a name is given in a function; a long chain asks for the same few names at each of its links */
+const given = new WeakMap();
+function valuesIn(file, [from, to], name) {
+  if (!given.has(file)) given.set(file, new Map());
+  const memo = given.get(file);
+  const key = `${from}:${name}`;
+  if (!memo.has(key)) {
+    const skel = getSkeleton(file);
+    const list = [];
+    for (const m of skel.slice(from, to).matchAll(new RegExp(`(?:\\blet\\s+(?:mut\\s+)?|(?<![\\w.]))${name}\\s*(?::[^=;]*)?=(?!=)\\s*`, 'g'))) {
+      const at = from + m.index;
+      const value = at + m[0].length;
+      if (!/#\[cfg\(test\)\]\s*$/.test(skel.slice(Math.max(0, at - 60), at))) list.push({ at, value, end: endOf(skel, value) });
+    }
+    memo.set(key, list);
+  }
+  return memo.get(key);
+}
+
 /** let app = ...; before a position: the last value the name was given */
 export function valueOf(project, file, name, before) {
   const fn = functionAround(project, file, before);
-  if (!fn) return null;
-  const skel = getSkeleton(file);
-  let found = null;
-  for (const m of skel.slice(fn.body[0], before).matchAll(new RegExp(`(?:\\blet\\s+(?:mut\\s+)?|(?<![\\w.]))${name}\\s*(?::[^=;]*)?=(?!=)\\s*`, 'g'))) { const value = fn.body[0] + m.index + m[0].length; if (endOf(skel, value) <= before && !/#\[cfg\(test\)\]\s*$/.test(skel.slice(Math.max(0, fn.body[0] + m.index - 60), fn.body[0] + m.index))) found = { at: fn.body[0] + m.index, value }; }
-  return found;
+  return fn && valuesIn(file, fn.body, name).findLast(v => v.end <= before) || null;
 }
 
 // ── Axum ──
