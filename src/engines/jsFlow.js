@@ -25,6 +25,10 @@ const MAX_STEPS = 6000;
 const MAX_CALLS = 3;
 
 const CALLER_PART = /^(?:(?:is|has|get)_?)?(?:(?:current|auth|authed|authenticated|logged_?in|signed_?in|session|request|acting|jwt|token|db|the|found?|verified|valid|remote|api)_?)?(?:user|users|session|auth|account|member|principal|identity|viewer|caller|actor|accountability|claims|payload|jwt|permissions?|abilit(?:y|ies)|roles?|scopes?|admin|staff|owner|tenant|workspace|organi[sz]ation|team|customer|credentials?|uid|decoded(?:token)?|token_?(?:data|info|payload)|api_?(?:key|token)_?(?:data|record|info)|logged_?in|signed_?in|authenticated|authorized|authorised|allowed|permitted)(?:_?(?:id|name|info|data|context|ctx|email|type|record|row|doc|object|obj|result))?$/i;
+// What tells one caller from another, for a proof: not a cart, a tenant or a form token
+const IDENTITY_PART = /^(?:(?:is|has|get)_?)?(?:(?:current|auth|authed|authenticated|logged_?in|signed_?in|session|request|acting|jwt|token|db|verified|valid|remote|api)_?)?(?:user|auth|account|member|principal|identity|viewer|caller|actor|accountability|claims|jwt|permissions?|abilit(?:y|ies)|roles?|scopes?|admin|staff|credentials?|uid|decoded(?:token)?|token_?(?:data|info|payload)|logged_?in|signed_?in|authenticated|authorized|authorised|passport)(?:_?(?:id|name|info|data|context|ctx|email|type|record|row|doc|object|obj|result))?$/i;
+const CREDENTIAL_PART = /auth|token|jwt|api_?key|access_?key|^x_?key$|secret|signature|credential|sess|^sid$|bearer|password/i;
+const NOT_AN_IDENTITY = /csrf|xsrf|captcha|origin|host|tenant|nonce|consent|locale/i;
 const RAW_PART = /^(?:headers?|cookies?|signed_?cookies|authorization|auth_?header|authorization_?header|bearer|bearer_?token|raw_?token|raw_?headers)$/i;
 const SAID_PART = /^(?:body|query|params|payload|search_?params|input|args|data|form)$/i;
 const FAIL_PART = /^(?:\w*error\w*|\w*err|e|denied|denial|failure|fail|failed|refused|refusal|rejected|rejection|unauthorized|forbidden|response|redirect|problem|issue|reason|deny|blocked|\w*Response)$/i;
@@ -173,7 +177,7 @@ function follow(o) {
     if (!names || !/^[\w$.]+$/.test(callee)) return null;
     if (locals.has(callee)) return null;
     const value = names.valueOf(o.file, callee, base + at);
-    return value ? summary(value, project, o.trail || []) : null;
+    return value ? summary(value, project, o.trail || [], o.strict) : null;
   };
 
   const value = (a, b, st, depth = 0) => {
@@ -196,7 +200,10 @@ function follow(o) {
     }
     if (text[0] === '{') {
       // { ...payload, id: payload.sub }: made of the caller
-      const parts = [...text.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)(?:\s*\??\.\s*[\w$]+)*(?!\s*[:\w$])/g)].map(m => value(a + m.index, a + m.index + m[0].length, st, depth + 1));
+      const parts = [...text.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)(?:\s*\??\.\s*[\w$]+)*(?!\s*[:\w$])/g)].map(m => {
+        const key = keyAt(a + m.index + m[0].length);
+        return key ? named(flat(m[0]) + key, st) : value(a + m.index, a + m.index + m[0].length, st, depth + 1);
+      });
       return parts.includes('raw') ? 'raw' : parts.includes('caller') ? 'caller' : 'always';
     }
     if (functionAt(skel, a)) return 'always';
@@ -272,22 +279,27 @@ function follow(o) {
     const receiver = callee.includes('()') ? null : callee.slice(0, -name.length - 1);
     const waits = /^\s*await\b/.test(skel.slice(Math.max(0, a - 12), a).match(/await\s*\(?\s*$/)?.[0] || '');
     if (/^is_?(?:prod|dev|test|local)\w*$/i.test(name)) return 'dev';
-    if (receiver && st.env.get(segments[0]) === undefined && given.has(segments[0])) return 'given'; // options.skip?.(ctx)
+    // options.skip?.(ctx); but roles.includes(req.user.role) asks about the caller
+    const inList = /^(?:includes|has|indexOf)$/.test(name) && args.some(x => value(...x, st, depth + 1) === 'caller');
+    if (receiver && !inList && st.env.get(segments[0]) === undefined && given.has(segments[0])) return 'given';
     if (/eflector\./.test(callee)) return 'given'; // what @Public() and @Roles() say about the route
     if (/public|exempt|whitelist|allow_?list|open_?path|^skip/i.test(name)) return 'path';
     if (PASSES_ON.test(callee) && args.length) return value(...args[0], st, depth + 1);
     if (/decode/i.test(name) && !/verif/i.test(name)) return 'raw';
     if (/^(?:from_?(?:request|req|token|session|cookie|header)s?|validate)$/i.test(name) && CALLER_PART.test(segments.at(-2) || '')) return 'caller'; // users.fromRequest(req), auth.validate(id)
     const literal = args[0] && /^\s*['"`]([\w.:-]+)['"`]\s*$/.exec(said(...args[0]))?.[1];
+    if (o.strict && /^(?:get|var|header|cookie|cookies)$/.test(name) && literal && NOT_AN_IDENTITY.test(literal)) return 'other';
+    if (o.strict && /^(?:header|cookie|cookies)$|^get$/.test(name) && literal && !CREDENTIAL_PART.test(literal) && !IDENTITY_PART.test(literal.replace(/-/g, '_'))) return 'other';
     if (/^(?:get|var|header|cookie|cookies)$/.test(name) && literal) return !/^header|^cookie/.test(name) && !/header/i.test(receiver || callee.slice(0, -name.length)) && (o.optimistic || !/cookie/i.test(receiver || callee.slice(0, -name.length))) && CALLER_PART.test(literal.split(/[.:]/).pop().replace(/-/g, '_')) ? 'caller' : 'raw';
     let own = null;
     if (receiver) own = value(a, a + skel.slice(a, call.open).search(new RegExp(`\\s*!?\\s*\\??\\.\\s*${name.replace(/\$/g, '\\$')}\\s*(?:<[^()]*>\\s*)?(?:\\?\\.\\s*)?$`)), st, depth + 1);
     if (own === null && calls[last - 1] && ON_TEXT.test(name)) return value(a, calls[last - 1].close + 1, st, depth + 1);
-    if (own && ON_TEXT.test(name) && own !== 'other' && !(own === 'caller' && /^(?:get|has)$/.test(name))) return own;
+    if (own && !inList && ON_TEXT.test(name) && own !== 'other' && !(own === 'caller' && /^(?:get|has)$/.test(name))) return own;
     // API_KEYS.includes(key), TOKENS.find(t => t === given)
     if (/^(?:includes|has|some|find|indexOf)$/.test(name) && COMPARES_SECRET.test(segments.at(-2) || '') && own !== 'raw' && args.some(x => mentions(...x, st))) return 'caller';
     if (/^(?:includes|has|some|every|test|equals?)$/.test(name) || /safe_?equal|compare|^eq/i.test(name)) {
       const v = args.map(x => value(...x, st, depth + 1));
+      if (o.strict && /safe_?equal|compare/i.test(name) && (NOT_AN_IDENTITY.test(args.map(x => said(...x)).join()) || !v.some(x => /^(?:raw|caller)$/.test(x)) && !args.some(x => COMPARES_SECRET.test(skel.slice(...x))))) return 'other';
       if (v.includes('caller') || own === 'caller' || /safe_?equal|compare/i.test(name) || args.some(([x, y]) => functionAt(skel, x) && mentions(x, y, st))) return 'caller';
       return v.includes('path') || own === 'path' ? 'path' : v.includes('method') || own === 'method' ? 'method' : 'other';
     }
@@ -301,18 +313,24 @@ function follow(o) {
     if (about.includes('caller') || about.includes('raw') || args.some(x => mentions(...x, st))) return 'caller';
     const words = segments.slice(-2).join('.');
     if (ASKS.test(words)) {
+      if (o.strict && (NOT_AN_IDENTITY.test(words) || args.length && args.every(([x, y]) => /\b(?:headers?|cookies?)\b/.test(skel.slice(x, y))))) return 'other';
       // getUser(body.id): somebody the request names
       if (args.length && args.every(x => LOOKUP_ARGS.test(skel.slice(...x))) && !/verif|valid|check|require|permi|access|can/i.test(name)) return 'other';
       return !waits && /Async$/.test(name) ? 'always' : 'caller';
     }
     // const u = lookup(req); if (!u) return res.status(401).end();
-    if (args.some(x => /^(?:req|request|ctx|event|c)$/.test(skel.slice(...x).trim())) && !/body|param|quer|lang|ip$|agent|device|url|path|log|read|host|locale|page|count|limit|flag|feature/i.test(name)) return 'caller';
+    if (!o.strict && args.some(x => /^(?:req|request|ctx|event|c)$/.test(skel.slice(...x).trim())) && !/body|param|quer|lang|ip$|agent|device|url|path|log|read|host|locale|page|count|limit|flag|feature/i.test(name)) return 'caller';
     if (about.includes('path') || args.some(([x, y]) => /\b(?:path\w*|url|originalUrl|baseUrl)\b/i.test(skel.slice(x, y)))) return 'path';
     if (about.includes('given') || own === 'given' || given.has(segments[0])) return 'given';
     return /^(?:this\.)?(?:auth|session|acl|guard)/i.test(text) ? 'caller' : 'other';
   };
 
-  const mentions = (a, b, st) => [...skel.slice(a, b).matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*(?!\s*[:(\w$])/g)].some(m => /^(?:caller|raw)$/.test(named(flat(m[0]), st)));
+  const mentions = (a, b, st) => [...skel.slice(a, b).matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*(?!\s*[:(\w$])/g)].some(m => /^(?:caller|raw)$/.test(named(flat(m[0]) + keyAt(a + m.index + m[0].length), st)));
+  /** req.headers['x-tenant']: the name of the header, for a proof */
+  const keyAt = (at) => {
+    const m = o.strict && /^\s*(?:\?\.\s*)?\[\s*['"`]([\w-]+)['"`]\s*\]/.exec(said(at, at + 80));
+    return m ? `.${m[1].replace(/-/g, '_')}` : '';
+  };
 
   /** A name, or a property of one. */
   const named = (path, st) => {
@@ -332,12 +350,24 @@ function follow(o) {
     if (parts.some(p => /^(?:method|verb)$/i.test(p))) return 'method';
     if (given.has(parts[0])) return 'given';
     if (parts[0] === 'process' || /^(?:config|env|settings)$/i.test(parts[0])) return 'other';
+    if (o.strict) return provable(parts, path);
     if (callers?.test(path) || (parts.length > 1 && callers?.test(parts.slice(0, 2).join('.')))) return 'caller';
     if (parts.some(p => RAW_PART.test(p))) return 'raw';
     if (parts.length > 1 && parts.slice(0, -1).some(p => SAID_PART.test(p)) && !parts.slice(0, -1).some(p => CALLER_PART.test(p) && !SAID_PART.test(p))) return 'other';
     if (parts.some(p => CALLER_PART.test(p)) || /auth|logged_?in|signed_?in/i.test(path)) return parts.length > 1 || !SAID_PART.test(path) ? 'caller' : 'other';
     if (TOKEN_NAME.test(parts.at(-1))) return 'raw';
     return 'other';
+  };
+
+  /** What a name is worth in a proof: req.user, req.session.userId, a credential; not req.session or a header such as Host. */
+  const provable = (parts, path) => {
+    if (NOT_AN_IDENTITY.test(parts.at(-1))) return 'other';
+    if (callers?.test(path)) return 'caller';
+    if (RAW_PART.test(parts.at(-1))) return 'raw';
+    if (parts.some(p => RAW_PART.test(p))) return parts.some((p, i) => (i === parts.length - 1 || RAW_PART.test(parts[i - 1])) && CREDENTIAL_PART.test(p)) ? 'raw' : 'other';
+    if (parts.length > 1 && parts.slice(0, -1).some(p => SAID_PART.test(p))) return 'other';
+    if (parts.some(p => IDENTITY_PART.test(p)) || /auth|logged_?in|signed_?in/i.test(path)) return parts.length > 1 || !SAID_PART.test(path) ? 'caller' : 'other';
+    return TOKEN_NAME.test(parts.at(-1)) ? 'raw' : 'other';
   };
 
   /**
@@ -358,6 +388,7 @@ function follow(o) {
     const left = said(a, c.at).trim();
     const right = said(c.end, b).trim();
     const [l, r] = [value(a, c.at, st, depth + 1), value(c.end, b, st, depth + 1)];
+    const flip = (x) => (c.op[0] === '!' ? [x[1], x[0]] : x);
     if (/^typeof\b/.test(left)) {
       const v = value(a + 6, c.at, st, depth + 1);
       const yes = v === 'caller' && !/undefined/.test(right);
@@ -365,18 +396,24 @@ function follow(o) {
       return c.op[0] === '!' ? out.reverse() : out;
     }
     if (c.op === 'instanceof') return l === 'caller' || l === 'fails' ? [0, KNOWN] : [0, 0];
+    // req.user.role === role, with the role that the guard was made for
+    if ((l === 'caller' && r === 'given' || l === 'given' && r === 'caller') && /^[=!]=/.test(c.op)) return flip([KNOWN, 0]);
     if (l === 'given' || r === 'given') return [SPARED, SPARED];
     if (/^[<>]/.test(c.op)) {
       if (l !== 'caller' && r !== 'caller') return means(l === 'path' || r === 'path' ? 'path' : 'other', alone);
       return /^0$/.test(right) || /\blength\b/.test(left) ? (c.op[0] === '>' ? [KNOWN, 0] : [0, KNOWN]) : /\?\./.test(left + right) ? (c.op[0] === '>' ? [KNOWN, 0] : [0, KNOWN]) : [KNOWN, KNOWN];
     }
-    const flip = (x) => (c.op[0] === '!' ? [x[1], x[0]] : x);
     const nothing = (v, text) => v === 'empty' || /^(?:null|undefined|false|0|-1|(['"`])\1)$/.test(text);
     if (nothing(r, right)) return flip([...means(l, alone)].reverse());
     if (nothing(l, left)) return flip([...means(r, alone)].reverse());
     if (right === 'true') return flip(means(l, alone));
     // role === 'admin', token === process.env.API_KEY
     const literal = (t) => /^(?:['"`][^$]*['"`]|\d+)$/.test(t);
+    // A proof needs a kept secret on one side: not a header compared with a cookie, or a form token with the session
+    if (o.strict && l !== 'caller' && r !== 'caller' && !/^(?:path|method|dev)$/.test(l + r)) {
+      const kept = (v, t) => v !== 'raw' && !literal(t) && COMPARES_SECRET.test(t) && /\benv\b|config|settings|secret|expected|hash|digest|signature|(?<![a-z])[A-Z_]{3,}(?![a-z])/.test(t);
+      return !NOT_AN_IDENTITY.test(left + right) && !literal(left) && !literal(right) && l !== 'fails' && r !== 'fails' && (kept(l, left) || kept(r, right)) ? flip([KNOWN, 0]) : [0, 0];
+    }
     const secret = !literal(left) && !literal(right) && (COMPARES_SECRET.test(left) || COMPARES_SECRET.test(right));
     if (l === 'fails' || r === 'fails') return [0, 0];
     if (l === 'caller' || r === 'caller' || ((l === 'raw' || r === 'raw') && !literal(left) && !literal(right)) || secret) return flip([KNOWN, 0]);
@@ -491,6 +528,11 @@ function follow(o) {
       // new Promise((resolve, reject) => { passport.authenticate('jwt', verified(resolve, reject))(req, res); }).then(() => next())
       if (c.callee === 'Promise') { if (c.close < b && ASKS.test(skel.slice(c.open, c.close)) && /\breject\b/.test(skel.slice(c.open, c.close)) && !swallowed(c, a, b, calls)) s = knowing(s, true); continue; }
       const mine = inner.filter(f => c.open < f.at && f.at < c.close && !calls.some(x => x !== c && c.open < x.open && x.open < f.at && f.at < x.close));
+      if (name === 'then') {
+        c.first = mine.find(f => f.at === skipSpace(skel, c.open + 1));
+        const before = (x) => calls.find(y => y !== x && y.close < x.at && !skel.slice(y.close + 1, x.at).trim());
+        for (c.after = before(c); c.after?.chained && c.after.callee === 'then';) c.after = before(c.after);
+      }
       for (const f of mine) s = callback(c, name, f, s, depth);
       const own = locals.get(c.callee);
       if (own && !running.has(c.callee)) {
@@ -529,6 +571,8 @@ function follow(o) {
       const bound = p[0] === '{' || p[0] === '[' ? patternBindings(p) : [p];
       for (const n of bound) into = setting(into, n, promised ? (name === 'then' ? value(startOf(c), c.at, s) : 'other') : about ? (i === 0 && params.length > 1) || FAIL_PART.test(n) ? 'fails' : 'caller' : 'other');
     });
+    // verifyIdToken(token).then(user => ...): it only runs when the token is good
+    if (name === 'then' && c.first === f && c.after && refusesAlone(c.after, c.after.callee.split('.').pop(), 0, 0, [], true, s)) into = knowing(into, true);
     const end = body(f.fn, into, depth + 1);
     if (LATER.test(`.${name}`)) return s;
     return end && end.known && !s.known && !about && c.callee ? knowing(s, true) : s;
@@ -748,9 +792,9 @@ function follow(o) {
 
 const summaries = new WeakMap();
 /** What a function of the project says to its caller: see callKind(). */
-function summary(value, project, trail) {
+function summary(value, project, trail, strict = false) {
   const skel = getSkeleton(value.file);
-  const key = `${relOf(value.file)}:${value.from}`;
+  const key = `${relOf(value.file)}:${value.from}${strict ? '!' : ''}`;
   if (trail.length >= MAX_CALLS || trail.includes(key)) return null;
   if (!summaries.has(project)) summaries.set(project, new Map());
   const known = summaries.get(project);
@@ -759,7 +803,7 @@ function summary(value, project, trail) {
   const fn = (value.method ? methodAt : functionAt)(skel, value.from);
   if (!fn) return null;
   const text = getCode(value.file).slice(fn.from, fn.to + 1);
-  const r = follow({ file: value.file, skel: skel.slice(fn.from, fn.to + 1), code: text, base: fn.from, goal: 'summary', project, trail: [...trail, key] });
+  const r = follow({ file: value.file, skel: skel.slice(fn.from, fn.to + 1), code: text, base: fn.from, goal: 'summary', project, strict, trail: [...trail, key] });
   const open = r.ends.filter(e => !e.known);
   const calls = [...text.matchAll(/(?<![\w$.])([\w$]+(?:\s*\??\.\s*[\w$]+)*)\s*\(/g)].map(m => flat(m[1])).filter(c => !KEYWORD.test(c) && !/^(?:console|log(?:ger)?|this\.log(?:ger)?)\b/.test(c));
   const kind = r.tired ? null
@@ -774,10 +818,13 @@ function summary(value, project, trail) {
 
 /**
  * The first way through a function that knows no caller: { at, why }, or null; { proven: true } when there is
- * at least one way on and all of them know who is calling.
+ * at least one way on and all of them know who is calling. That is asked with `prove`, and takes more than
+ * finding no way through: a tenant that was found, or a form token that fits, says nothing about the caller.
  */
-export function wayAround(options) {
+export function wayAround({ prove = false, ...options }) {
   const r = follow(options);
   if (r.tired) return null;
-  return r.leak || (r.reached ? { proven: true } : null);
+  if (r.leak || !r.reached || !prove) return r.leak;
+  const strict = follow({ ...options, strict: true });
+  return strict.tired || strict.leak || !strict.reached ? null : { proven: true };
 }

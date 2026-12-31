@@ -231,7 +231,8 @@ export function methodsLeftOut(skel, code, goesOn) {
 
 /** if (c.req.path === '/health') return next(); */
 const NEXT_FOR_SOME = /\bif\s*\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\s*return\s+(?:await\s+)?next\s*\(\s*\)/g;
-const GOES_ON = /(?<![\w$.])(?:next\s*(?:\.\s*handle\s*)?|resolve\s*)\(/;
+// next(new Error('no')), next(err), next(createError(401)): the error handler answers
+const GOES_ON = /(?<![\w$.])(?:next\s*(?:\.\s*handle\s*)?\((?!\s*(?:new\s|\w*err(?:or)?\s*[),]|[\w$.]*(?:error|unauthori[sz]ed|forbidden)\w*\s*\())|resolve\s*\()/i;
 const LEAVES = /^\s*\{?\s*return\s*;?\s*\}?\s*$/;
 
 /** The expression a body binds a name to, or ''. */
@@ -504,7 +505,7 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     if (!next.length && !inHook && !/(?<![\w$])next\s*\(/.test(skel.slice(fn.from, fn.to))) return verdict;
     const around = wayAround({
       file, skel: skel.slice(fn.from, fn.to + 1), code: getCode(file).slice(fn.from, fn.to + 1), base: fn.from, project,
-      goal: inHook && !next.length ? 'end' : 'next', next: next.length ? next : ['next'], given: made, empty: switchedOff, callers: more, trusted: trustedName(helper), everyPath: !verdict.covers
+      goal: inHook && !next.length ? 'end' : 'next', next: next.length ? next : ['next'], given: made, empty: switchedOff, callers: more, trusted: trustedName(helper), everyPath: !verdict.covers, prove: verdict.state !== 'checked'
     });
     if (around?.why && orOpen) return { state: 'open' };
     if (around?.why) return verdict.why || /^(?:other|open)$/.test(verdict.state) ? verdict : { ...verdict, state: 'partly', doubted: true, why: `${relOf(file)}:${lineAt(getCode(file), around.at)} lets a request go on without a caller being known` };
