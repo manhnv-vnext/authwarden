@@ -30,6 +30,8 @@ const LOOKUP = setOf('get find fetch load lookup resolve parse decode read extra
 const UNRELATED = setOf('csrf xsrf captcha origin host ip rate limit locale version content length type size feature maintenance tenant throttle blank empty null');
 const CREDENTIAL = /authori[sz]ation|token|api[-_]?key|cookie|session|secret|bearer|signature|jwt|credential/i;
 const UNRELATED_WORD = /[\w-]*(?:csrf|xsrf|captcha|bucket|idempot)[\w-]*/gi;
+const ABOUT = /auth|login|sign|token|user|account|member|admin|claims|session|jwt|principal|permission|role|credential|api_?key/i;
+const CSRF = /csrf|xsrf/i;
 const REFUSES = /\b40[13]\b|\bUNAUTHORI[SZ]ED\b|\bFORBIDDEN\b|\bSC_(?:UNAUTHORIZED|FORBIDDEN)\b|\b(?:unauthori[sz]ed|forbidden)\s*\(|\w*(?:NotAuthori[sz]ed|Unauthori[sz]ed|Forbidden|NotAuthenticated|Unauthenticated|AccessDenied|AuthenticationException|AuthenticationFailed|AuthorizationException|NotLogin|AuthException|PermissionDenied|SecurityException)\w*/;
 const REDIRECT = /\b(?:sendRedirect|redirect|seeOther|temporaryRedirect|sendRedirectResponse)\s*\(/;
 const RAISING = /\b(?:parseClaimsJws|parseSignedClaims|parseSignedContent|verifyIdToken|parseClaimsJwt|checkLogin|checkRole|checkPermission)\s*\(|\b\w*(?:[vV]erifier|JWT)\w*(?:\([^()]*\))?(?:\s*\.\s*\w+\([^()]*\))*\s*\.\s*verify\s*\(/;
@@ -188,7 +190,7 @@ export function createJvmGuards(names) {
     const text = (r) => skel.slice(...r);
     const has = (t, set) => set.size > 0 && [...t.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some(m => set.has(m[0]));
     // A header against forged requests is not about who is calling
-    const readsCredential = (r) => !/^\s*\w*\s*$/.test(text(r)) && /\b(?:getHeader\w*|headers?|getHeaders|getCookies?|cookies?|getFirst|getAuthorization|bearerAuth|basicAuthCredentials|cookieMap)\b/.test(text(r)) && (/csrf|xsrf/i.test(code.slice(...r)) ? /authori[sz]ation/i : CREDENTIAL).test(code.slice(...r)) || /\bgetAuthorization\s*\(\s*\)/.test(text(r));
+    const readsCredential = (r) => !/^\s*\w*\s*$/.test(text(r)) && /\b(?:getHeader\w*|headers?|getHeaders|getCookies?|cookies?|getFirst|getAuthorization|bearerAuth|basicAuthCredentials|cookieMap)\b/.test(text(r)) && (CSRF.test(code.slice(...r)) ? /authori[sz]ation/i : CREDENTIAL).test(code.slice(...r)) || /\bgetAuthorization\s*\(\s*\)/.test(text(r));
     const calls = (r) => [...text(r).matchAll(/([A-Za-z_][\w.]*)\s*\(/g)].map(m => { const open = r[0] + m.index + m[0].length - 1; const [o, c] = balancedRange(skel, open, r[1]); return { name: m[1].split('.').pop(), whole: chainOf(skel, r[0] + m.index) + m[1], args: [o + 1, c], at: r[0] + m.index }; });
     const isIdentity = (r) => {
       const t = text(r).trim();
@@ -205,6 +207,8 @@ export function createJvmGuards(names) {
         const args = text(c.args);
         const whole = splitArgs(skel, ...c.args).some(x => REQUEST.test(text(x)) || requests?.includes(text(x).trim()));
         const given = whole || has(args, st.cred) || readsCredential(c.args) || (has(args, st.id) && !/^\s*$/.test(args));
+        // token.equals(config.apiKey())
+        if (/^(?:equals|equalsIgnoreCase|contentEquals)$/.test(c.name) && st.cred.has(c.whole.split('.')[0]) && /\w/.test(args) && !/^\s*"[^"]*"\s*$/.test(args) && !CSRF.test(code.slice(...c.args))) return 'verify';
         const on = st.id.has(c.whole.split('.')[0]) && c.whole.includes('.');
         const own = callees(c.whole, type, file);
         if (own.length && own.every(hollow)) continue;
@@ -374,7 +378,7 @@ export function createJvmGuards(names) {
       const what = subject(r);
       st.answers.delete(name); st.bools.delete(name);
       if (/\bboolean\b|\bBoolean\b|\bval\b/.test(m[0])) { const v = decide(r); if (v !== null) { st.bools.set(name, v); return; } }
-      if (refusesText(r) && !/[{]/.test(text(r))) { st.answers.add(name); return; }
+      if (refusesText(r) && !/[{]|\?:|\borElseThrow\b/.test(text(r))) { st.answers.add(name); return; }
       if (/^null\s*$/.test(text(r))) { st.nil.add(name); st.id.delete(name); return; }
       const mark = /\bgetResource(Method|Class)\s*\(\s*\)|\bresource(Method|Class)\b/.exec(text(r));
       if (mark) { st.marks.set(name, (mark[1] || mark[2]).toLowerCase()); return; }
@@ -439,7 +443,7 @@ export function createJvmGuards(names) {
       const t = text(r).trim();
       if (/\b\w*(?:[rR]epo(?:sitory)?|[dD]ao|[sS]ervice|[mM]apper|[sS]tore|[mM]anager|[cC]lient|[dD]b|DB)\w*\s*\.\s*(?:save|insert|update|delete|remove|create|persist|execute(?:Update)?|publish|send|charge|cancel|wipe|purge)\w*\s*\(/.test(t)) return true;
       const bare = /^(?:this\s*\.\s*)?(?:([A-Za-z_]\w*)\s*\.\s*)?([a-z]\w*)\s*\(/.exec(t);
-      if (!bare || balancedRange(t, bare[0].length - 1, t.length)[1] < t.length - 1) return false;
+      if (!bare || balancedRange(t, bare[0].length - 1, t.length)[1] < t.length - 1 || /\(\s*(?:resp|response|res)\s*\)$/.test(t)) return false;
       if (/^(?:super|log|check|valid|verify|auth|require|assert|ensure|set|init|load|print|trace|debug|info|warn|before|start|stop|notNull|not[A-Z])/.test(bare[2])) return false;
       return !bare[1] || (!/^(?:log\w*|LOG\w*|MDC|System|Objects|super|response|resp|res|request|req|ctx|context|rc|exchange|routingContext|call|out|writer|session|\w*(?:Metric|Counter|Timer|Meter|Stat)s?)$/i.test(bare[1]) && !new RegExp(`\\b${bare[1]}\\s*(?::[^=;\\n]+)?=(?!=)`).test(skel.slice(range[0], r[0])));
     };
@@ -453,7 +457,7 @@ export function createJvmGuards(names) {
           const given = [r[0] + /^return\b\s*/.exec(t)[0].length, r[1]];
           if (/^false\b\s*$/.test(text(given))) return closed(false);
           if (raises(given)) return closed();
-          if (text(given).trim() !== 'true') { if (known(given)) return closed(); if (asks(given) || CREDENTIAL.test(code.slice(...given))) st.doubt = true; }
+          if (text(given).trim() !== 'true') { if (known(given) && ABOUT.test(code.slice(...given))) return closed(); if (known(given) || asks(given) || CREDENTIAL.test(code.slice(...given))) st.doubt = true; }
           st.open = true;
           return false;
         }
@@ -478,6 +482,8 @@ export function createJvmGuards(names) {
             if (inner.some(x => x.kw === 'return')) return false;
             continue;
           }
+          // if (skipped(request, response, chain)) return;
+          if (handsOver(s.cond) === 'open') st.open = true;
           if (PATH.test(text(s.cond)) || [...st.paths.keys()].some(p => new RegExp(`\\b${p}\\b`).test(text(s.cond)))) st.undecided = true;
           const why = missing(s.cond);
           const sure = known(s.cond);

@@ -161,7 +161,7 @@ function eventsOf(place, helpers, depth = 0) {
     }
   }
   // openPages(http), .authorizeHttpRequests(this::rules), .authorizeHttpRequests(rules()): the rules of a method of the project
-  if (helpers.size && depth < 4) for (const m of within(/(?<![\w@])(?:(::)\s*)?(\w+)\b\s*(\()?/)) {
+  if (helpers.size && depth < 4) for (const m of within(/(?:(::)\s*|(?<![\w@]))(\w+)\b\s*(\()?/)) {
     const all = helpers.get(m[2]);
     if (!all || (!m[1] && !m[3])) continue;
     const near = all.filter(h => h.file === file);

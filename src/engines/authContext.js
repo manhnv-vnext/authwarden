@@ -1132,11 +1132,11 @@ function collectMethodSecurity(files) {
   for (const file of files) {
     if ((file.ext !== '.java' && file.ext !== '.kt') || isTestPath(rel(file))) continue;
     const code = getCode(file);
-    if (!code || !/@Enable(?:Global)?MethodSecurity\b/.test(code)) continue;
-    for (const m of code.matchAll(/@Enable(Global)?MethodSecurity\b(\s*\(([^)]*)\))?/g)) {
+    if (!code || !/@Enable(?:Global|Reactive)?MethodSecurity\b/.test(code)) continue;
+    for (const m of code.matchAll(/@Enable(Global|Reactive)?MethodSecurity\b(\s*\(([^)]*)\))?/g)) {
       const args = m[3] || '';
       const on = (key) => new RegExp(`${key}\\s*=\\s*true`).test(args);
-      out.push({ file: rel(file), prePost: m[1] ? on('prePostEnabled') : !/prePostEnabled\s*=\s*false/.test(args), secured: on('securedEnabled'), jsr250: on('jsr250Enabled') });
+      out.push({ file: rel(file), prePost: m[1] === 'Global' ? on('prePostEnabled') : !/prePostEnabled\s*=\s*false/.test(args), secured: on('securedEnabled'), jsr250: on('jsr250Enabled') });
     }
   }
   return out;

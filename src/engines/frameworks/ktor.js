@@ -229,7 +229,7 @@ export function scanKtor(files, ctx) {
       const answered = skel.slice(stop.index + stop[0].length).replace(/^@\w+/, '').split(/\n(?!\s*[.?])|;/)[0];
       const refused = /throw$/.test(stop[0]) || !/\w/.test(answered) || REFUSES.test(answered) || /\brespondRedirect\s*\(/.test(answered);
       const held = /\bget\s*<\s*(\w+)/.exec(stop[0])?.[1] || '';
-      const worked = skel.slice(0, stop.index).split(/[\n;{]/).some(x => /^\s*(?!val\b|var\b|if\b|log|call\b|require|check|ensure|assert)[A-Za-z_][\w.]*\s*\([^=]*$/.test(x)) || /\b(?:delete|insert|update|save|create|remove)\w*\s*[({]/i.test(skel.slice(0, stop.index));
+      const worked = skel.slice(0, stop.index).split(/[\n;{]/).some(x => /^\s*(?!val\b|var\b|if\b|[\w.]*\blog|print|call\b|require|check|ensure|assert)[A-Za-z_][\w.]*\s*\([^=]*$/.test(x)) || /\b(?:delete|insert|update|save|create|remove)\w*\s*[({]/i.test(skel.slice(0, stop.index));
       if (refused && !worked && !/cart|basket|lang|locale|theme|flash|visit|preference/i.test(held)) return { auth: 'protected', evidence: 'the handler stops without a signed-in user' };
       if (!answer) return { auth: 'unknown', evidence: 'the handler looks for a user, but does not provably refuse everybody else' };
     }

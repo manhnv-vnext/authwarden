@@ -274,7 +274,7 @@ export function scanHttp4k(files, ctx) {
         const asks = /^\s*(?:\((?:[^(){}]|\([^()]*\))*(?:\)\s*)?)?(\{[\s\S]*)$/.exec(text.slice(known.index + known[0].length))?.[1];
         const says = asks && asks.slice(1, balancedRange(asks, 0, asks.length)[1]).replace(/^[^{}()]*->/, '').trim();
         if (says === 'true') return {};
-        return says && !says.replace(/\w+(?:\.\w+)*\s*\.\s*(?:(?:isNotBlank|isNotEmpty|isNullOrBlank|isNullOrEmpty|isBlank|isEmpty|length|count)\s*(?:\(\s*\))?|(?:startsWith|endsWith|contains|matches)\s*\([^()]*\))|\w+\s*!=\s*null|[\s!&|<>=\d]/g, '') ? { doubt: true, label } : { checked: true, label };
+        return says && !says.replace(/\w+(?:\.\w+)*\s*\.\s*(?:(?:isNotBlank|isNotEmpty|isNullOrBlank|isNullOrEmpty|isBlank|isEmpty|length|count)\s*(?:\(\s*\))?|(?:startsWith|endsWith|contains|matches)\s*\(\s*"[^"]*"\s*\))|\w+\s*!=\s*null|[\s!&|<>=\d]/g, '') ? { doubt: true, label } : { checked: true, label };
       }
       if (HARMLESS.test(text)) return {};
       const name = /^\s*(?:[A-Za-z_]\w*\s*\.\s*)?([A-Za-z_]\w*)\s*(\([\s\S]*\))?\s*$/.exec(text);
