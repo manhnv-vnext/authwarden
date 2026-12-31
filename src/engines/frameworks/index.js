@@ -40,13 +40,14 @@ import { scanFileServers } from './fileServers.js';
 import { scanCodeigniter } from './codeigniter.js';
 import { scanYii } from './yii.js';
 import { scanCakephp } from './cakephp.js';
+import { scanSails } from './sails.js';
 
 /**
  * Engines for one framework each. An engine takes (files, ctx), adds its routes to ctx.routes and returns
  * its findings; see report.js. It adds every file whose routes it has read to ctx.routedFiles, so
  * that the readers in apiAuthScanner.js do not read them a second time.
  */
-const ENGINES = [scanHonoKoa, scanElysia, scanBun, scanAdonis, scanHapi, scanNest, scanDecoratorControllers, scanTrpc, scanOrpc, scanGraphql, scanSvelteKit, scanNitro, scanFileServers, scanConvex, scanFirebaseFunctions, scanSupabaseFunctions, scanRemix, scanTanstackStart, scanDjangoNinja, scanPyRoutes, scanPyramid, scanFlaskAppBuilder, scanGo, scanLaravel, scanSymfony, scanWordpress, scanSlim, scanCodeigniter, scanYii, scanCakephp, scanRails, scanRack, scanRust, scanPhoenix, scanKtor, scanSpring, scanJaxrs, scanMicronaut, scanJavalin, scanVertx, scanHttp4k, scanServlets, scanAspnet];
+const ENGINES = [scanHonoKoa, scanElysia, scanBun, scanAdonis, scanHapi, scanNest, scanDecoratorControllers, scanTrpc, scanOrpc, scanGraphql, scanSvelteKit, scanNitro, scanFileServers, scanConvex, scanFirebaseFunctions, scanSupabaseFunctions, scanRemix, scanTanstackStart, scanDjangoNinja, scanPyRoutes, scanPyramid, scanFlaskAppBuilder, scanGo, scanLaravel, scanSymfony, scanWordpress, scanSlim, scanCodeigniter, scanYii, scanCakephp, scanSails, scanRails, scanRack, scanRust, scanPhoenix, scanKtor, scanSpring, scanJaxrs, scanMicronaut, scanJavalin, scanVertx, scanHttp4k, scanServlets, scanAspnet];
 
 export function scanFrameworks(files, ctx) {
   ctx.routedFiles = ctx.routedFiles || new Set();

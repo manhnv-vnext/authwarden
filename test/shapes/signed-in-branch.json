@@ -1,0 +1,90 @@
+[
+  {
+    "name": "a refusal that only signed-in callers meet",
+    "want": "unprotected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.post('/orders', async (req, res) => {",
+        "  if (req.user) {",
+        "    if (!req.user.isAdmin) return res.status(403).end();",
+        "  }",
+        "  res.json(await db.order.create({ data: req.body }));",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "a refusal inside of the signed-in branch and one after it",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.post('/orders', async (req, res) => {",
+        "  if (req.user) {",
+        "    if (!req.user.isAdmin) return res.status(403).end();",
+        "    return res.json(await db.order.create({ data: req.body }));",
+        "  }",
+        "  return res.status(401).end();",
+        "  res.json(await db.order.create({ data: req.body }));",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders protected",
+      "AUTH-005 MEDIUM MEDIUM",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "the signed-in branch with an else that refuses",
+    "want": "protected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.post('/orders', async (req, res) => {",
+        "  if (req.user) {",
+        "    if (!req.user.isAdmin) return res.status(403).end();",
+        "  } else {",
+        "    return res.status(401).end();",
+        "  }",
+        "  res.json(await db.order.create({ data: req.body }));",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders protected",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "signed-in callers are sent on, everybody else goes on",
+    "want": "unprotected",
+    "files": {
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.post('/orders', async (req, res) => {",
+        "  if (req.user) {",
+        "    if (req.user.isAdmin) return res.redirect('/admin');",
+        "    return res.redirect('/home');",
+        "  }",
+        "  res.json(await db.order.create({ data: req.body }));",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  }
+]

@@ -1,0 +1,584 @@
+[
+  {
+    "name": "Sails: no policies",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'orders/create',",
+        "};"
+      ],
+      "api/controllers/orders/create.js": [
+        "module.exports = {",
+        "  friendlyName: 'Create order',",
+        "  inputs: { total: { type: 'number', required: true } },",
+        "  exits: { unauthorized: { responseType: 'unauthorized' } },",
+        "  fn: async function (inputs) {",
+        "    return await Order.create({ total: inputs.total }).fetch();",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sails: a policy for everything",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'orders/create',",
+        "};"
+      ],
+      "config/policies.js": [
+        "module.exports.policies = {",
+        "  '*': 'is-logged-in',",
+        "};"
+      ],
+      "api/controllers/orders/create.js": [
+        "module.exports = {",
+        "  friendlyName: 'Create order',",
+        "  inputs: { total: { type: 'number', required: true } },",
+        "  exits: { unauthorized: { responseType: 'unauthorized' } },",
+        "  fn: async function (inputs) {",
+        "    return await Order.create({ total: inputs.total }).fetch();",
+        "  },",
+        "};"
+      ],
+      "api/policies/is-logged-in.js": [
+        "module.exports = async function (req, res, proceed) {",
+        "  if (req.me) {",
+        "    return proceed();",
+        "  }",
+        "  return res.unauthorized();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Sails: a policy whose last parameter has another name",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'orders/create',",
+        "};"
+      ],
+      "config/policies.js": [
+        "module.exports.policies = {",
+        "  '*': ['is-logged-in'],",
+        "};"
+      ],
+      "api/controllers/orders/create.js": [
+        "module.exports = {",
+        "  friendlyName: 'Create order',",
+        "  inputs: { total: { type: 'number', required: true } },",
+        "  exits: { unauthorized: { responseType: 'unauthorized' } },",
+        "  fn: async function (inputs) {",
+        "    return await Order.create({ total: inputs.total }).fetch();",
+        "  },",
+        "};"
+      ],
+      "api/policies/is-logged-in.js": [
+        "module.exports = async function (req, res, ok) {",
+        "  if (!req.session.userId) {",
+        "    return res.redirect('/login');",
+        "  }",
+        "  return ok();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Sails: a policy that only writes a log",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'orders/create',",
+        "};"
+      ],
+      "config/policies.js": [
+        "module.exports.policies = {",
+        "  '*': 'log-call',",
+        "};"
+      ],
+      "api/controllers/orders/create.js": [
+        "module.exports = {",
+        "  friendlyName: 'Create order',",
+        "  inputs: { total: { type: 'number', required: true } },",
+        "  exits: { unauthorized: { responseType: 'unauthorized' } },",
+        "  fn: async function (inputs) {",
+        "    return await Order.create({ total: inputs.total }).fetch();",
+        "  },",
+        "};"
+      ],
+      "api/policies/log-call.js": [
+        "module.exports = async function (req, res, proceed) {",
+        "  sails.log(req.method, req.path);",
+        "  return proceed();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sails: the action is left open",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'orders/create',",
+        "};"
+      ],
+      "config/policies.js": [
+        "module.exports.policies = {",
+        "  '*': 'is-logged-in',",
+        "  'orders/create': true,",
+        "};"
+      ],
+      "api/controllers/orders/create.js": [
+        "module.exports = {",
+        "  friendlyName: 'Create order',",
+        "  inputs: { total: { type: 'number', required: true } },",
+        "  exits: { unauthorized: { responseType: 'unauthorized' } },",
+        "  fn: async function (inputs) {",
+        "    return await Order.create({ total: inputs.total }).fetch();",
+        "  },",
+        "};"
+      ],
+      "api/policies/is-logged-in.js": [
+        "module.exports = async function (req, res, proceed) {",
+        "  if (req.me) {",
+        "    return proceed();",
+        "  }",
+        "  return res.unauthorized();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sails: the folder of the action is left open",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'orders/create',",
+        "};"
+      ],
+      "config/policies.js": [
+        "module.exports.policies = {",
+        "  '*': 'is-logged-in',",
+        "  'orders/*': true,",
+        "};"
+      ],
+      "api/controllers/orders/create.js": [
+        "module.exports = {",
+        "  friendlyName: 'Create order',",
+        "  inputs: { total: { type: 'number', required: true } },",
+        "  exits: { unauthorized: { responseType: 'unauthorized' } },",
+        "  fn: async function (inputs) {",
+        "    return await Order.create({ total: inputs.total }).fetch();",
+        "  },",
+        "};"
+      ],
+      "api/policies/is-logged-in.js": [
+        "module.exports = async function (req, res, proceed) {",
+        "  if (req.me) {",
+        "    return proceed();",
+        "  }",
+        "  return res.unauthorized();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sails: only another folder has a policy",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'orders/create',",
+        "};"
+      ],
+      "config/policies.js": [
+        "module.exports.policies = {",
+        "  'admin/*': 'is-logged-in',",
+        "};"
+      ],
+      "api/controllers/orders/create.js": [
+        "module.exports = {",
+        "  friendlyName: 'Create order',",
+        "  inputs: { total: { type: 'number', required: true } },",
+        "  exits: { unauthorized: { responseType: 'unauthorized' } },",
+        "  fn: async function (inputs) {",
+        "    return await Order.create({ total: inputs.total }).fetch();",
+        "  },",
+        "};"
+      ],
+      "api/policies/is-logged-in.js": [
+        "module.exports = async function (req, res, proceed) {",
+        "  if (req.me) {",
+        "    return proceed();",
+        "  }",
+        "  return res.unauthorized();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sails: the closest entry counts",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'orders/create',",
+        "};"
+      ],
+      "config/policies.js": [
+        "module.exports.policies = {",
+        "  '*': true,",
+        "  'orders/*': 'is-logged-in',",
+        "};"
+      ],
+      "api/controllers/orders/create.js": [
+        "module.exports = {",
+        "  friendlyName: 'Create order',",
+        "  inputs: { total: { type: 'number', required: true } },",
+        "  exits: { unauthorized: { responseType: 'unauthorized' } },",
+        "  fn: async function (inputs) {",
+        "    return await Order.create({ total: inputs.total }).fetch();",
+        "  },",
+        "};"
+      ],
+      "api/policies/is-logged-in.js": [
+        "module.exports = async function (req, res, proceed) {",
+        "  if (req.me) {",
+        "    return proceed();",
+        "  }",
+        "  return res.unauthorized();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Sails: a policy that is not there",
+    "want": "unknown",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'orders/create',",
+        "};"
+      ],
+      "config/policies.js": [
+        "module.exports.policies = {",
+        "  '*': 'is-logged-in',",
+        "};"
+      ],
+      "api/controllers/orders/create.js": [
+        "module.exports = {",
+        "  friendlyName: 'Create order',",
+        "  inputs: { total: { type: 'number', required: true } },",
+        "  exits: { unauthorized: { responseType: 'unauthorized' } },",
+        "  fn: async function (inputs) {",
+        "    return await Order.create({ total: inputs.total }).fetch();",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Sails: policies do not run for a function in the routes",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': async (req, res) => {",
+        "    await Order.create(req.body);",
+        "    return res.ok();",
+        "  },",
+        "};"
+      ],
+      "config/policies.js": [
+        "module.exports.policies = {",
+        "  '*': 'is-logged-in',",
+        "};"
+      ],
+      "api/policies/is-logged-in.js": [
+        "module.exports = async function (req, res, proceed) {",
+        "  if (req.me) {",
+        "    return proceed();",
+        "  }",
+        "  return res.unauthorized();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "Sails: a policy that is named in the route",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': [{ policy: 'is-logged-in' }, async (req, res) => {",
+        "    await Order.create(req.body);",
+        "    return res.ok();",
+        "  }],",
+        "};"
+      ],
+      "api/policies/is-logged-in.js": [
+        "module.exports = async function (req, res, proceed) {",
+        "  if (req.me) {",
+        "    return proceed();",
+        "  }",
+        "  return res.unauthorized();",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "Sails: a controller with its policies",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'OrderController.create',",
+        "};"
+      ],
+      "config/policies.js": [
+        "module.exports.policies = {",
+        "  OrderController: {",
+        "    '*': true,",
+        "    create: 'is-logged-in',",
+        "  },",
+        "};"
+      ],
+      "api/policies/is-logged-in.js": [
+        "module.exports = async function (req, res, proceed) {",
+        "  if (req.me) {",
+        "    return proceed();",
+        "  }",
+        "  return res.unauthorized();",
+        "};"
+      ],
+      "api/controllers/OrderController.js": [
+        "module.exports = {",
+        "  create: async function (req, res) {",
+        "    const order = await Order.create(req.body).fetch();",
+        "    return res.json(order);",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected",
+      "AUTH-005 MEDIUM MEDIUM"
+    ]
+  },
+  {
+    "name": "Sails: the action asks for the caller",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'orders/create',",
+        "};"
+      ],
+      "api/controllers/orders/create.js": [
+        "module.exports = {",
+        "  friendlyName: 'Create order',",
+        "  inputs: { total: { type: 'number', required: true } },",
+        "  exits: { unauthorized: { responseType: 'unauthorized' } },",
+        "  fn: async function (inputs) {",
+        "    if (!this.req.me) {",
+        "      throw 'unauthorized';",
+        "    }",
+        "    return await Order.create({ total: inputs.total }).fetch();",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Sails: the action sends away those who have signed in",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'POST /api/orders': 'orders/create',",
+        "};"
+      ],
+      "api/controllers/orders/create.js": [
+        "module.exports = {",
+        "  friendlyName: 'Create order',",
+        "  inputs: { total: { type: 'number', required: true } },",
+        "  exits: { unauthorized: { responseType: 'unauthorized' } },",
+        "  fn: async function (inputs) {",
+        "    if (this.req.me) {",
+        "      if (this.req.me.isAdmin) {",
+        "        throw { redirect: '/admin' };",
+        "      }",
+        "      throw { redirect: '/home' };",
+        "    }",
+        "    return await Order.create({ total: inputs.total }).fetch();",
+        "  },",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Sails: blueprint routes of a model",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'GET /about': { view: 'pages/about' },",
+        "};"
+      ],
+      "config/policies.js": [
+        "module.exports.policies = {",
+        "  '*': 'is-logged-in',",
+        "};"
+      ],
+      "api/policies/is-logged-in.js": [
+        "module.exports = async function (req, res, proceed) {",
+        "  if (req.me) {",
+        "    return proceed();",
+        "  }",
+        "  return res.unauthorized();",
+        "};"
+      ],
+      "api/models/Order.js": [
+        "module.exports = { attributes: { total: { type: 'number' } } };"
+      ]
+    },
+    "result": [
+      "DELETE /order/:id protected",
+      "GET /about unprotected",
+      "GET /order protected",
+      "GET /order/:id protected",
+      "PATCH /order/:id protected",
+      "POST /order protected"
+    ]
+  },
+  {
+    "name": "Sails: blueprint routes of a model without a policy",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"sails\": \"^1.5.0\" } }"
+      ],
+      "config/routes.js": [
+        "module.exports.routes = {",
+        "  'GET /about': { view: 'pages/about' },",
+        "};"
+      ],
+      "api/models/Order.js": [
+        "module.exports = { attributes: { total: { type: 'number' } } };"
+      ]
+    },
+    "result": [
+      "DELETE /order/:id unprotected",
+      "GET /about unprotected",
+      "GET /order unprotected",
+      "GET /order/:id unprotected",
+      "PATCH /order/:id unprotected",
+      "POST /order unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]
