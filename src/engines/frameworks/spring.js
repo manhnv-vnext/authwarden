@@ -4,6 +4,7 @@ import { ADMIN_ROUTE_PATTERNS } from '../apiAuthScanner.js';
 import { relOf } from './jsSource.js';
 import { joinUrl } from './report.js';
 import { createJvmProject } from './jvmProject.js';
+import { defaultSecurity, scanSpringProvided } from './springProvided.js';
 import { scanSpringRouters } from './springRouters.js';
 import { isKotlin, packageOf, sameMethod, splitArgs, typesOf } from './jvmSource.js';
 
@@ -19,7 +20,7 @@ const REPOSITORY = /^(?:Repository|CrudRepository|ListCrudRepository|PagingAndSo
 
 export function scanSpring(files, ctx) {
   const own = files.filter(f => (f.ext === '.java' || f.ext === '.kt') && !isTestPath(relOf(f)));
-  if (!own.some(f => /@(?:Rest)?Controller\b|\bRouterFunction\b|\brouter\s*\{|\bcoRouter\b|\borg\.springframework\b/.test(getSkeleton(f) || ''))) return [];
+  if (!own.some(f => /@(?:Rest)?Controller\b|@Dgs\w+|\bRouterFunction\b|\brouter\s*\{|\bcoRouter\b|\borg\.springframework\b/.test(getSkeleton(f) || ''))) return [];
   const project = ctx.project;
   const findings = [];
 
@@ -191,22 +192,38 @@ export function scanSpring(files, ctx) {
 
   /* ── recording ── */
 
-  /** `known`: the path could be read. `security`: what the annotations say, with the place they stand at. */
-  const record = ({ file, at, method, path, known = true, security = null, where = 'method', name = '', doubt = null }) => {
+  const byDefault = defaultSecurity({ files, own, project, perModule, moduleOf, setting });
+
+  /** `served`: the path a request really has, when `path` is the name of a GraphQL operation. `known`: the path could be read. `security`: what the annotations say, with the place they stand at. */
+  const record = ({ file, at, method, path, known = true, security = null, where = 'method', name = '', doubt = null, served = path, framework = 'Spring', actuator = null }) => {
     const line = lineAt(getCode(file), at);
     const effective = security;
     const chain = effective === 'restrict' ? null
       : !known ? (project?.springChains?.size ? { state: 'unknown', evidence: 'mapping path uses a constant that could not be resolved' } : null)
-      : springGuardFor(project, path, relOf(file), method);
-    const by = effective === 'restrict' ? null : [chain, interceptorFor(file, path)].filter(Boolean).sort((a, b) => (a.state === 'protected' ? 0 : 1) - (b.state === 'protected' ? 0 : 1))[0]
+      : springGuardFor(project, served, relOf(file), served !== path ? 'POST' : method === 'WS' ? 'GET' : method)
+        || (byDefault(file) && !(actuator === null && /\.(?:ya?ml|properties)$/.test(relOf(file)) && name === 'health') ? { state: 'protected', evidence: byDefault(file) } : null);
+    const by = effective === 'restrict' ? null : [chain, interceptorFor(file, served)].filter(Boolean).sort((a, b) => (a.state === 'protected' ? 0 : 1) - (b.state === 'protected' ? 0 : 1))[0]
       || (effective === 'inactive' ? { state: 'unknown', evidence: 'security annotation present, but method security is not enabled (@EnableMethodSecurity) for it' } : null)
       || (doubt ? { state: 'unknown', evidence: doubt } : null);
     const auth = effective === 'restrict' ? 'protected' : by?.state || 'unprotected';
-    const full = joinUrl(basePath(file), path);
+    const full = served !== path ? path : joinUrl(basePath(file), path);
     ctx.routes?.push({
-      method, path: full === '/' && name ? (path === '/' ? '/' : name) : full, line, framework: 'Spring', file: relOf(file), auth,
+      method, path: full === '/' && name ? (path === '/' ? '/' : name) : full, line, framework, file: relOf(file), auth,
       evidence: effective === 'restrict' ? `security annotation on ${where}` : by?.evidence || 'no security annotation'
     });
+    if (actuator && auth === 'unprotected') {
+      findings.push({
+        ruleId: 'AUTH-001',
+        severity: actuator.severity,
+        title: `Spring Boot Actuator Endpoint Open to Everybody: ${method} ${full}`,
+        file: relOf(file),
+        line,
+        snippet: getLines(file)[line - 1]?.trim(),
+        description: `The settings expose the Actuator endpoint "${actuator.id}" over HTTP and no security rule covers it.`,
+        remediation: 'Expose only health (management.endpoints.web.exposure.include=health), or require a role for the Actuator paths in the SecurityFilterChain.'
+      });
+      return;
+    }
     if (auth === 'protected' || !(ADMIN_ROUTE_PATTERNS.some(p => p.test(path)) || /admin/i.test(name))) return;
     findings.push({
       ruleId: 'AUTH-001',
@@ -318,6 +335,8 @@ export function scanSpring(files, ctx) {
   /* ── functional routers ── */
 
   scanSpringRouters({ own, names, filled, record });
+
+  scanSpringProvided({ files, own, names, filled, record, setting, securityOf, carries });
 
   /* ── Spring Data REST: every repository is an API ── */
 

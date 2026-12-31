@@ -5,6 +5,7 @@
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
 ### Added
+- Spring: Actuator endpoints that the settings expose (`AUTH-001` when nobody guards them), WebSocket and STOMP endpoints, Spring for GraphQL and Netflix DGS. Spring Security without a filter chain of its own asks for a login on every path, so those routes are `protected`.
 - `authwarden routes --diff <ref>` compares who may call which route with a git ref or a saved inventory. It exits with 1 when a check was removed or a route is open to more callers; `--fail-on` chooses other changes. The GitHub Action has a `diff` input.
 - `requires`: the roles, permissions, scopes and policies named where a route is declared.
 - `routes --format openapi` (OpenAPI 3.1) and `routes --format markdown`.

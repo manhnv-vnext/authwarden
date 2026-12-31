@@ -27,7 +27,7 @@ A route is `protected` only when all of these hold:
     - which paths its own conditions protect and which they let through, including Clerk's `isPublicRoute`;
     - where the file sits.
   - Express and Fastify: the receiver, the `app.use` prefix, and the block the guard is declared in.
-  - Spring: each `SecurityFilterChain` in `@Order`, with its `securityMatcher` and its rules in order, per module. Test configuration is ignored.
+  - Spring: each `SecurityFilterChain` in `@Order`, with its `securityMatcher` and its rules in order, per module. Test configuration is ignored. With the Security starter in the build and no chain anywhere, Spring Boot's own default counts: a login on every path.
   - Django: the `include()` prefix chain that reaches the view, decorator and mixin order (a mixin behind the view class never runs), and for DRF the class `permission_classes` over the settings default; a custom permission class or missing settings make the route `unknown`.
   - ASP.NET: `[AllowAnonymous]` at any level, base classes in the same project, the minimal-API group chain, and extension methods that are guarded at every call site.
 

@@ -1,0 +1,300 @@
+[
+  {
+    "name": "Spring: Security starter without a filter chain asks for a login",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project>",
+        "<dependencies>",
+        "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>",
+        "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>",
+        "</dependencies>",
+        "</project>"
+      ],
+      "src/main/java/a/Notes.java": [
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "class Notes {",
+        "  @PostMapping(\"/notes\")",
+        "  String add(@RequestBody Note n) { return repo.save(n).id; }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /notes protected"
+    ]
+  },
+  {
+    "name": "Spring: Security starter only for tests",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project>",
+        "<dependencies>",
+        "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>",
+        "<dependency><artifactId>spring-boot-starter-security</artifactId><scope>test</scope></dependency>",
+        "</dependencies>",
+        "</project>"
+      ],
+      "src/main/java/a/Notes.java": [
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "class Notes {",
+        "  @PostMapping(\"/notes\")",
+        "  String add(@RequestBody Note n) { return repo.save(n).id; }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected"
+    ]
+  },
+  {
+    "name": "Spring: Security starter whose auto-configuration is excluded",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project>",
+        "<dependencies>",
+        "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>",
+        "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>",
+        "</dependencies>",
+        "</project>"
+      ],
+      "src/main/java/a/Notes.java": [
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "class Notes {",
+        "  @PostMapping(\"/notes\")",
+        "  String add(@RequestBody Note n) { return repo.save(n).id; }",
+        "}"
+      ],
+      "src/main/java/a/App.java": [
+        "@SpringBootApplication(exclude = { SecurityAutoConfiguration.class })",
+        "public class App { }"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected"
+    ]
+  },
+  {
+    "name": "Spring: Security starter with an open filter chain",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project>",
+        "<dependencies>",
+        "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>",
+        "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>",
+        "</dependencies>",
+        "</project>"
+      ],
+      "src/main/java/a/Notes.java": [
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "class Notes {",
+        "  @PostMapping(\"/notes\")",
+        "  String add(@RequestBody Note n) { return repo.save(n).id; }",
+        "}"
+      ],
+      "src/main/java/a/Sec.java": [
+        "@Configuration",
+        "class Sec {",
+        "  @Bean SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /notes unprotected"
+    ]
+  },
+  {
+    "name": "Spring: Actuator endpoints exposed by the settings",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project>",
+        "<dependencies>",
+        "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>",
+        "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-actuator</artifactId></dependency>",
+        "</dependencies>",
+        "</project>"
+      ],
+      "src/main/java/a/App.java": [
+        "import org.springframework.boot.SpringApplication;",
+        "@SpringBootApplication",
+        "public class App { }"
+      ],
+      "src/main/resources/application.yml": [
+        "management:",
+        "  endpoints:",
+        "    web:",
+        "      base-path: /manage",
+        "      exposure:",
+        "        include: env,heapdump"
+      ]
+    },
+    "result": [
+      "GET /manage/env unprotected",
+      "GET /manage/heapdump unprotected",
+      "AUTH-001 CRITICAL MEDIUM",
+      "AUTH-001 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Spring: Actuator endpoints behind the filter chain",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project>",
+        "<dependencies>",
+        "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId></dependency>",
+        "<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-actuator</artifactId></dependency>",
+        "</dependencies>",
+        "</project>"
+      ],
+      "src/main/java/a/App.java": [
+        "import org.springframework.boot.SpringApplication;",
+        "@SpringBootApplication",
+        "public class App { }"
+      ],
+      "src/main/resources/application.properties": [
+        "management.endpoints.web.exposure.include=loggers"
+      ],
+      "src/main/java/a/Sec.java": [
+        "@Configuration",
+        "class Sec {",
+        "  @Bean SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.requestMatchers(\"/public/**\").permitAll().anyRequest().authenticated());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /actuator/loggers protected",
+      "POST /actuator/loggers protected"
+    ]
+  },
+  {
+    "name": "Spring: STOMP endpoint without a check",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/a/Ws.java": [
+        "import org.springframework.web.socket.config.annotation.*;",
+        "@Configuration",
+        "@EnableWebSocketMessageBroker",
+        "class Ws implements WebSocketMessageBrokerConfigurer {",
+        "  public void registerStompEndpoints(StompEndpointRegistry registry) { registry.addEndpoint(\"/ws\").withSockJS(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "WS /ws unprotected"
+    ]
+  },
+  {
+    "name": "Spring: STOMP endpoint whose messages are intercepted",
+    "want": "unknown",
+    "files": {
+      "src/main/java/a/Ws.java": [
+        "import org.springframework.web.socket.config.annotation.*;",
+        "@Configuration",
+        "class Ws implements WebSocketMessageBrokerConfigurer {",
+        "  public void registerStompEndpoints(StompEndpointRegistry registry) { registry.addEndpoint(\"/ws\"); }",
+        "  public void configureClientInboundChannel(ChannelRegistration r) { r.interceptors(tokens); }",
+        "}"
+      ]
+    },
+    "result": [
+      "WS /ws unknown"
+    ]
+  },
+  {
+    "name": "Spring: GraphQL mutation without a check",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/a/Books.java": [
+        "import org.springframework.graphql.data.method.annotation.*;",
+        "@Controller",
+        "class Books {",
+        "  @MutationMapping",
+        "  Book addBook(@Argument String title) { return repo.save(new Book(title)); }",
+        "}"
+      ]
+    },
+    "result": [
+      "MUTATION addBook unprotected"
+    ]
+  },
+  {
+    "name": "Spring: GraphQL mutation behind the filter chain",
+    "want": "protected",
+    "files": {
+      "src/main/java/a/Books.java": [
+        "import org.springframework.graphql.data.method.annotation.*;",
+        "@Controller",
+        "class Books {",
+        "  @MutationMapping",
+        "  Book addBook(@Argument String title) { return repo.save(new Book(title)); }",
+        "}"
+      ],
+      "src/main/java/a/Sec.java": [
+        "@Configuration",
+        "class Sec {",
+        "  @Bean SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "    http.authorizeHttpRequests(a -> a.requestMatchers(\"/graphql\").authenticated().anyRequest().permitAll());",
+        "    return http.build();",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "MUTATION addBook protected"
+    ]
+  },
+  {
+    "name": "Spring: GraphQL mutation with a method annotation",
+    "want": "protected",
+    "files": {
+      "src/main/java/a/Books.java": [
+        "import org.springframework.graphql.data.method.annotation.*;",
+        "@Controller",
+        "class Books {",
+        "  @PreAuthorize(\"hasRole('EDITOR')\")",
+        "  @MutationMapping",
+        "  Book addBook(@Argument String title) { return repo.save(new Book(title)); }",
+        "}"
+      ],
+      "src/main/java/a/Sec.java": [
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "class Sec { }"
+      ]
+    },
+    "result": [
+      "MUTATION addBook protected"
+    ]
+  },
+  {
+    "name": "Spring: DGS mutation",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/a/Books.java": [
+        "import com.netflix.graphql.dgs.*;",
+        "@DgsComponent",
+        "class Books {",
+        "  @DgsMutation",
+        "  Book addBook(String title) { return repo.save(new Book(title)); }",
+        "}"
+      ]
+    },
+    "result": [
+      "MUTATION addBook unprotected"
+    ]
+  }
+]
