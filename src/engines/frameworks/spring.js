@@ -4,6 +4,7 @@ import { ADMIN_ROUTE_PATTERNS } from '../apiAuthScanner.js';
 import { relOf } from './jsSource.js';
 import { joinUrl } from './report.js';
 import { createJvmProject } from './jvmProject.js';
+import { scanSpringRouters } from './springRouters.js';
 import { isKotlin, packageOf, sameMethod, splitArgs, typesOf } from './jvmSource.js';
 
 /**
@@ -263,8 +264,22 @@ export function scanSpring(files, ctx) {
     return { path: '', known: true };
   };
 
+  /** Spring 5 maps every bean whose class has @RequestMapping; Spring 6 only controllers. */
+  const before6 = perModule((module) => files.some(f => /(?:^|\/)(?:pom\.xml|build\.gradle(?:\.kts)?)$/.test(relOf(f)) && moduleOf(relOf(f)) === module && /spring-boot-starter-parent\s*<\/artifactId>\s*<version>\s*[12]\.|\borg\.springframework\.boot["']\)?\s*version\s*\(?["'][12]\./.test(getCode(f) || '')));
+  /** @CompanyController out of a library: it may well carry @RestController */
+  const fromLibrary = (a, file) => {
+    if (!/(?:Controller|Endpoint|Resource|Api|Rest)\w*$/.test(a.name) || typeNamed(a.name, file)) return false;
+    const spec = getCode(file).match(new RegExp(`\\bimport\\s+([\\w.]+)\\.${a.name}\\b`))?.[1];
+    return Boolean(spec) && !/^(?:org\.springframework|io\.swagger|javax|jakarta|java|lombok|org\.springdoc)\b/.test(spec);
+  };
+  const isController = (type, file) => {
+    if (carries(type.annotations, /^(?:Rest)?Controller$/, file)) return true;
+    if (!type.annotations.some(a => a.name === 'RequestMapping') || /\babstract\b/.test(getSkeleton(file).slice(type.start, type.at))) return false;
+    return type.annotations.some(a => fromLibrary(a, file)) || (carries(type.annotations, /^(?:Component|Service|Repository|Configuration)$/, file) && before6(file));
+  };
+
   for (const file of own) for (const type of typesOf(file)) {
-    if (!/^(?:class|object|record)$/.test(type.kind) || !carries(type.annotations, /^(?:Rest)?Controller$/, file)) continue;
+    if (!/^(?:class|object|record)$/.test(type.kind) || !isController(type, file)) continue;
     const line = lineage(type);
     // The mapping of the class, or the nearest one it inherits
     const classMapping = line.map(t => ({ t, m: t.annotations.map(a => mappingOf(a, t.file)).find(Boolean) })).find(x => x.m);
@@ -302,47 +317,7 @@ export function scanSpring(files, ctx) {
 
   /* ── functional routers ── */
 
-  for (const file of own) {
-    const skel = getSkeleton(file);
-    if (!/\bRouterFunctions?\b|\bcoRouter\b|\brouter\s*\{/.test(skel) || !/org\.springframework|\bcoRouter\b|\brouter\s*\{/.test(skel)) continue;
-    // nest(path("/x"), inner), path("/x", b -> ...), "/x".nest { ... }: [from, to, prefix]
-    const groups = [];
-    for (const m of skel.matchAll(/(?<![\w])(nest|andNest|path)\s*\(/g)) {
-      const [o, c] = balancedRange(skel, m.index + m[0].length - 1, skel.length);
-      const args = splitArgs(skel, o + 1, c);
-      const block = skel.slice(c + 1, c + 80).match(/^\s*(?:\.\s*nest\s*)?\{/);
-      if (m[1] === 'path' && args.length === 1 && block) {
-        const at = c + block[0].length;
-        groups.push([at, balancedRange(skel, at, skel.length)[1], pathText(file, args[0])]); // path("/x").nest { }
-      } else if (m[1] === 'path' && args.length === 2) groups.push([args[1][0], args[1][1], pathText(file, args[0])]);
-      else if (m[1] !== 'path' && args.length === 2) {
-        const inner = skel.slice(...args[0]).match(/\bpath\s*\(/);
-        const at = inner && args[0][0] + inner.index + inner[0].length - 1;
-        groups.push([args[1][0], args[1][1], inner ? pathText(file, splitArgs(skel, at + 1, balancedRange(skel, at, skel.length)[1])[0]) : { path: '', known: true }]);
-      }
-    }
-    for (const m of skel.matchAll(/("[^"\n]*"|\b[A-Za-z_][\w.]*)\s*\.\s*nest\s*\{/g)) {
-      const at = m.index + m[0].length - 1;
-      groups.push([at, balancedRange(skel, at, skel.length)[1], pathText(file, [m.index, m.index + m[1].length])]);
-    }
-    for (const m of skel.matchAll(new RegExp(`(?<![\\w])(${VERBS})\\s*\\(`, 'g'))) {
-      if (/\bHttpMethod\s*\.\s*$|\bfun\s+$/.test(skel.slice(Math.max(0, m.index - 20), m.index))) continue;
-      const [o, c] = balancedRange(skel, m.index + m[0].length - 1, skel.length);
-      const first = splitArgs(skel, o + 1, c)[0];
-      const own = first ? pathText(file, first) : { path: '', known: true };
-      if (first && !own.known && !/^[\w."$+\s]+$/.test(skel.slice(...first))) { if (!/^\s*(?:accept|contentType|headers?|queryParam)/.test(skel.slice(...first))) continue; own.path = ''; own.known = true; }
-      const around = groups.filter(([a, b]) => a <= m.index && m.index < b).sort((x, y) => x[0] - y[0]).map(g => g[2]);
-      // A router function that refuses in a filter
-      const holder = typesOf(file).flatMap(t => t.methods).find(x => x.body && x.body[0] < m.index && m.index < x.body[1]);
-      const body = holder ? skel.slice(...holder.body) : skel;
-      const filtered = /\bfilter\s*[({]/.test(body) ? 'the router has a filter that may check the caller' : null;
-      record({ file, at: m.index, method: m[1], path: joinUrl(...around.map(g => g.path), own.path), known: own.known && around.every(g => g.known), doubt: filtered });
-    }
-  }
-  function pathText(file, range) {
-    const text = textOf(file, ...range);
-    return text === null ? { path: `{${getSkeleton(file).slice(...range).match(/\w*$/)[0] || 'path'}}`, known: false } : filled(text, file);
-  }
+  scanSpringRouters({ own, names, filled, record });
 
   /* ── Spring Data REST: every repository is an API ── */
 

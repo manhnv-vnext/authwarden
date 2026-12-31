@@ -1,0 +1,136 @@
+[
+  {
+    "name": "Spring router: helper with a prefix given by the caller",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/a/R.java": [
+        "import org.springframework.web.reactive.function.server.*;",
+        "@Configuration",
+        "class R {",
+        "  @Bean RouterFunction<ServerResponse> all() { return crud(\"/items\").and(crud(\"/notes\")); }",
+        "  private RouterFunction<ServerResponse> crud(String prefix) {",
+        "    return route().path(prefix, b -> b.POST(this::h).DELETE(\"/{id}\", this::h)).build();",
+        "  }",
+        "  Mono<ServerResponse> h(ServerRequest r) { repo.save(r); return ServerResponse.ok().build(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /items/{id} unprotected",
+      "DELETE /notes/{id} unprotected",
+      "POST /items unprotected",
+      "POST /notes unprotected"
+    ]
+  },
+  {
+    "name": "Spring router: routes of another class nested behind the security chain",
+    "want": "protected",
+    "files": {
+      "src/main/java/a/R.java": [
+        "import org.springframework.web.reactive.function.server.*;",
+        "@Configuration",
+        "class R {",
+        "  @Bean RouterFunction<ServerResponse> all(People people) { return nest(path(\"/api\"), people.routes()); }",
+        "}"
+      ],
+      "src/main/java/a/People.java": [
+        "import org.springframework.web.reactive.function.server.*;",
+        "class People {",
+        "  RouterFunction<ServerResponse> routes() { return route().POST(\"/people\", this::h).build(); }",
+        "  Mono<ServerResponse> h(ServerRequest r) { repo.save(r); return ServerResponse.ok().build(); }",
+        "}"
+      ],
+      "src/main/java/a/Sec.java": [
+        "@Configuration",
+        "@EnableWebFluxSecurity",
+        "class Sec {",
+        "  @Bean SecurityWebFilterChain chain(ServerHttpSecurity http) {",
+        "    return http.authorizeExchange(e -> e.pathMatchers(\"/api/**\").authenticated().anyExchange().permitAll()).build();",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/people protected"
+    ]
+  },
+  {
+    "name": "Spring router: loop over a list of prefixes",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/a/R.java": [
+        "import org.springframework.web.reactive.function.server.*;",
+        "@Configuration",
+        "class R {",
+        "  static final String[] REGIONS = {\"/east\", \"/west\"};",
+        "  @Bean RouterFunction<ServerResponse> all() {",
+        "    RouterFunctions.Builder builder = route();",
+        "    for (String region : REGIONS) {",
+        "      builder.path(region, b -> b.POST(\"/stores\", this::h));",
+        "    }",
+        "    return builder.build();",
+        "  }",
+        "  Mono<ServerResponse> h(ServerRequest r) { repo.save(r); return ServerResponse.ok().build(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /east/stores unprotected",
+      "POST /west/stores unprotected"
+    ]
+  },
+  {
+    "name": "Spring router: a variable nested in Kotlin",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/a/R.kt": [
+        "import org.springframework.web.reactive.function.server.*;",
+        "@Configuration",
+        "class R(val h: H) {",
+        "  private val users = RouterFunctions.route().POST(\"/users\", h::create).build()",
+        "  @Bean",
+        "  fun all(): RouterFunction<ServerResponse> =",
+        "    RouterFunctions.route().nest(RequestPredicates.path(\"/v2\")) { b -> b.add(users) }.build()",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /v2/users unprotected"
+    ]
+  },
+  {
+    "name": "Spring router: filter around the helper leaves doubt",
+    "want": "unknown",
+    "files": {
+      "src/main/java/a/R.java": [
+        "import org.springframework.web.reactive.function.server.*;",
+        "@Configuration",
+        "class R {",
+        "  @Bean RouterFunction<ServerResponse> all() { return nest(path(\"/x\"), inner()).filter((req, next) -> check(req) ? next.handle(req) : ServerResponse.status(401).build()); }",
+        "  private RouterFunction<ServerResponse> inner() { return route().POST(\"/items\", this::h).build(); }",
+        "  Mono<ServerResponse> h(ServerRequest r) { repo.save(r); return ServerResponse.ok().build(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /x/items unknown"
+    ]
+  },
+  {
+    "name": "Spring router: Halo endpoint",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/a/R.java": [
+        "import org.springframework.web.reactive.function.server.*;",
+        "class R implements CustomEndpoint {",
+        "  public RouterFunction<ServerResponse> endpoint() { return route().POST(\"items\", this::h).build(); }",
+        "  public GroupVersion groupVersion() { return GroupVersion.parseAPIVersion(\"api.demo.run/v1\"); }",
+        "  Mono<ServerResponse> h(ServerRequest r) { repo.save(r); return ServerResponse.ok().build(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /apis/api.demo.run/v1/items unprotected"
+    ]
+  }
+]

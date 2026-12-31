@@ -91,6 +91,7 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- Spring functional routers: a router in a method, a variable or another class gets the prefixes put around it where it is used, parameters and loops over written lists give their values, and `POST(handler)` has the path of its group. Halo's `CustomEndpoint` routes are listed under `/apis/<group>/<version>`. Classes with a controller annotation out of a library are read.
 - Rails: `delete :destroy` in a `collection` or `member` block has the path of the resource, not `/destroy`. Paths from local variables, constants, ranges, `Rails.configuration` and `ENV` with a default are read; `draw` takes a list and works inside drawn files; an engine mounted twice is listed twice; engines and Rack applications out of gems, Doorkeeper's endpoints and Devise's `path_names` are listed.
 - Next.js pages: the methods served under `if (req.method !== 'GET') { ... }` were missing, so a write in there without a check was not reported. They are listed as `ANY`.
 - NestJS: paths from constants inside nested objects (`routes.user.root`).
