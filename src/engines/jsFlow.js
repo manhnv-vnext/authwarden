@@ -255,6 +255,8 @@ function follow(o) {
     }
     for (const operator of ['||', '??']) {
       const parts = splitTop(skel, a, b, operator);
+      // req.user?.roles ?? []: always a list, with nothing in it for nobody
+      if (parts.length === 2 && /^\[\s*\]$/.test(skel.slice(...bare(...parts[1]))) && value(...parts[0], st, depth + 1) === 'caller') return 'holder';
       if (parts.length > 1) return parts.map(p => value(...p, st, depth + 1)).reduce((x, y) => x === 'empty' ? y : y === 'empty' ? x : weaker(x, y));
     }
     const all = splitTop(skel, a, b, '&&');
@@ -337,7 +339,7 @@ function follow(o) {
     }
     if (receiver) own = value(a, a + skel.slice(a, call.open).search(new RegExp(`\\s*!?\\s*\\??\\.\\s*${name.replace(/\$/g, '\\$')}\\s*(?:<[^()]*>\\s*)?(?:\\?\\.\\s*)?$`)), st, depth + 1);
     if (own === null && calls[last - 1] && ON_TEXT.test(name)) return value(a, calls[last - 1].close + 1, st, depth + 1);
-    if (own && !inList && ON_TEXT.test(name) && own !== 'other' && !(/^(?:caller|holder)$/.test(own) && /^(?:get|has)$/.test(name))) return own;
+    if (own && !inList && ON_TEXT.test(name) && own !== 'other' && !(/^(?:caller|holder)$/.test(own) && /^(?:get|has|includes)$/.test(name))) return own;
     // API_KEYS.includes(key), TOKENS.find(t => t === given)
     if (/^(?:includes|has|some|find|indexOf)$/.test(name) && COMPARES_SECRET.test(segments.at(-2) || '') && own !== 'raw' && args.some(x => mentions(...x, st))) return 'caller';
     if (/^(?:includes|has|some|every|test|equals?)$/.test(name) || /safe_?equal|compare|^eq/i.test(name)) {
@@ -353,7 +355,7 @@ function follow(o) {
     if (held === 'promise') return held;
     if (held) { const part = tail.split('.').filter(Boolean).at(-1); return part ? within(part) : 'holder'; }
     if (kind === 'answers' || kind === 'throws') return FAIL_PART.test(tail.split('.').filter(Boolean).at(-1) || '') ? 'fails' : 'caller';
-    if (READS_HEADER.test(name) && !(kind === null && /^(?:get)_?token$/i.test(name) && /^\{/.test(skel.slice(...(args[0] || [0, 0]))))) return 'raw';
+    if (READS_HEADER.test(name) && !/^(?:get|find|load|fetch)_?(?:current_?)?user_?from/i.test(name) && !(kind === null && /^(?:get)_?token$/i.test(name) && /^\{/.test(skel.slice(...(args[0] || [0, 0]))))) return 'raw';
     if (FAIL_PART.test(tail.split('.').filter(Boolean).at(-1) || '')) return 'fails';
     if (ASKS_ELSE.test(name)) return 'other';
     const about = args.map(x => value(...x, st, depth + 1));
@@ -578,6 +580,8 @@ function follow(o) {
       const name = c.callee.split('.').pop();
       // new Promise((resolve, reject) => { passport.authenticate('jwt', verified(resolve, reject))(req, res); }).then(() => next())
       if (c.callee === 'Promise') { if (c.close < b && ASKS.test(skel.slice(c.open, c.close)) && /\breject\b/.test(skel.slice(c.open, c.close)) && !swallowed(c, a, b, calls)) s = knowing(s, true); continue; }
+      // ctx.assert(ctx.state.user, 401)
+      if (/\.assert$/.test(c.callee) && !s.known) { const [asked, status] = argsOf(skel, c.open); if (status && /^\s*40[13]\s*$/.test(skel.slice(...status))) { s = knowing(s, cond(...asked, st)[0] === KNOWN); continue; } }
       const mine = inner.filter(f => c.open < f.at && f.at < c.close && !calls.some(x => x !== c && c.open < x.open && x.open < f.at && f.at < x.close));
       if (name === 'then') {
         c.first = mine.find(f => f.at === skipSpace(skel, c.open + 1));

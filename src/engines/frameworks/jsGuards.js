@@ -514,7 +514,9 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       goal: inHook && !next.length ? 'end' : 'next', next: next.length ? next : ['next'], given: made, empty: switchedOff, callers: more, trusted: trustedName(helper), everyPath: !verdict.covers, prove: true
     });
     if (around?.why && orOpen) return { state: 'open' };
-    if (around?.why) return verdict.why || /^(?:other|open)$/.test(verdict.state) ? verdict : { ...verdict, state: 'partly', doubted: true, why: `${relOf(file)}:${lineAt(getCode(file), around.at)} lets a request go on without a caller being known` };
+    // a Fastify hook that refuses for something else, if (!req.headers['accept-language']): its name says nothing more
+    const refuses = inHook && !next.length && verdict.state === 'other' && /\.\s*(?:code|status)\s*\(\s*[45]\d\d\b|\bthrow\b/.test(skel.slice(fn.from, fn.to));
+    if (around?.why) return !refuses && (verdict.why || /^(?:other|open)$/.test(verdict.state)) ? verdict : { ...verdict, state: 'partly', doubted: true, why: `${relOf(file)}:${lineAt(getCode(file), around.at)} lets a request go on without a caller being known` };
     // if (req.cookies.nonce !== req.headers['x-nonce']) refuse: it is decided, but not by who is calling
     if (verdict.state === 'checked' && around?.unproven !== undefined) return { ...verdict, state: 'partly', doubted: true, why: `${relOf(file)}:${lineAt(getCode(file), around.unproven)} can be reached without a check that says who is calling` };
     return verdict.state !== 'checked' && around?.proven && !/while the secret is not set/.test(verdict.why || '') ? { state: 'checked', covers: verdict.covers } : verdict;

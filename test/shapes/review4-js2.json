@@ -1941,5 +1941,198 @@
     "result": [
       "GET /r unknown"
     ]
+  },
+  {
+    "name": "js2: Fastify auth hook in short form that only asks for accept-language",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const fastify = require('fastify')();",
+        "const auth = async (req, reply) => { if (!req.headers['accept-language']) { reply.code(401).send({ e: 1 }); return reply; } };",
+        "fastify.get('/r', { onRequest: auth }, async () => ({}));"
+      ]
+    },
+    "result": [
+      "GET /r unknown"
+    ]
+  },
+  {
+    "name": "js2: Fastify auth hook that checks a user token",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const fastify = require('fastify')();",
+        "const auth = async (req, reply) => { if (!req.headers['x-user-token'] || !(await tokens.valid(req.headers['x-user-token']))) { reply.code(401).send({ e: 1 }); return reply; } };",
+        "fastify.get('/r', { preHandler: [auth] }, async () => ({}));"
+      ]
+    },
+    "result": [
+      "GET /r protected"
+    ]
+  },
+  {
+    "name": "js2: user or an empty list is never nobody",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "const need = (req, res, next) => { const user = req.user ?? []; if (!user) { return res.status(401).end(); } next(); };",
+        "app.get('/r', need, (req, res) => res.end());"
+      ]
+    },
+    "result": [
+      "GET /r unknown"
+    ]
+  },
+  {
+    "name": "js2: role looked for in the roles of the user or an empty list",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "const need = (role) => (req, res, next) => { const roles = (req.user && req.user.roles) || []; if (!roles.includes(role)) { return res.status(403).end(); } next(); };",
+        "app.get('/r', need('a'), (req, res) => res.end());"
+      ]
+    },
+    "result": [
+      "GET /r protected"
+    ]
+  },
+  {
+    "name": "js2: role looked for in the body or an empty list",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "const need = (role) => (req, res, next) => { const roles = req.body?.roles ?? []; if (!roles.includes(role)) { return res.status(403).end(); } next(); };",
+        "app.get('/r', need('a'), (req, res) => res.end());"
+      ]
+    },
+    "result": [
+      "GET /r unknown"
+    ]
+  },
+  {
+    "name": "js2: ctx.assert(ctx.request.body.user, 401) in Koa",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const Koa = require('koa'); const Router = require('@koa/router'); const app = new Koa(); const r = new Router();",
+        "r.use(async (ctx, next) => { ctx.assert(ctx.request.body.user, 401, 'user missing'); return next(); }); r.post('/m', (ctx) => { ctx.status = 204; }); app.use(r.routes());"
+      ]
+    },
+    "result": [
+      "POST /m unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "js2: getUserFromRequest(req) that reads the body",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "const need = async (req, res, next) => { const user = getUserFromRequest(req); if (!user) { return res.status(401).end(); } next(); };",
+        "function getUserFromRequest(req) { return req.body.user; }",
+        "app.get('/r', need, (req, res) => res.end());"
+      ]
+    },
+    "result": [
+      "GET /r unknown"
+    ]
+  },
+  {
+    "name": "js2: requireUser typed as RequestHandler that asks getUserFromRequest(req)",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.ts": [
+        "import express from 'express'; import { requireUser } from './auth/index'; const app = express();",
+        "app.put('/bio', requireUser, (req, res) => { res.end(); });"
+      ],
+      "auth/index.ts": [
+        "export { requireUser } from './require-user';"
+      ],
+      "auth/require-user.ts": [
+        "import type { RequestHandler } from 'express';",
+        "export const requireUser: RequestHandler = async (req, res, next) => { const user = await getUserFromRequest(req); if (!user) { res.status(401).send({ error: 'Unauthenticated' }); return; } res.locals.user = user; next(); };"
+      ]
+    },
+    "result": [
+      "PUT /bio protected"
+    ]
+  },
+  {
+    "name": "js2: ctx.assert(ctx.state.user, 401) in Koa",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const Koa = require('koa'); const Router = require('@koa/router'); const app = new Koa(); const r = new Router();",
+        "r.use(async (ctx, next) => { ctx.assert(ctx.state.user, 401, 'sign in'); return next(); }); r.post('/msg', (ctx) => { ctx.status = 204; }); app.use(r.routes());"
+      ]
+    },
+    "result": [
+      "POST /msg protected"
+    ]
+  },
+  {
+    "name": "js2: role looked for in req.user?.roles ?? []",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app.js": [
+        "const app = require('express')();",
+        "const hasRole = (role) => (req, res, next) => { const roles = req.user?.roles ?? []; if (!roles.includes(role)) { return res.status(403).json({ error: 'missing role' }); } return next(); };",
+        "app.patch('/plan', hasRole('billing'), (req, res) => res.end());"
+      ]
+    },
+    "result": [
+      "PATCH /plan protected"
+    ]
+  },
+  {
+    "name": "js2: Fastify auth hook that only asks for accept-language",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "a.js": [
+        "const fastify = require('fastify')();",
+        "const auth = async (req, reply) => { if (!req.headers['accept-language']) { reply.code(401).send({ e: 1 }); return reply; } };",
+        "fastify.route({ method: 'GET', url: '/stats', onRequest: auth, handler: async () => ({}) });"
+      ]
+    },
+    "result": [
+      "GET /stats unknown"
+    ]
   }
 ]
