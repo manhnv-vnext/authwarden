@@ -5,6 +5,7 @@
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
 ### Added
+- Astro (endpoints, actions, middleware), SolidStart, Qwik City and Cloudflare Pages Functions.
 - Elysia and Bun: routes of Elysia instances with their plugins, groups, guards, macros and the scope of hooks, and the `routes` of `Bun.serve()`.
 - Connexion: the base path of the document or of `add_api`, JSON documents, `RestyResolver`, methods of classes, decorators on handlers and handlers that only call another one; a document that `add_api` does not load is left out.
 - Flask-AppBuilder (Apache Superset, Airflow 2): `@expose` methods with `@protect` and `@has_access`, and the routes that `ModelRestApi` and `ModelView` bring.

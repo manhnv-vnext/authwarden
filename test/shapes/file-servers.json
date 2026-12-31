@@ -1,0 +1,473 @@
+[
+  {
+    "name": "Astro: an endpoint that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }"
+      ],
+      "src/pages/api/orders.ts": [
+        "import type { APIRoute } from 'astro'",
+        "",
+        "export const POST: APIRoute = async ({ request }) => {",
+        "  const order = await db.order.create({ data: await request.json() })",
+        "  return Response.json(order)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Astro: an endpoint that looks at locals.user",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }"
+      ],
+      "src/pages/api/orders.ts": [
+        "import type { APIRoute } from 'astro'",
+        "",
+        "export const POST: APIRoute = async ({ request, locals }) => {",
+        "  if (!locals.user) return new Response('Unauthorized', { status: 401 })",
+        "  const order = await db.order.create({ data: await request.json() })",
+        "  return Response.json(order)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Astro: middleware that turns strangers away",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }"
+      ],
+      "src/pages/api/orders.ts": [
+        "import type { APIRoute } from 'astro'",
+        "",
+        "export const POST: APIRoute = async ({ request }) => {",
+        "  const order = await db.order.create({ data: await request.json() })",
+        "  return Response.json(order)",
+        "}"
+      ],
+      "src/middleware.ts": [
+        "import { defineMiddleware } from 'astro:middleware'",
+        "",
+        "export const onRequest = defineMiddleware(async (context, next) => {",
+        "  const session = await auth.api.getSession({ headers: context.request.headers })",
+        "  if (!session) return new Response('Unauthorized', { status: 401 })",
+        "  return next()",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Astro: middleware that only fills in the user",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }"
+      ],
+      "src/pages/api/orders.ts": [
+        "import type { APIRoute } from 'astro'",
+        "",
+        "export const POST: APIRoute = async ({ request }) => {",
+        "  const order = await db.order.create({ data: await request.json() })",
+        "  return Response.json(order)",
+        "}"
+      ],
+      "src/middleware.ts": [
+        "import { defineMiddleware } from 'astro:middleware'",
+        "",
+        "export const onRequest = defineMiddleware(async (context, next) => {",
+        "  const session = await auth.api.getSession({ headers: context.request.headers })",
+        "  context.locals.user = session?.user ?? null",
+        "  return next()",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Astro: middleware for other paths",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }"
+      ],
+      "src/pages/api/orders.ts": [
+        "import type { APIRoute } from 'astro'",
+        "",
+        "export const POST: APIRoute = async ({ request }) => {",
+        "  const order = await db.order.create({ data: await request.json() })",
+        "  return Response.json(order)",
+        "}"
+      ],
+      "src/middleware.ts": [
+        "import { defineMiddleware } from 'astro:middleware'",
+        "",
+        "export const onRequest = defineMiddleware(async (context, next) => {",
+        "  const session = await auth.api.getSession({ headers: context.request.headers })",
+        "  if (context.url.pathname.startsWith('/dashboard') && !session) return context.redirect('/login')",
+        "  return next()",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Astro: middleware for these paths, one after the other",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }"
+      ],
+      "src/pages/api/orders.ts": [
+        "import type { APIRoute } from 'astro'",
+        "",
+        "export const POST: APIRoute = async ({ request }) => {",
+        "  const order = await db.order.create({ data: await request.json() })",
+        "  return Response.json(order)",
+        "}"
+      ],
+      "src/middleware/index.ts": [
+        "import { defineMiddleware, sequence } from 'astro:middleware'",
+        "",
+        "const timing = defineMiddleware(async (context, next) => next())",
+        "const requireUser = defineMiddleware(async (context, next) => {",
+        "  const session = await auth.api.getSession({ headers: context.request.headers })",
+        "  if (context.url.pathname.startsWith('/api/') && !session) {",
+        "    return new Response('Unauthorized', { status: 401 })",
+        "  }",
+        "  return next()",
+        "})",
+        "",
+        "export const onRequest = sequence(timing, requireUser)"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Astro: an action that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }"
+      ],
+      "src/actions/index.ts": [
+        "import { defineAction } from 'astro:actions'",
+        "",
+        "export const server = {",
+        "  addOrder: defineAction({",
+        "    handler: async (input) => db.order.create({ data: input }),",
+        "  }),",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /_actions/addOrder unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Astro: an action that asks for the user",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"astro\": \"^5.0.0\" } }"
+      ],
+      "src/actions/index.ts": [
+        "import { ActionError, defineAction } from 'astro:actions'",
+        "",
+        "export const server = {",
+        "  orders: {",
+        "    add: defineAction({",
+        "      handler: async (input, context) => {",
+        "        if (!context.locals.user) throw new ActionError({ code: 'UNAUTHORIZED' })",
+        "        return db.order.create({ data: input })",
+        "      },",
+        "    }),",
+        "  },",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /_actions/orders.add protected"
+    ]
+  },
+  {
+    "name": "SolidStart: an API route that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"@solidjs/start\": \"^1.0.0\" } }"
+      ],
+      "src/routes/api/orders.ts": [
+        "import type { APIEvent } from '@solidjs/start/server'",
+        "",
+        "export async function POST(event: APIEvent) {",
+        "  return db.order.create({ data: await event.request.json() })",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "SolidStart: an API route that asks for a session",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"@solidjs/start\": \"^1.0.0\" } }"
+      ],
+      "src/routes/api/(shop)/orders.ts": [
+        "import type { APIEvent } from '@solidjs/start/server'",
+        "",
+        "export async function POST({ request }: APIEvent) {",
+        "  const session = await auth.api.getSession({ headers: request.headers })",
+        "  if (!session) return new Response('Unauthorized', { status: 401 })",
+        "  return db.order.create({ data: await request.json() })",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "SolidStart: middleware that turns strangers away",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"@solidjs/start\": \"^1.0.0\" } }"
+      ],
+      "src/routes/api/orders.ts": [
+        "export async function POST(event) {",
+        "  return db.order.create({ data: await event.request.json() })",
+        "}"
+      ],
+      "src/middleware/index.ts": [
+        "import { createMiddleware } from '@solidjs/start/middleware'",
+        "",
+        "export default createMiddleware({",
+        "  onRequest: [",
+        "    async (event) => {",
+        "      const session = await auth.api.getSession({ headers: event.request.headers })",
+        "      if (!session) return new Response('Unauthorized', { status: 401 })",
+        "    },",
+        "  ],",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Cloudflare Pages: a function that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"devDependencies\": { \"wrangler\": \"^4.0.0\" } }"
+      ],
+      "functions/api/orders.ts": [
+        "export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {",
+        "  await env.DB.prepare('INSERT INTO orders (body) VALUES (?)').bind(await request.text()).run()",
+        "  return new Response('ok')",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Cloudflare Pages: middleware of a directory above",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"devDependencies\": { \"wrangler\": \"^4.0.0\" } }"
+      ],
+      "functions/api/orders/[id].ts": [
+        "export const onRequestPost: PagesFunction<Env> = async ({ request, env, params }) => {",
+        "  await env.DB.prepare('UPDATE orders SET body = ? WHERE id = ?').bind(await request.text(), params.id).run()",
+        "  return new Response('ok')",
+        "}"
+      ],
+      "functions/api/_middleware.ts": [
+        "import { verifyToken } from '../../lib/jwt'",
+        "",
+        "const requireUser: PagesFunction<Env> = async (context) => {",
+        "  const user = await verifyToken(context.request.headers.get('Authorization'), context.env.SECRET)",
+        "  if (!user) return new Response('Unauthorized', { status: 401 })",
+        "  context.data.user = user",
+        "  return context.next()",
+        "}",
+        "",
+        "export const onRequest = [requireUser]"
+      ],
+      "lib/jwt.ts": [
+        "import { jwtVerify } from 'jose'",
+        "",
+        "export async function verifyToken(header: string | null, secret: string) {",
+        "  if (!header) return null",
+        "  try {",
+        "    const { payload } = await jwtVerify(header.replace('Bearer ', ''), new TextEncoder().encode(secret))",
+        "    return payload",
+        "  } catch {",
+        "    return null",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders/:id protected"
+    ]
+  },
+  {
+    "name": "Cloudflare Pages: middleware of another directory",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"devDependencies\": { \"wrangler\": \"^4.0.0\" } }"
+      ],
+      "functions/api/orders.ts": [
+        "export const onRequestPost = async ({ request, env }) => {",
+        "  await env.DB.prepare('INSERT INTO orders (body) VALUES (?)').bind(await request.text()).run()",
+        "  return new Response('ok')",
+        "}"
+      ],
+      "functions/admin/_middleware.ts": [
+        "import cloudflareAccessPlugin from '@cloudflare/pages-plugin-cloudflare-access'",
+        "",
+        "export const onRequest = cloudflareAccessPlugin({ domain: 'https://shop.cloudflareaccess.com', aud: 'abc' })"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Cloudflare Pages: the access plugin",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"devDependencies\": { \"wrangler\": \"^4.0.0\" } }"
+      ],
+      "functions/admin/orders.ts": [
+        "export const onRequestPost = async ({ request, env }) => {",
+        "  await env.DB.prepare('INSERT INTO orders (body) VALUES (?)').bind(await request.text()).run()",
+        "  return new Response('ok')",
+        "}"
+      ],
+      "functions/admin/_middleware.ts": [
+        "import cloudflareAccessPlugin from '@cloudflare/pages-plugin-cloudflare-access'",
+        "",
+        "export const onRequest = cloudflareAccessPlugin({ domain: 'https://shop.cloudflareaccess.com', aud: 'abc' })"
+      ]
+    },
+    "result": [
+      "POST /admin/orders protected"
+    ]
+  },
+  {
+    "name": "Qwik City: an endpoint and an action that check nobody",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"devDependencies\": { \"@builder.io/qwik-city\": \"^1.9.0\" } }"
+      ],
+      "src/routes/orders/index.tsx": [
+        "import { routeAction$, type RequestHandler } from '@builder.io/qwik-city'",
+        "",
+        "export const useAddOrder = routeAction$(async (data) => db.order.create({ data }))",
+        "",
+        "export const onPost: RequestHandler = async ({ json, parseBody }) => {",
+        "  json(201, await db.order.create({ data: await parseBody() }))",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "POST /orders?action=useAddOrder unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Qwik City: a layout that turns strangers away",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"devDependencies\": { \"@builder.io/qwik-city\": \"^1.9.0\" } }"
+      ],
+      "src/routes/(app)/orders/index.tsx": [
+        "import type { RequestHandler } from '@builder.io/qwik-city'",
+        "",
+        "export const onPost: RequestHandler = async ({ json, parseBody }) => {",
+        "  json(201, await db.order.create({ data: await parseBody() }))",
+        "}"
+      ],
+      "src/routes/(app)/layout.tsx": [
+        "import type { RequestHandler } from '@builder.io/qwik-city'",
+        "",
+        "export const onRequest: RequestHandler = async ({ request, redirect }) => {",
+        "  const session = await auth.api.getSession({ headers: request.headers })",
+        "  if (!session) throw redirect(302, '/login')",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Qwik City: a layout of another directory",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"devDependencies\": { \"@builder.io/qwik-city\": \"^1.9.0\" } }"
+      ],
+      "src/routes/orders/index.tsx": [
+        "import type { RequestHandler } from '@builder.io/qwik-city'",
+        "",
+        "export const onPost: RequestHandler = async ({ json, parseBody }) => {",
+        "  json(201, await db.order.create({ data: await parseBody() }))",
+        "}"
+      ],
+      "src/routes/(app)/layout.tsx": [
+        "import type { RequestHandler } from '@builder.io/qwik-city'",
+        "",
+        "export const onRequest: RequestHandler = async ({ request, redirect }) => {",
+        "  const session = await auth.api.getSession({ headers: request.headers })",
+        "  if (!session) throw redirect(302, '/login')",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]
