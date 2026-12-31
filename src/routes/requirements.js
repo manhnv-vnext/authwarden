@@ -1,4 +1,4 @@
-import { getCode, getSkeleton, getLines, balancedRange } from '../utils/fileContext.js';
+import { getCode, getSkeleton, getSkeletonLines, getLines, balancedRange, regexOf } from '../utils/fileContext.js';
 
 /**
  * What a route asks of its caller beyond being signed in, as it is written around the route:
@@ -53,12 +53,42 @@ function withoutBodies(skel) {
   return out;
 }
 
+const layouts = new WeakMap();
+/** Read once for a file with many routes: where its lines start, its blocks, and what each router uses */
+function layoutOf(file) {
+  if (!layouts.has(file)) {
+    const skel = getSkeleton(file);
+    const starts = [];
+    let at = 0;
+    for (const l of getSkeletonLines(file)) { starts.push(at); at += l.length + 1; }
+    const around = new Map(); // every brace -> the "{" of the block that the text before it stands in
+    const braces = [];
+    const open = [];
+    for (const m of skel.matchAll(/[{}]/g)) {
+      around.set(m.index, open.length ? open[open.length - 1] : -1);
+      braces.push(m.index);
+      if (m[0] === '{') open.push(m.index); else open.pop();
+    }
+    layouts.set(file, { starts, around, braces, uses: new Map() });
+  }
+  return layouts.get(file);
+}
+/** The "{" of the block that a position stands in, or -1 */
+function blockAround(skel, { around, braces }, at) {
+  let lo = 0;
+  let hi = braces.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (braces[mid] < at) lo = mid + 1; else hi = mid; }
+  if (!lo) return -1;
+  const last = braces[lo - 1];
+  return skel[last] === '{' ? last : lo < braces.length ? around.get(braces[lo]) : -1;
+}
+
 /** The parts of a file that say something about the route on a line: [[from, to], ...]. */
 function regionsOf(file, line, method) {
   const skel = getSkeleton(file);
-  const lines = skel.split('\n');
-  const starts = [];
-  for (let i = 0, at = 0; i < lines.length; at += lines[i].length + 1, i++) starts.push(at);
+  const lines = getSkeletonLines(file);
+  const layout = layoutOf(file);
+  const { starts } = layout;
   const row = Math.min(line, lines.length) - 1;
   const at = starts[row] + (lines[row].match(/^\s*/)[0].length);
   if (file.ext === '.py') return pythonRegions(skel, lines, starts, row, method);
@@ -67,34 +97,32 @@ function regionsOf(file, line, method) {
   // Down to the body of the method, or the end of the call
   let depth = 0;
   let to = at;
+  let last = ''; // the character before, without white space
   for (; to < Math.min(skel.length, at + MAX); to++) {
     const ch = skel[to];
     if ('(['.includes(ch)) depth++;
     else if (')]'.includes(ch)) { if (--depth < 0) break; }
     else if (depth === 0 && (ch === ';' || ch === '{' || ch === '}')) break;
-    else if (ch === '\n' && depth === 0 && /\)\s*$/.test(skel.slice(at, to)) && !/^\s*[.@[\w]/.test(skel.slice(to + 1, to + 80)) && !/^\s*[@[]/.test(skel.slice(at, at + 2))) break;
+    else if (ch === '\n' && depth === 0 && last === ')' && !/^\s*[.@[\w]/.test(skel.slice(to + 1, to + 80)) && !/^\s*[@[]/.test(skel.slice(at, at + 2))) break;
+    if (ch.trim()) last = ch;
   }
   out.push([from, to]);
   // The heads of the blocks around it: class X with its decorators, Route::middleware(...)->group(function () {
-  let level = 0;
-  for (let i = from - 1; i >= 0 && out.length < 8; i--) {
-    if (skel[i] === '}') level++;
-    else if (skel[i] === '{') {
-      if (level > 0) { level--; continue; }
-      const head = startOf(skel, i);
-      out.push([head, i]);
-      i = head;
-    }
+  for (let open = blockAround(skel, layout, from); open !== -1 && out.length < 8;) {
+    const head = startOf(skel, open);
+    out.push([head, open]);
+    open = blockAround(skel, layout, head);
   }
   // router.use(requireRole('admin')) before it
   const receiver = (skel.slice(at, to).match(/^([A-Za-z_$][\w$]*)\s*\.\s*\w+\s*\(/) || [])[1];
   if (receiver && /^\.(?:[cm]?[jt]sx?|go)$/.test(file.ext)) {
-    for (const m of skel.slice(0, from).matchAll(new RegExp(`(?<![\\w$.])${escape(receiver)}\\s*\\.\\s*[uU]se\\s*\\(`, 'g'))) {
-      const open = m.index + m[0].length - 1;
-      const close = balancedRange(skel, open, skel.length)[1];
-      // .use('/admin', ...) covers only some routes
-      if (!/^\s*['"`]/.test(skel.slice(open + 1, close))) out.push([open, close]);
+    if (!layout.uses.has(receiver)) {
+      layout.uses.set(receiver, [...skel.matchAll(regexOf(`(?<![\\w$.])${escape(receiver)}\\s*\\.\\s*[uU]se\\s*\\(`, 'g'))].map(m => m.index + m[0].length - 1)
+        .map(open => [open, balancedRange(skel, open, skel.length)[1]])
+        // .use('/admin', ...) covers only some routes
+        .filter(([open, close]) => !/^\s*['"`]/.test(skel.slice(open + 1, close))));
     }
+    for (const range of layout.uses.get(receiver)) if (range[0] < from) out.push(range);
   }
   return out;
 }
@@ -115,11 +143,13 @@ function pythonRegions(skel, lines, starts, row, method) {
     }
     // down to the colon of the def
     let depth = 0;
+    let at = r;
     for (let i = starts[r]; i < Math.min(skel.length, starts[r] + MAX); i++) {
+      if (skel[i] === '\n') at++;
       if ('([{'.includes(skel[i])) depth++;
       else if (')]}'.includes(skel[i])) depth--;
       else if (depth === 0 && skel[i] === ':' && /\b(?:def|class)\b/.test(skel.slice(starts[r], i))) return [starts[top], i];
-      else if (depth === 0 && skel[i] === '\n' && !/^\s*(?:@|(?:async\s+)?def\b|class\b|$)/.test(lines[skel.slice(0, i + 1).split('\n').length - 1] ?? '') && !/^\s*@/.test(lines[r])) return [starts[top], i];
+      else if (depth === 0 && skel[i] === '\n' && !/^\s*(?:@|(?:async\s+)?def\b|class\b|$)/.test(lines[at] ?? '') && !/^\s*@/.test(lines[r])) return [starts[top], i];
     }
     return [starts[top], starts[r] + lines[r].length];
   };

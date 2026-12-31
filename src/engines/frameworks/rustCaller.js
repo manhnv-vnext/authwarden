@@ -1,9 +1,10 @@
 import { getCode, getSkeleton } from '../../utils/fileContext.js';
 import { closeOf, relOf } from './jsSource.js';
 import { chainAt, split } from './rust.js';
+import { createDecides } from './rustDecides.js';
 
 const REFUSES = /\bUNAUTHORIZED\b|\bFORBIDDEN\b|\b(?:Error)?Unauthori[sz]ed\b|\bForbidden\b|\bNot_?Logged_?In\b|\bIncorrectLogin\b|\bUnauthenticated\b|\b(?:Missing|Invalid|Bad|Wrong|No|Expired)_?(?:Auth\w*|Token|Credentials?|Session|Jwt|Login|Key|ApiKey|Bearer)\b|\bAccessDenied\b|\bAuth(?:entication)?Error\b|\bPermissionDenied\b|\bfrom_u16\s*\(\s*40[13]\s*\)|\berr_handler!|\bRedirect::(?:to|temporary|to_login)\b/i;
-const ASKS = /\bAUTHORIZATION\b|"(?:authorization|x-api-key|api-key|x-auth-token|x-[\w-]*(?:token|secret|key))"|\bcookies?\b|\bsession|\btoken|\bbearer\b|\bjwt\b|\bclaims\b|\bapi_?key|\bcurrent_?user|\bextensions(?:_mut)?\s*\(\)\s*\.\s*get\b/i;
+const ASKS = /\bAUTHORIZATION\b|"(?:authorization|x-api-key|api-key|x-auth-token|x-[\w-]*(?:token|secret|key))"|\bcookies?\b|\bsession|(?:\b|_)token|\bbearer\b|\bjwt\b|\bclaims\b|\bapi_?key|\bcurrent_?user|\bextensions(?:_mut)?\s*\(\)\s*\.\s*get\b/i;
 const CHECKS = /\b\w*(?:decode|verify|valid|compare|ct_eq|constant_time|authenticate|lookup|find|fetch|load|select|query|get_user|get_session|_for_(?:key|token|secret)|by_token|by_id|check)\w*\s*(?:::<[^>]*>)?\s*[(!]|[!=]=|\.\s*(?:get|contains(?:_key)?)\s*\(\s*[&*]*(?:api_)?(?:key|token|secret|session\w*)\b|\bextensions(?:_mut)?\s*\(\)|\bget_private\b|\bsession\b/i;
 const SETTING = /\bif\s+!?\s*[\w.:]*(?:config|settings?|cfg|opts|options)\b[\w.:()]*|\b(?:disable|enable|skip|no)_?auth\w*|\bauth_(?:disabled|enabled|required)|\bcfg!\s*\(|\benv::var\b(?!\s*\([^()]*\)\s*(?:\?|\.\s*(?:expect|unwrap|map_err|context|with_context|ok_or(?:_else)?)\s*\())|\bdebug_assertions\b/i;
 const ANYBODY = /\bOk\s*\(\s*(?:(?:Self|\w+)\s*(?:\(|\{[^{}]*?:)?\s*)?None\b|\bunwrap_or_default\s*\(|\bDefault::default\s*\(|\banonymous\b|\bguest\b|\bOutcome::Success\s*\(\s*(?:\w+\s*\(\s*)?None\b/i;
@@ -23,13 +24,15 @@ const found = (auth, evidence) => ({ auth, evidence });
  */
 export function createRustCaller(project, extraAuth) {
   const named = (name) => Boolean(extraAuth?.test?.(name));
+  const { decides } = createDecides(project);
+  const UNDECIDED = 'was not seen to refuse when the verification fails';
 
   /** Text of a body, with the functions of the project it calls */
   const deep = (file, range, depth = 0, seen = new Set()) => {
     const code = getCode(file).slice(range[0], range[1]);
     if (depth > 1) return code;
     let out = code;
-    for (const m of getSkeleton(file).slice(range[0], range[1]).matchAll(/(?<![\w!])((?:\w+::)*[a-z_]\w*)\s*\(/g)) {
+    for (const m of getSkeleton(file).slice(range[0], range[1]).matchAll(/(?<!\w)((?:\w+::)*[a-z_]\w*)\s*\(/g)) {
       if (/^(?:if|match|while|for|Some|Ok|Err|get|new|from|into|clone|map|run|call)$/.test(m[1])) continue;
       const fn = project.resolve(file, m[1].replace(/^Self::/, ''));
       if (!fn?.body || seen.has(fn) || out.length > 60000) continue;
@@ -71,7 +74,7 @@ export function createRustCaller(project, extraAuth) {
       add(at);
     }
     // authenticate(&headers).await?
-    for (const m of skel.slice(open, close).matchAll(/(?<![\w!])((?:\w+::)*[a-z_]\w*)\s*\(/g)) {
+    for (const m of skel.slice(open, close).matchAll(/(?<!\w)((?:\w+::)*[a-z_]\w*)\s*\(/g)) {
       const end = closeOf(skel, open + m.index + m[0].length - 1);
       if (!/^\s*(?:\.\s*await\s*)?(?:\.\s*map_err\s*\([^;]*\)\s*)?\?/.test(skel.slice(end + 1, end + 160))) continue;
       const fn = project.resolve(file, m[1].replace(/^Self::/, ''));
@@ -89,7 +92,7 @@ export function createRustCaller(project, extraAuth) {
   /** A body and the refusing functions it calls: what a helper does with an optional value is its own affair. */
   const deciding = (file, [open, close]) => {
     let out = getCode(file).slice(open, close);
-    for (const m of getSkeleton(file).slice(open, close).matchAll(/(?<![\w!])((?:\w+::)*[a-z_]\w*)\s*\(/g)) {
+    for (const m of getSkeleton(file).slice(open, close).matchAll(/(?<!\w)((?:\w+::)*[a-z_]\w*)\s*\(/g)) {
       const fn = project.resolve(file, m[1].replace(/^Self::/, ''));
       if (fn?.body && fn.body[0] !== open && REFUSES.test(getCode(fn.file).slice(...fn.body))) out += '\n' + getCode(fn.file).slice(...fn.body);
     }
@@ -100,14 +103,14 @@ export function createRustCaller(project, extraAuth) {
     // let token = req.header("authorization").unwrap_or_default(): no token is an empty one, which is looked at next
     .replace(/\blet\s+(?:mut\s+)?\w*(?:token|auth|key|header|session|cookie|cred)\w*\s*(?::[^=;]*)?=[^;]*\b(?:headers?|cookies?)\b[^;]*\bunwrap_or_default\s*\(\s*\)/gi, '');
   /** What a refusing body leaves open: a reason, or null */
-  const loophole = (file, range, text) => /insecure_(?:disable_signature|decode)|\bdangerous\w*::insecure|\bdecode_header\b(?![\s\S]*\bdecode\s*(?:::<|\())/.test(text) ? 'reads a token without verifying it' : SETTING.test(deciding(file, range)) ? 'may be switched off by a setting' : ANYBODY.test(withoutConfig(deciding(file, range))) ? 'also lets callers through without a user' : !CHECKS.test(text) ? 'was not seen to verify the credential' : null;
+  const loophole = (file, range, text) => /insecure_(?:disable_signature|decode)|\bvalidate_signature\s*[=:]\s*false|\bdangerous\w*::insecure|\bdecode_header\b(?![\s\S]*\bdecode\s*(?:::<|\())/.test(text) ? 'reads a token without verifying it' : SETTING.test(deciding(file, range)) ? 'may be switched off by a setting' : ANYBODY.test(withoutConfig(deciding(file, range))) ? 'also lets callers through without a user' : !CHECKS.test(text) ? 'was not seen to verify the credential' : null;
 
   /** The body of a middleware, up to where it hands the request on */
   const middleware = (file, range, label, nextRe = NEXT) => {
     const text = deep(file, range);
     const stops = refusals(file, range);
     if (!stops.length) return ASKS.test(text) && REFUSES.test(text) ? found('unknown', `middleware ${label} refuses only some requests without a credential`) : null;
-    if (!ASKS.test(text)) return null;
+    if (!ASKS.test(text)) return /\b\w*(?:authenticat|authoriz|logged|login|permission|credential)\w*\s*\(/i.test(text) ? found('unknown', `middleware ${label} refuses requests, and it was not seen what for`) : null;
     const why = loophole(file, range, text);
     if (why) return found('unknown', `middleware ${label} ${why}`);
     const skel = getSkeleton(file);
@@ -115,16 +118,14 @@ export function createRustCaller(project, extraAuth) {
     if (/\b(?:uri|path|method)\s*\(\)/.test(own) && /\b(?:if|match)\b[^;{]*\b(?:path|uri|method|starts_with)\b/.test(own)) return found('unknown', `middleware ${label} lets some paths through`);
     // Salvo goes on by itself, unless the answer already is an error
     const nexts = [...own.matchAll(nextRe === 'implicit' ? CEASES : nextRe)].map(m => range[0] + m.index);
+    if (!decides(file, range, { implicit: nextRe === 'implicit', until: nexts.length ? nexts[nexts.length - 1] : undefined })) return found('unknown', `middleware ${label} ${UNDECIDED}`);
     if (nextRe === 'implicit' && !nexts.length) return found('protected', `middleware ${label} (${relOf(file)})`);
     const sure = nexts.length > 0 && nexts.every(at => {
       const arm = armOf(skel, range[0], at);
       // match token { Some(t) if valid(t) => next.run(req).await, _ => 401 }
       if (arm) return /^(?:Some|Ok|true)\b/.test(arm.pattern) && (nexts.length === 1 || stops.some(s => s < arm.open)) || (stops.some(s => s < arm.open) && !stops.some(s => s > arm.open && s < arm.close));
-      if (stops.some(s => s < at)) return true;
-      // if valid { next.run(req).await } else { 401 }
-      const open = enclosing(skel, range[0], at);
-      const head = skel.slice(Math.max(range[0], skel.lastIndexOf(';', open), skel.lastIndexOf('}', open)), open);
-      return open > range[0] && nexts.length === 1 && !/\bis_(?:none|err)\b|!\s*[\w(]|\bNone\b|\bErr\b|\belse\b|==\s*false/.test(head) && ASKS.test(getCode(file).slice(Math.max(range[0], skel.lastIndexOf(';', open), skel.lastIndexOf('}', open)), open)) && /\bif\b|\bSome\b|\bOk\b/.test(skel.slice(Math.max(range[0], skel.lastIndexOf(';', open)), open));
+      // if token == secret { next.run(req).await } else { 401 }: decides() followed it
+      return nexts.length === 1 || stops.some(s => s < at);
     });
     return sure ? found('protected', `middleware ${label} (${relOf(file)})`) : found('unknown', `middleware ${label} could not be followed to its refusal`);
   };
@@ -175,6 +176,16 @@ export function createRustCaller(project, extraAuth) {
     if (!memo.has(fn)) memo.set(fn, middleware(fn.file, fn.body, label, next) || [...split(getSkeleton(fn.file), fn.params[0] + 1, fn.params[1])].map(p => typed(fn.file, paramType(getSkeleton(fn.file).slice(...p)))).find(x => x?.auth === 'protected') || null);
     return memo.get(fn);
   };
+  /** The type that does the work of a middleware: impl Transform for Auth { type Transform = AuthMiddleware<S>; }. As a pattern. */
+  const madeBy = (skel, type) => {
+    const m = new RegExp(`\\bimpl\\b[^{;]*\\b(?:Transform|Layer|Middleware)\\b[^{;]*\\bfor\\s+${type}\\b[^{;]*\\{`).exec(skel);
+    const body = m ? skel.slice(m.index + m[0].length, closeOf(skel, m.index + m[0].length - 1)) : '';
+    const made = /\btype\s+(?:Transform|Service|Output)\s*=\s*(?:\w+::)*(\w+)/.exec(body)?.[1] || /\bfn\s+(?:new_transform|layer|transform)\b[^{]*\{[\s\S]*?\b(?!Self\b|Ok\b|Box\b|Rc\b|Arc\b)([A-Z]\w*)\s*(?:\{|::new\b)/.exec(body)?.[1];
+    if (made) return made;
+    // one that is not told, and only one there
+    const all = new Set([...skel.matchAll(/\bimpl\b[^{;]*\b(?:Service\s*<[^{;]*|Endpoint\s+)\bfor\s+(\w+)/g)].map(x => x[1]));
+    return all.size === 1 ? [...all][0] : type;
+  };
   /** struct Auth; impl Service for AuthMiddleware<S> { fn call(...) } */
   const custom = (type) => {
     const key = `mw:${type}`;
@@ -184,11 +195,12 @@ export function createRustCaller(project, extraAuth) {
       const skel = getSkeleton(file);
       if (!new RegExp(`\\b(?:struct\\s+${type}|fn\\s+${type})\\b`).test(skel)) continue;
       out = null;
-      const m = /\bimpl\b[^{;]*\bService\s*<[^{;]*\bfor\s+\w+[^{;]*\{/.exec(skel)
+      const made = madeBy(skel, type);
+      const m = new RegExp(`\\bimpl\\b[^{;]*\\bService\\s*<[^{;]*\\bfor\\s+${made}\\b[^{;]*\\{`).exec(skel)
         // Poem: impl<E: Endpoint> Endpoint for AuthEndpoint<E>; Tide: impl Middleware for Auth; Salvo: #[handler] impl Auth
         || new RegExp(`\\bimpl\\b[^{;]*\\b(?:Middleware|Handler)\\b[^{;]*\\bfor\\s+${type}\\b[^{;]*\\{(?=[^{]*\\bfn\\s+handle\\b)`).exec(skel)
         || new RegExp(`#\\[handler\\]\\s*impl\\s+${type}\\b[^{;]*\\{`).exec(skel)
-        || /\bimpl\b[^{;]*\bEndpoint\s+for\s+\w+[^{;]*\{/.exec(skel);
+        || new RegExp(`\\bimpl\\b[^{;]*\\bEndpoint\\s+for\\s+${made}\\b[^{;]*\\{`).exec(skel);
       const call = m ? /\bfn\s+(?:call|handle)\s*(?:<[^({]*>)?\([^{]*\{/.exec(skel.slice(m.index)) : null;
       if (call) { const open = m.index + call.index + call[0].length - 1; out = middleware(file, [open, closeOf(skel, open)], type, /\bFlowCtrl\b/.test(call[0]) || /^#\[handler/.test(m[0]) ? 'implicit' : undefined); }
       break;
@@ -205,6 +217,7 @@ export function createRustCaller(project, extraAuth) {
     if (!ASKS.test(text) || !/\breject\b|\bErr\s*\(/.test(text)) return null;
     const why = loophole(body.file, body.range, text);
     if (why) return found('unknown', `filter ${label} ${why}`);
+    if (!decides(body.file, body.range)) return found('unknown', `filter ${label} ${UNDECIDED}`);
     const stops = refusals(body.file, body.range).length || (/\bErr\s*\(\s*(?:\w+::)*reject\b/.test(text) && CHECKS.test(text) && !/\bheader::optional\b|\bcookie::optional\b/.test(text));
     return stops ? found('protected', `filter ${label} (${relOf(file)})`) : found('unknown', `filter ${label} may reject a caller, which could not be shown`);
   };
@@ -237,8 +250,16 @@ export function createRustCaller(project, extraAuth) {
       if (!/\bSecurityScheme\b/.test(skel)) continue;
       const m = new RegExp(`\\bSecurityScheme\\b[^\\]]*\\]((?:\\s*#\\[(?:[^\\]]|\\][^\\s#])*\\]|\\s*//[^\\n]*)*)\\s*(?:pub(?:\\([^)]*\\))?\\s+)?(struct|enum)\\s+${name}\\b`).exec(skel);
       if (!m) continue;
-      if (m[2] === 'enum') return /\bfallback\b/.test(skel.slice(m.index, closeOf(skel, skel.indexOf('{', m.index + m[0].length)))) ? null : found('protected', `security scheme ${name}`);
+      if (m[2] === 'enum') {
+        // enum Auth { Bearer(BearerAuth), Key(KeyAuth) }: the weakest one is good enough for a caller
+        const open = skel.indexOf('{', m.index + m[0].length);
+        if (/\bfallback\b/.test(skel.slice(m.index, closeOf(skel, open)))) return null;
+        const each = split(skel, open + 1, closeOf(skel, open)).map(r => /\(\s*(?:\w+::)*(\w+)/.exec(skel.slice(...r).replace(/#\[[^\]]*\]/g, ''))?.[1]).map(t => (t && t !== name ? schemeOf(t) : null));
+        return each.length && each.every(x => x?.auth === 'protected') ? found('protected', `security scheme ${name}`) : found('unknown', `security scheme ${name}: it was not seen where each of its credentials is verified`);
+      }
       const checker = /\bchecker\s*=\s*"([\w:]+)"/.exec(getCode(file).slice(m.index, m.index + m[0].length))?.[1];
+      const check = checker && project.resolve(file, checker);
+      if (check?.body && !decides(check.file, check.body, { helper: true })) return found('unknown', `security scheme ${name}: ${checker}() ${UNDECIDED}`);
       return checker ? found('protected', `security scheme ${name}, checked by ${checker}`) : found('unknown', `security scheme ${name} takes a credential, but it was not seen where that is verified`);
     }
     return null;
@@ -313,7 +334,9 @@ export function createRustCaller(project, extraAuth) {
       const stops = refusals(file, range);
       if (asked.length && !lets) { out = found('unknown', asked[0].evidence); break; }
       if (!ASKS.test(text) || !REFUSES.test(text)) { out = CALLER_TYPE.test(name) && ASKS.test(text) && /\bErr\s*\(|\?/.test(body) && !lets ? found('unknown', `${name} may refuse the request, which could not be shown`) : null; break; }
-      const why = !stops.length ? 'refuses only some requests without a credential' : loophole(file, range, text);
+      const why = !stops.length ? 'refuses only some requests without a credential' : loophole(file, range, text)
+        // let Some(token) = .. else { return Ok(Self::empty()) }
+        || (/\belse\s*\{\s*return\s+(?:Ok|(?:\w+::)*Success)\b/.test(body) ? 'accepts a request without a credential' : decides(file, range) ? null : UNDECIDED);
       // Option inside: MaybeUser(None)
       out = why === 'also lets callers through without a user' && lets ? null : why ? found('unknown', `${name} ${why}`) : found('protected', `${name} (${relOf(file)})`);
       break;
