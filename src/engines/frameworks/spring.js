@@ -18,6 +18,7 @@ import { isKotlin, packageOf, sameMethod, splitArgs, typesOf } from './jvmSource
  */
 
 const SECURITY = /^(?:PreAuthorize|PostAuthorize|Secured|RolesAllowed|PermitAll|DenyAll|RequiresAuthentication|RequiresPermissions|RequiresRoles|RequiresUser|SaCheckLogin|SaCheckRole|SaCheckPermission)$/;
+const ASKS_CALLER = /\bSecurityContextHolder\b|\bSecurityUtils\b|\bgetAuthentication\s*\(|\bgetPrincipal\s*\(|\b\w*(?:[cC]urrent|[lL]ogin|[lL]ogged(?:In)?|[aA]uthenticated)\w*\b|\bprincipal\b|\bauthentication\b|\bauth\b|\bget\w*User\w*\s*\(\s*\)|\bStpUtil\b|\bSubject\b|\bgetAuthorities\b|\bhas(?:Role|Authority|Permission)\w*\s*\(/;
 const VERBS = 'GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS';
 const REPOSITORY = /^(?:Repository|CrudRepository|ListCrudRepository|PagingAndSortingRepository|ListPagingAndSortingRepository|JpaRepository|MongoRepository|CassandraRepository|Neo4jRepository|KeyValueRepository|ReactiveCrudRepository)$/;
 
@@ -93,10 +94,28 @@ export function scanSpring(files, ctx) {
     if (a.name === 'DenyAll') return 'restrict';
     const given = argsOf(file, a.args).get('value') || [];
     if (isExpression) {
-      const says = given.length ? spelSays(expression(file, given[0])) : null;
+      const says = given.length ? spelSays(expression(file, given[0]), beanSays) : null;
       return says === 'auth' ? (a.name === 'PostAuthorize' ? 'after' : 'restrict') : says === 'permit' ? 'permit' : 'unsure';
     }
     return given.flatMap(r => textsOf(file, ...r)).some(v => /^IS_AUTHENTICATED_ANONYMOUSLY$|ROLE_ANONYMOUS\b/.test(v || '')) ? 'permit' : 'restrict';
+  };
+  /** @perm.canEdit(#id): what the method of a bean of the project looks at; null for one that does not ask who is calling */
+  const beanSays = (bean, name, args) => {
+    const types = own.filter(f => getSkeleton(f).includes(name)).flatMap(typesOf).filter(t => t.annotations.some(a => argsOf(t.file, a.args).get('value')?.some(r => textOf(t.file, ...r) === bean)) || t.name[0].toLowerCase() + t.name.slice(1) === bean);
+    const methods = types.flatMap(t => lineage(t).flatMap(x => x.methods)).filter(m => m.name === name && m.body);
+    if (!methods.length) return 'auth'; // a bean of a library, or one that is made in a way that is not read here
+    const asks = (file, range, type, depth) => {
+      const text = getSkeleton(file).slice(...range);
+      if (ASKS_CALLER.test(text)) return true;
+      return depth < 3 && [...text.matchAll(/([A-Za-z_][\w.]*)\s*\(/g)].some(c => guards.callees(c[1], type, file).some(x => asks(x.file, guards.bodyRange(x), x.t, depth + 1)));
+    };
+    const given = /\b(?:authentication|principal)\b/.test(args);
+    return methods.some(m => {
+      const range = guards.bodyRange({ m, file: m.type.file });
+      const text = getSkeleton(m.type.file).slice(...range);
+      if (/^\s*(?:return\s+)?true\s*;?\s*$/.test(text)) return true;
+      return !asks(m.type.file, range, m.type, 0) && !(given && splitArgs(getSkeleton(m.type.file), ...m.params).some(p => { const n = /(\w+)\s*(?::[^,]*)?$/.exec(getSkeleton(m.type.file).slice(...p))?.[1]; return n && new RegExp(`\\b${n}\\b`).test(text); }));
+    }) ? null : 'auth';
   };
   const switches = (file) => { const m = moduleOf(relOf(file)); if (!switchMemo.has(m)) switchMemo.set(m, methodSecurityFor(project, relOf(file))); return switchMemo.get(m); };
   const switchMemo = new Map();
@@ -208,7 +227,7 @@ export function scanSpring(files, ctx) {
   const byDefault = defaultSecurity({ files, own, project, perModule, moduleOf, setting });
 
   /** `intercepted`: whether the interceptors of Spring MVC stand in front of it; not so for Actuator, Data REST and WebSocket. `served`: the path a request really has, when `path` is the name of a GraphQL operation. `known`: the path could be read. `security`: what the annotations say, with the place they stand at. */
-  const record = ({ file, at, method, path, known = true, security = null, where = 'method', name = '', doubt = null, served = path, framework = 'Spring', actuator = null, intercepted = true }) => {
+  const record = ({ file, at, method, path, known = true, security = null, where = 'method', name = '', doubt = null, served = path, framework = 'Spring', actuator = null, intercepted = true, inside = null }) => {
     const line = lineAt(getCode(file), at);
     // A method that only reads has done nothing yet when it is refused behind it
     const effective = security === 'after' && /^(?:GET|HEAD|QUERY)$/.test(method) ? 'restrict' : security;
@@ -221,11 +240,12 @@ export function scanSpring(files, ctx) {
       || (effective === 'after' ? { state: 'unknown', evidence: '@PostAuthorize refuses the caller when the method has already run' } : null)
       || (effective === 'unsure' ? { state: 'unknown', evidence: `the security annotation on the ${where} does not say that the caller has to be signed in` } : null)
       || (doubt ? { state: 'unknown', evidence: doubt } : null);
-    const auth = effective === 'restrict' ? 'protected' : by?.state || 'unprotected';
+    const itself = by?.state === 'protected' || effective === 'restrict' ? null : inside?.checked ? 'protected' : !by && inside?.doubt ? 'unknown' : null;
+    const auth = effective === 'restrict' ? 'protected' : itself || by?.state || 'unprotected';
     const full = served !== path ? path : joinUrl(basePath(file), path);
     ctx.routes?.push({
       method, path: full === '/' && name ? (path === '/' ? '/' : name) : full, line, framework, file: relOf(file), auth,
-      evidence: effective === 'restrict' ? `security annotation on ${where}` : by?.evidence || 'no security annotation'
+      evidence: effective === 'restrict' ? `security annotation on ${where}` : itself ? (itself === 'protected' ? 'the handler refuses callers who are not signed in' : 'the handler checks the caller, but not provably on every path') : by?.evidence || 'no security annotation'
     });
     if (actuator && auth === 'unprotected') {
       findings.push({
@@ -255,6 +275,33 @@ export function scanSpring(files, ctx) {
   };
 
   /* ── annotated controllers ── */
+
+  /** What a handler does itself: if (session.getAttribute("user") == null) return ResponseEntity.status(401).build(); */
+  const ownMemo = new Map();
+  const ownCheck = (method) => {
+    if (!method.body) return null;
+    if (!ownMemo.has(method)) ownMemo.set(method, readOwnCheck(method));
+    return ownMemo.get(method);
+  };
+  const readOwnCheck = (method) => {
+    const file = method.type.file;
+    const skel = getSkeleton(file);
+    const body = getCode(file).slice(...method.body);
+    // Where somebody signs in, 401 is the answer to a wrong password
+    if (!/\b40[13]\b|UNAUTHORIZED|FORBIDDEN|Unauthori[sz]ed|Forbidden|AccessDenied|redirect|\blog-?in\b/i.test(body) || /\b(?:authenticate|\w*[lL]ogin|signIn|matches|checkPassword|checkpw)\s*\(/.test(body)) return null;
+    const carried = [];
+    const found = [];
+    const requests = [];
+    for (const [a, b] of splitArgs(skel, ...method.params)) {
+      const text = skel.slice(a, b);
+      const name = isKotlin(file) ? /(\w+)\s*:/.exec(text.replace(/@\w+(?:\([^()]*\))?/g, ''))?.[1] : /(\w+)\s*$/.exec(text)?.[1];
+      if (!name) continue;
+      if (/\b(?:HttpServletRequest|ServerHttpRequest|ServerWebExchange|(?:Native)?WebRequest)\b/.test(text)) requests.push(name);
+      else if (/@AuthenticationPrincipal\b|@CurrentUser\b|\b(?:Principal|Authentication|OAuth2User|OidcUser|Jwt)\b/.test(text)) found.push(name);
+      else if (/@(?:RequestHeader|CookieValue)\b/.test(text) && /authori[sz]ation|token|api[-_]?key|session|jwt|secret/i.test(getCode(file).slice(a, b)) && !/csrf|xsrf|idempot/i.test(getCode(file).slice(a, b))) carried.push(name);
+    }
+    return guards.judge(file, guards.bodyRange({ m: method, file }), { handler: true, type: method.type, carried, found, requests });
+  };
 
   const prefixes = perModule((module) => {
     const out = [];
@@ -340,7 +387,7 @@ export function scanSpring(files, ctx) {
             at: mapped.v.type.file === file || method.type.file !== file ? a.at : method.at,
             method: verb, path, known: prefix.known && c.known && sub.known, name: method.name,
             security: onMethod === 'after' && onClass === 'restrict' ? onClass : onMethod || onClass,
-            where: onMethod ? 'method' : 'class',
+            where: onMethod ? 'method' : 'class', inside: ownCheck(method),
             doubt: !onMethod && onSub === 'restrict' ? 'the security annotation is on the class, and this method is inherited: older versions of Spring Security ignore it' : null
           });
         }

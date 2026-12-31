@@ -34,8 +34,13 @@ const ABOUT = /auth|login|sign|token|user|account|member|admin|claims|session|jw
 const CSRF = /csrf|xsrf/i;
 const REFUSES = /\b40[13]\b|\bUNAUTHORI[SZ]ED\b|\bFORBIDDEN\b|\bSC_(?:UNAUTHORIZED|FORBIDDEN)\b|\b(?:unauthori[sz]ed|forbidden)\s*\(|\w*(?:NotAuthori[sz]ed|Unauthori[sz]ed|Forbidden|NotAuthenticated|Unauthenticated|AccessDenied|AuthenticationException|AuthenticationFailed|AuthorizationException|NotLogin|AuthException|PermissionDenied|SecurityException)\w*/;
 const REDIRECT = /\b(?:sendRedirect|redirect|seeOther|temporaryRedirect|sendRedirectResponse)\s*\(/;
-const RAISING = /\b(?:parseClaimsJws|parseSignedClaims|parseSignedContent|verifyIdToken|parseClaimsJwt|checkLogin|checkRole|checkPermission)\s*\(|\b\w*(?:[vV]erifier|JWT)\w*(?:\([^()]*\))?(?:\s*\.\s*\w+\([^()]*\))*\s*\.\s*verify\s*\(/;
-const PRINCIPAL = /\bget(?:User)?Principal\s*\(\s*\)|\b(?:get)?(?:[cC]urrent|[lL]ogin|[lL]ogged(?:In)?|[aA]uthenticated)(?:User|Account|Member|Admin|Principal)\w*(?:\s*\(\s*\))?|\buserPrincipal\b|\bgetRemoteUser\s*\(|\bremoteUser\b|\bauthentication\b(?!\s*\()|\bgetAuthentication\s*\(\s*\)/;
+// return "redirect:/login", return "login": the name of a view
+const TO_LOGIN = /"redirect:|^\s*return\s+"[\w/.-]*(?:log|sign)-?_?in[\w/.-]*"/i;
+const RAISING = /\b(?:parseClaimsJws|parseSignedClaims|parseSignedContent|verifyIdToken|parseClaimsJwt|checkLogin|checkRole|checkPermission)\s*\(|\b\w*(?:[vV]erifier|JWT)\w*(?:\([^()]*\))?(?:\s*\.\s*\w+\((?:[^()]|\([^()]*\))*\))*\s*\.\s*verify\s*\(/;
+const PRINCIPAL = /\bget(?:User)?Principal\s*\(\s*\)|\b(?:get)?(?:[cC]urrent|[lL]ogin|[lL]ogged(?:In)?|[aA]uthenticated)(?:User|Account|Member|Admin|Principal)\w*(?:\s*\(\s*\))?|\buserPrincipal\b|\bgetRemoteUser\s*\(|\bremoteUser\b|\bauthentication\b(?!\s*\()|\bgetAuthentication\s*\(\s*\)|\b(?:User|Login|Auth|Account|Member|Session|Base)\w*(?:Holder|Context|ThreadLocal)\s*\.\s*get\w*\s*\(\s*\)/;
+// redisTemplate.opsForHash().entries("login:" + token), sessionStore.get(token)
+const STORE = /\b\w*(?:[rR]edis|[cC]ache|[sS]ession)\w*\s*\.[\s\S]*$/;
+const FROM_STORE = /^(?:get|entries|multiGet|hget|hgetAll|hGet|hGetAll|hasKey|exists|getIfPresent)$/;
 const ROLE = /\b(?:isUserInRole|hasRole|hasAnyRole|hasPermission|isCallerInRole|hasAuthority)\s*\(/;
 const PATH = /\b(?:getUriInfo\s*\(\s*\)|uriInfo)\s*\.\s*(?:getPath\s*\(\s*(?:true|false)?\s*\)|path\b)|\b\w+\s*\.\s*getUri\s*\(\s*\)\s*\.\s*get(?:Raw)?Path\s*\(\s*\)|\bgetRequestURI\s*\(\s*\)|\brequestURI\b|\bgetServletPath\s*\(\s*\)|\bservletPath\b|\b(?:request|req|ctx|context|exchange)\s*\.\s*(?:getPath\s*\(\s*\)|path\s*\(\s*\)|path\b|matchedPath\s*\(\s*\))/;
 const METHOD = /\b(?:getMethod(?:Name)?\s*\(\s*\)|(?:request|req|ctx|context|requestContext)\s*\.\s*method\b(?:\s*\(\s*\))?)/;
@@ -179,24 +184,26 @@ export function createJvmGuards(names) {
   const bodyRange = (x) => { const skel = getSkeleton(x.file); const [a, b] = x.m.body; return skel[a] === '{' ? [a + 1, b] : [a, b]; };
 
   const judge = (file, range, options = {}, depth = 0) => {
-    const { path = null, relative = path, method = null, passes = null, handler = false, carried = null, type = null, marks = null, requests = null, fact = null } = options;
-    const key = `${file.relative}:${range[0]}:${path}:${method}:${handler}:${options.key || ''}:${options.answers || ''}:${carried ? [...carried].join() : ''}`;
+    const { path = null, relative = path, method = null, passes = null, handler = false, carried = null, found = null, type = null, marks = null, requests = null, fact = null } = options;
+    const key = `${file.relative}:${range[0]}:${path}:${method}:${handler}:${options.key || ''}:${options.answers || ''}:${found ? 1 : ''}:${carried ? [...carried].join() : ''}`;
     if (memo.has(key)) return memo.get(key);
     memo.set(key, { checked: false, doubt: false, idle: false });
     const skel = getSkeleton(file);
     const code = getCode(file);
     const kotlin = isKotlin(file);
-    const st = { cred: new Set(carried || []), id: new Set(), paths: new Map(), verbs: new Set(), open: false, refused: false, doubt: false, presence: false, touched: false, undecided: false, held: false, asked: false, nil: new Set(), marks: new Map(), bools: new Map(), answers: new Set() };
+    const st = { cred: new Set(carried || []), id: new Set(found || []), paths: new Map(), verbs: new Set(), open: false, refused: false, doubt: false, presence: false, touched: false, undecided: false, held: false, asked: false, nil: new Set(), marks: new Map(), bools: new Map(), answers: new Set() };
     const text = (r) => skel.slice(...r);
     const has = (t, set) => set.size > 0 && [...t.matchAll(/(?<![\w.])[A-Za-z_]\w*/g)].some(m => set.has(m[0]));
     // A header against forged requests is not about who is calling
     const readsCredential = (r) => !/^\s*\w*\s*$/.test(text(r)) && /\b(?:getHeader\w*|headers?|getHeaders|getCookies?|cookies?|getFirst|getAuthorization|bearerAuth|basicAuthCredentials|cookieMap)\b/.test(text(r)) && (CSRF.test(code.slice(...r)) ? /authori[sz]ation/i : CREDENTIAL).test(code.slice(...r)) || /\bgetAuthorization\s*\(\s*\)/.test(text(r));
     const calls = (r) => [...text(r).matchAll(/([A-Za-z_][\w.]*)\s*\(/g)].map(m => { const open = r[0] + m.index + m[0].length - 1; const [o, c] = balancedRange(skel, open, r[1]); return { name: m[1].split('.').pop(), whole: chainOf(skel, r[0] + m.index) + m[1], args: [o + 1, c], at: r[0] + m.index }; });
+    // In a handler `loginUser` may be the one who is just signing in: there a name counts when it is a parameter that Spring fills
+    const isPrincipal = (t) => { const m = PRINCIPAL.exec(t); return Boolean(m) && (!found || /\(\s*\)?$/.test(m[0])); };
     const isIdentity = (r) => {
       const t = text(r).trim();
       if (/\bgetAttribute\s*\(/.test(t) && !/[=<>]/.test(t) && /auth/i.test(code.slice(...r).replace(/^[\s\S]*?getAttribute/, ''))) return true;
       if (/^[A-Za-z_]\w*(?:\s*\??\.\s*(?:get|orElse)\s*\(\s*(?:null)?\s*\))?$/.test(t) && st.id.has(t.match(/^\w+/)[0])) return true;
-      if (PRINCIPAL.test(t) && !/[=<>]/.test(t)) return true;
+      if (isPrincipal(t) && !/[=<>]/.test(t)) return true;
       return /\bgetAttribute\s*\(|\bsession\s*\.\s*get\s*\(|\bsessionAttribute\s*\(|\battribute\s*\(/.test(t) && /"[^"]*(?:user|account|member|admin|principal|login|uid)[^"]*"/i.test(code.slice(...r));
     };
     /** isValid(token), find(token): 'verify', 'lookup' or null */
@@ -205,7 +212,7 @@ export function createJvmGuards(names) {
         const w = words(c.name);
         if (w.some(x => UNRELATED.has(x)) && !w.some(x => IDENTITY.has(x) || x === 'token')) continue;
         const args = text(c.args);
-        const whole = splitArgs(skel, ...c.args).some(x => REQUEST.test(text(x)) || requests?.includes(text(x).trim()));
+        const whole = splitArgs(skel, ...c.args).some(x => (!found && REQUEST.test(text(x))) || requests?.includes(text(x).trim()));
         const given = whole || has(args, st.cred) || readsCredential(c.args) || (has(args, st.id) && !/^\s*$/.test(args));
         // token.equals(config.apiKey())
         if (/^(?:equals|equalsIgnoreCase|contentEquals)$/.test(c.name) && st.cred.has(c.whole.split('.')[0]) && /\w/.test(args) && !/^\s*"[^"]*"\s*$/.test(args) && !CSRF.test(code.slice(...c.args))) return 'verify';
@@ -216,6 +223,7 @@ export function createJvmGuards(names) {
         if (on && /^(?:is|has|can)[A-Z]/.test(c.name) && !/^is(?:Empty|Present|Blank|Null)$/.test(c.name)) return 'verify';
         // apiKeyAuthService.authenticate(), when it was made with the request
         if (!given && !(/^\s*$/.test(args) && w[0] === 'authenticate')) continue;
+        if (FROM_STORE.test(c.name) && STORE.test(skel.slice(Math.max(r[0], c.at - 200), c.at))) return /^(?:hasKey|exists)$/.test(c.name) ? 'verify' : 'lookup';
         if (w.some(x => SIGN_IN.has(x)) && !/^(?:is|has)[A-Z]/.test(c.name)) return 'lookup';
         if (/^(?:equals|isEqual|contentEquals|equalsIgnoreCase|matches|contains|containsKey)$/.test(c.name) || w.some(x => VERIFY.has(x) && (x[0] !== 'm' || has(args, st.cred)))) return 'verify';
         if (w.some(x => LOOKUP.has(x) || IDENTITY.has(x)) && w.some(x => IDENTITY.has(x) || x === 'token' || x === 'key')) return 'lookup';
@@ -369,7 +377,7 @@ export function createJvmGuards(names) {
     /* running */
     const statementsOf = (r) => jvmStatements(skel, ...r, kotlin);
     let turned = 0; // inside of a branch only for those who are not signed in: a redirect sends them away
-    const refusesText = (r) => (turned > 0 && REDIRECT.test(text(r))) || has(text(r), st.answers) || REFUSES.test(text(r)) || /\b40[13]\b/.test(code.slice(...r));
+    const refusesText = (r) => (turned > 0 && (REDIRECT.test(text(r)) || (handler && TO_LOGIN.test(code.slice(...r))))) || has(text(r), st.answers) || REFUSES.test(text(r)) || /\b40[13]\b/.test(code.slice(...r));
     const bind = (s) => {
       const m = /^(?:final\s+)?(?:(?:val|var)\s+(\w+)\s*(?::[^=]+)?|(?:[\w.]+(?:<[^=;]*>)?(?:\[\])?\s+)?(\w+))\s*=(?!=)\s*/.exec(text([s.at, s.end]));
       if (!m) return;
@@ -385,7 +393,7 @@ export function createJvmGuards(names) {
       st.cred.delete(name); st.id.delete(name); st.paths.delete(name); st.verbs.delete(name);
       if (what === 'method') st.verbs.add(name);
       else if (what) st.paths.set(name, what);
-      else if (isIdentity(r) || PRINCIPAL.test(text(r))) st.id.add(name);
+      else if (isIdentity(r) || isPrincipal(text(r))) st.id.add(name);
       else if (RAISING.test(text(r)) && has(text(r), st.cred)) st.id.add(name);
       else if (asks(r) || (/^new\s/.test(text(r)) && has(text(r), st.id)) || (/^(\w+)\s*\??\.\s*get/.test(text(r)) && st.id.has(text(r).match(/^\w+/)[0]))) st.id.add(name);
       else if (st.nil.has(name)) { st.nil.delete(name); if (readsCredential(r) || has(text(r), st.cred)) st.cred.add(name); }
@@ -437,6 +445,11 @@ export function createJvmGuards(names) {
         if (/doFilter/.test(passes.source) && splitArgs(skel, ...c.args).some(a => /^\w*[cC]hain$/.test(text(a)))) found = 'open';
       }
       return found;
+    };
+    /** abortWithUnauthorized(ctx): a method of the project that does nothing but refuse */
+    const aborts = (c, on) => {
+      const own = callees(c.whole, on, file);
+      return own.length > 0 && own.every(x => { const body = getSkeleton(x.file).slice(...bodyRange(x)); return /\babortWith\s*\(/.test(body) && REFUSES.test(body) && !/\b(?:if|switch|when|try|return)\b/.test(body); });
     };
     /** repo.purge(id): a call whose answer nobody wants is there for what it does; save() and delete() are, in any case. */
     const works = (r) => {
@@ -536,6 +549,7 @@ export function createJvmGuards(names) {
         if (over || passes?.test(t)) { st.open = true; return false; }
         if (kotlin && passes && /^Response\s*\(/.test(t) && refusesText(r)) { st.refused = true; continue; }
         if (/\b(?:abortWith|skipRemainingHandlers|halt)\s*\(/.test(t) && (said || refusesText(r))) return closed(false);
+        if (calls(r).some(c => aborts(c, type))) return closed(false);
         if (/\b(?:sendError|setStatus|setStatusCode|status|fail|setRawStatus|sendRedirect|redirect)\s*\(|\bstatus\s*=|\bsend\w*\s*\(/.test(t) && refusesText(r) && !passes?.test(t)) { said = true; if (passes) st.refused = true; continue; }
         if (raises(r)) { bind(s); return closed(); }
         if (handler && works(r)) st.worked = true;
