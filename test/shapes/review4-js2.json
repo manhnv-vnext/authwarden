@@ -2134,5 +2134,81 @@
     "result": [
       "GET /stats unknown"
     ]
+  },
+  {
+    "name": "js2: withUser() that reads the token in a choice and refuses",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/api/bills/route.ts": [
+        "import { withUser } from '@/lib/with-user'; export const GET = withUser(async (req, user) => Response.json(await bills(user.id)));"
+      ],
+      "lib/with-user.ts": [
+        "import { verifyToken } from './jwt';",
+        "export function withUser(handler) { return async function (req, ctx) { const header = req.headers.get('authorization'); const user = header ? await verifyToken(header.slice(7)) : null; if (!user) { return Response.json({ error: 'unauthorized' }, { status: 401 }); } return handler(req, user, ctx); }; }"
+      ]
+    },
+    "result": [
+      "GET /api/bills protected"
+    ]
+  },
+  {
+    "name": "js2: Server Action that asks validateRequest() for the user",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import { validateRequest } from '@/lib/lucia';",
+        "export async function rename(name: string) { const { user } = await validateRequest(); if (!user) { return { error: 'Not signed in' }; } await db.update(users).set({ name }).where(eq(users.id, user.id)); }"
+      ]
+    },
+    "result": [
+      "ACTION rename() protected"
+    ]
+  },
+  {
+    "name": "js2: withUser() that reads the token in a choice and never refuses",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/api/bills/route.ts": [
+        "import { withUser } from '@/lib/with-user'; export const GET = withUser(async (req, user) => Response.json(await bills(user?.id)));"
+      ],
+      "lib/with-user.ts": [
+        "import { verifyToken } from './jwt';",
+        "export function withUser(handler) { return async function (req, ctx) { const header = req.headers.get('authorization'); const user = header ? await verifyToken(header.slice(7)) : null; return handler(req, user, ctx); }; }"
+      ]
+    },
+    "result": [
+      "GET /api/bills unknown"
+    ]
+  },
+  {
+    "name": "js2: Server Action that compares the answer of validateRequest() itself",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{ \"name\": \"shape\" }"
+      ],
+      "app/actions.ts": [
+        "'use server';",
+        "import { validateRequest } from '@/lib/lucia';",
+        "export async function rename(id: string, name: string) { const result = await validateRequest(); if (!result) { return { error: 'Not signed in' }; } await db.update(users).set({ name }).where(eq(users.id, id)); }"
+      ],
+      "lib/lucia.ts": [
+        "export const validateRequest = async () => { const id = cookies().get('s')?.value ?? null; if (!id) return { user: null, session: null }; return await lucia.validateSession(id); };"
+      ]
+    },
+    "result": [
+      "ACTION rename() unknown",
+      "AUTH-004 HIGH LOW"
+    ]
   }
 ]

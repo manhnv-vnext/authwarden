@@ -175,6 +175,11 @@ function unconditional(skel) {
     }
     strip(k, skel[k] === '{' ? balancedRange(skel, k)[1] + 1 : expressionEnd(skel, k));
   }
+  // const user = header ? await verifyToken(header) : null
+  for (const m of skel.matchAll(/\?\s*(?:await\s+)?[A-Za-z_$][\w$.]*\s*\(/g)) {
+    const end = balancedRange(skel, m.index + m[0].length - 1)[1] + 1;
+    if (/^\s*:\s*(?:null|undefined|false)\b/.test(skel.slice(end, end + 40))) out = out.slice(0, m.index) + blank(out.slice(m.index, end)) + out.slice(end);
+  }
   return out;
 }
 
