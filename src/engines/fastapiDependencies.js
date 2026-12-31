@@ -632,6 +632,8 @@ export function createPyDependencies(files, extraAuth = null) {
     namedGuard,
     saysYes: bodies.saysYes,
     answersAnything: bodies.answersAnything,
+    /** The same for the def at a place */
+    isLoose: (file, index) => { const fn = scopes.functionAt(file, index); return Boolean(fn) && bodies.isLoose(file, fn, 0); },
     /** True when a name leads to a function or class of the project. */
     /** The functions a name leads to: [{ file, index }]. */
     functionsNamed: (file, name) => definitionsOf(file, name).filter(d => d?.index !== undefined),

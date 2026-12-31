@@ -1003,5 +1003,5 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     return given.length > 0 && !/\b(?:raise|abort)\b/.test(skeleton) && given.every(v => /^(?:True|[1-9]\d*|[rbfu]*(['"]).*\1|\{\s*['"].*\})(?:\s*,\s*(?:None|True|['"]\s*['"]))*$/.test(v));
   };
 
-  return { judge, judgeDefinition, withBody, judgeView, judgeStep, saysYes, answersAnything };
+  return { judge, judgeDefinition, withBody, judgeView, judgeStep, saysYes, answersAnything, isLoose };
 }

@@ -5875,12 +5875,178 @@
       "requirements.py": [
         "class IsAdmin:",
         "    def fulfill(self, user):",
-        "        return user.admin",
-        ""
+        "        return user.admin"
       ]
     },
     "result": [
       "POST /orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: ninja key that only has a length",
+    "want": "not protected",
+    "files": {
+      "manage.py": [
+        "import django"
+      ],
+      "proj/settings.py": [
+        "ROOT_URLCONF = 'proj.urls'"
+      ],
+      "proj/urls.py": [
+        "from django.urls import path",
+        "from proj.api import api",
+        "urlpatterns = [path('api/', api.urls)]"
+      ],
+      "proj/api.py": [
+        "import jwt",
+        "from django.conf import settings",
+        "from ninja import NinjaAPI",
+        "from ninja.security import APIKeyHeader, HttpBearer",
+        "from proj.models import Order",
+        "",
+        "class Auth(APIKeyHeader):",
+        "    def authenticate(self, request, key):",
+        "        if len(key) == 32:",
+        "            return key",
+        "",
+        "api = NinjaAPI()",
+        "",
+        "@api.post(\"/orders\", auth=Auth())",
+        "def create(request):",
+        "    Order.objects.create(x=1)",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: ninja key that is compared",
+    "want": "protected",
+    "files": {
+      "manage.py": [
+        "import django"
+      ],
+      "proj/settings.py": [
+        "ROOT_URLCONF = 'proj.urls'"
+      ],
+      "proj/urls.py": [
+        "from django.urls import path",
+        "from proj.api import api",
+        "urlpatterns = [path('api/', api.urls)]"
+      ],
+      "proj/api.py": [
+        "import jwt",
+        "from django.conf import settings",
+        "from ninja import NinjaAPI",
+        "from ninja.security import APIKeyHeader, HttpBearer",
+        "from proj.models import Order",
+        "",
+        "class Auth(APIKeyHeader):",
+        "    def authenticate(self, request, key):",
+        "        if len(key) == 32 and key == settings.API_KEY:",
+        "            return key",
+        "",
+        "api = NinjaAPI()",
+        "",
+        "@api.post(\"/orders\", auth=Auth())",
+        "def create(request):",
+        "    Order.objects.create(x=1)",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "review 3 py: ninja bearer that answers for a broken token",
+    "want": "not protected",
+    "files": {
+      "manage.py": [
+        "import django"
+      ],
+      "proj/settings.py": [
+        "ROOT_URLCONF = 'proj.urls'"
+      ],
+      "proj/urls.py": [
+        "from django.urls import path",
+        "from proj.api import api",
+        "urlpatterns = [path('api/', api.urls)]"
+      ],
+      "proj/api.py": [
+        "import jwt",
+        "from django.conf import settings",
+        "from ninja import NinjaAPI",
+        "from ninja.security import APIKeyHeader, HttpBearer",
+        "from proj.models import Order",
+        "",
+        "class Auth(HttpBearer):",
+        "    def authenticate(self, request, token):",
+        "        try:",
+        "            return jwt.decode(token, settings.SECRET_KEY, algorithms=[\"HS256\"])",
+        "        except jwt.PyJWTError:",
+        "            return {\"anonymous\": True}",
+        "",
+        "api = NinjaAPI()",
+        "",
+        "@api.post(\"/orders\", auth=Auth())",
+        "def create(request):",
+        "    Order.objects.create(x=1)",
+        "    return {}"
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "review 3 py: ninja bearer that has nothing for a broken token",
+    "want": "protected",
+    "files": {
+      "manage.py": [
+        "import django"
+      ],
+      "proj/settings.py": [
+        "ROOT_URLCONF = 'proj.urls'"
+      ],
+      "proj/urls.py": [
+        "from django.urls import path",
+        "from proj.api import api",
+        "urlpatterns = [path('api/', api.urls)]"
+      ],
+      "proj/api.py": [
+        "import jwt",
+        "from django.conf import settings",
+        "from ninja import NinjaAPI",
+        "from ninja.security import APIKeyHeader, HttpBearer",
+        "from proj.models import Order",
+        "",
+        "class Auth(HttpBearer):",
+        "    def authenticate(self, request, token):",
+        "        try:",
+        "            return jwt.decode(token, settings.SECRET_KEY, algorithms=[\"HS256\"])",
+        "        except jwt.PyJWTError:",
+        "            return None",
+        "",
+        "api = NinjaAPI()",
+        "",
+        "@api.post(\"/orders\", auth=Auth())",
+        "def create(request):",
+        "    Order.objects.create(x=1)",
+        "    return {}",
+        ""
+      ]
+    },
+    "result": [
+      "ANY /api/ unknown",
+      "POST /api/orders protected"
     ]
   }
 ]
