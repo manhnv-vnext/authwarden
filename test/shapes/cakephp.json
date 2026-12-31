@@ -1,0 +1,1209 @@
+[
+  {
+    "name": "no component",
+    "want": "unprotected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "the Authentication component",
+    "want": "protected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "        $this->loadComponent('Authentication.Authentication');",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "the action is named in allowUnauthenticated()",
+    "want": "unprotected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "        $this->loadComponent('Authentication.Authentication');",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function beforeFilter(EventInterface $event)",
+        "    {",
+        "        parent::beforeFilter($event);",
+        "        $this->Authentication->allowUnauthenticated(['add']);",
+        "    }",
+        "",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "another action is named in allowUnauthenticated()",
+    "want": "protected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "        $this->loadComponent('Authentication.Authentication');",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function beforeFilter(EventInterface $event)",
+        "    {",
+        "        parent::beforeFilter($event);",
+        "        $this->Authentication->allowUnauthenticated(['index']);",
+        "    }",
+        "",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "allowUnauthenticated() under a condition",
+    "want": "unknown",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "        $this->loadComponent('Authentication.Authentication');",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function beforeFilter(EventInterface $event)",
+        "    {",
+        "        parent::beforeFilter($event);",
+        "        if (Configure::read('Shop.open')) {",
+        "            $this->Authentication->allowUnauthenticated(['add']);",
+        "        }",
+        "    }",
+        "",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "a list that grows under a condition",
+    "want": "unknown",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "        $this->loadComponent('Authentication.Authentication');",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function beforeFilter(EventInterface $event)",
+        "    {",
+        "        parent::beforeFilter($event);",
+        "        $open = ['index'];",
+        "        if (Configure::read('Shop.open')) {",
+        "            $open[] = 'add';",
+        "        }",
+        "        $this->Authentication->allowUnauthenticated($open);",
+        "    }",
+        "",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "the component does not require an identity",
+    "want": "unprotected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "        $this->loadComponent('Authentication.Authentication', ['requireIdentity' => false]);",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "the component is loaded in a method of its own",
+    "want": "protected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "        $this->loadAuth();",
+        "    }",
+        "",
+        "    private function loadAuth(): void",
+        "    {",
+        "        $this->loadComponent('Authentication.Authentication');",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "initialize() without that of the parent",
+    "want": "unprotected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "        $this->loadComponent('Authentication.Authentication');",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        $this->viewBuilder()->setLayout('shop');",
+        "    }",
+        "",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "the Auth component of CakePHP 3",
+    "want": "protected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "        $this->loadComponent('Auth', ['loginAction' => ['controller' => 'Users', 'action' => 'login']]);",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Auth->allow() without names",
+    "want": "unprotected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "        $this->loadComponent('Auth');",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function beforeFilter(EventInterface $event)",
+        "    {",
+        "        parent::beforeFilter($event);",
+        "        $this->Auth->allow();",
+        "    }",
+        "",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "beforeFilter() sends visitors away",
+    "want": "protected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function beforeFilter(EventInterface $event)",
+        "    {",
+        "        parent::beforeFilter($event);",
+        "        if (!$this->request->getAttribute('identity')) {",
+        "            return $this->redirect('/login');",
+        "        }",
+        "    }",
+        "",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "beforeFilter() sends visitors away from another action",
+    "want": "unprotected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function beforeFilter(EventInterface $event)",
+        "    {",
+        "        parent::beforeFilter($event);",
+        "        if ($this->request->getParam('action') === 'delete' && !$this->request->getAttribute('identity')) {",
+        "            return $this->redirect('/login');",
+        "        }",
+        "    }",
+        "",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "the action asks for the identity",
+    "want": "protected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $user = $this->Authentication->getIdentity();",
+        "        if ($user === null) {",
+        "            throw new ForbiddenException();",
+        "        }",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "the action reads the identity and goes on",
+    "want": "unprotected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $user = $this->Authentication->getIdentity();",
+        "        if ($user) {",
+        "            $this->log('order by ' . $user->id);",
+        "        }",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "fallbacks of a prefix",
+    "want": "unprotected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->prefix('Admin', function (RouteBuilder $builder) {",
+        "        $builder->fallbacks();",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ],
+      "src/Controller/Admin/OrderItemsController.php": [
+        "<?php",
+        "namespace App\\Controller\\Admin;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "use App\\Controller\\AppController;",
+        "",
+        "class OrderItemsController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order-items/add unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "resources",
+    "want": "protected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->resources('Orders', ['only' => ['add']]);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "        $this->loadComponent('Authentication.Authentication');",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "a middleware of the scope",
+    "want": "protected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "use App\\Middleware\\StaffMiddleware;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->registerMiddleware('staff', new StaffMiddleware());",
+        "        $builder->applyMiddleware('staff');",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ],
+      "src/Middleware/StaffMiddleware.php": [
+        "<?php",
+        "namespace App\\Middleware;",
+        "",
+        "use Cake\\Http\\Exception\\UnauthorizedException;",
+        "use Psr\\Http\\Message\\ResponseInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "use Psr\\Http\\Server\\MiddlewareInterface;",
+        "use Psr\\Http\\Server\\RequestHandlerInterface;",
+        "",
+        "class StaffMiddleware implements MiddlewareInterface",
+        "{",
+        "    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface",
+        "    {",
+        "        if (!$request->getAttribute('identity')) {",
+        "            throw new UnauthorizedException();",
+        "        }",
+        "        return $handler->handle($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "a middleware of the scope that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "config/routes.php": [
+        "<?php",
+        "use Cake\\Routing\\RouteBuilder;",
+        "use App\\Middleware\\StaffMiddleware;",
+        "",
+        "return static function (RouteBuilder $routes) {",
+        "    $routes->scope('/', function (RouteBuilder $builder) {",
+        "        $builder->registerMiddleware('staff', new StaffMiddleware());",
+        "        $builder->applyMiddleware('staff');",
+        "        $builder->connect('/orders', ['controller' => 'Orders', 'action' => 'add'])->setMethods(['POST']);",
+        "    });",
+        "};"
+      ],
+      "src/Controller/AppController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Controller\\Controller;",
+        "",
+        "class AppController extends Controller",
+        "{",
+        "    public function initialize(): void",
+        "    {",
+        "        parent::initialize();",
+        "    }",
+        "}"
+      ],
+      "src/Controller/OrdersController.php": [
+        "<?php",
+        "namespace App\\Controller;",
+        "",
+        "use Cake\\Http\\Exception\\ForbiddenException;",
+        "use Cake\\Event\\EventInterface;",
+        "",
+        "class OrdersController extends AppController",
+        "{",
+        "    public function add()",
+        "    {",
+        "        $order = $this->Orders->newEntity($this->request->getData());",
+        "        $this->Orders->save($order);",
+        "        return $this->redirect(['action' => 'index']);",
+        "    }",
+        "}"
+      ],
+      "src/Middleware/StaffMiddleware.php": [
+        "<?php",
+        "namespace App\\Middleware;",
+        "",
+        "use Cake\\Http\\Exception\\UnauthorizedException;",
+        "use Psr\\Http\\Message\\ResponseInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "use Psr\\Http\\Server\\MiddlewareInterface;",
+        "use Psr\\Http\\Server\\RequestHandlerInterface;",
+        "",
+        "class StaffMiddleware implements MiddlewareInterface",
+        "{",
+        "    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface",
+        "    {",
+        "        $request = $request->withAttribute('staff', true);",
+        "        return $handler->handle($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "CakePHP 2: the Auth component",
+    "want": "protected",
+    "files": {
+      "app/Config/routes.php": [
+        "<?php",
+        "CakePlugin::routes();",
+        "require CAKE . 'Config' . DS . 'routes.php';"
+      ],
+      "app/Controller/AppController.php": [
+        "<?php",
+        "App::uses('Controller', 'Controller');",
+        "",
+        "class AppController extends Controller {",
+        "    public $components = array('Session', 'Auth' => array('authenticate' => array('Form')));",
+        "}"
+      ],
+      "app/Controller/OrdersController.php": [
+        "<?php",
+        "App::uses('AppController', 'Controller');",
+        "",
+        "class OrdersController extends AppController {",
+        "    public function add() {",
+        "        $this->Order->save($this->request->data);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/add protected"
+    ]
+  },
+  {
+    "name": "CakePHP 2: the Auth component, the action is allowed",
+    "want": "unprotected",
+    "files": {
+      "app/Config/routes.php": [
+        "<?php",
+        "CakePlugin::routes();",
+        "require CAKE . 'Config' . DS . 'routes.php';"
+      ],
+      "app/Controller/AppController.php": [
+        "<?php",
+        "App::uses('Controller', 'Controller');",
+        "",
+        "class AppController extends Controller {",
+        "    public $components = array('Session', 'Auth' => array('authenticate' => array('Form')));",
+        "}"
+      ],
+      "app/Controller/OrdersController.php": [
+        "<?php",
+        "App::uses('AppController', 'Controller');",
+        "",
+        "class OrdersController extends AppController {",
+        "    public function beforeFilter() {",
+        "        parent::beforeFilter();",
+        "        $this->Auth->allow('index', 'add');",
+        "    }",
+        "",
+        "    public function add() {",
+        "        $this->Order->save($this->request->data);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/add unprotected"
+    ]
+  },
+  {
+    "name": "CakePHP 2: no component",
+    "want": "unprotected",
+    "files": {
+      "app/Config/routes.php": [
+        "<?php",
+        "CakePlugin::routes();",
+        "require CAKE . 'Config' . DS . 'routes.php';"
+      ],
+      "app/Controller/AppController.php": [
+        "<?php",
+        "App::uses('Controller', 'Controller');",
+        "",
+        "class AppController extends Controller {",
+        "    public $components = array('Session');",
+        "}"
+      ],
+      "app/Controller/OrdersController.php": [
+        "<?php",
+        "App::uses('AppController', 'Controller');",
+        "",
+        "class OrdersController extends AppController {",
+        "    public function add() {",
+        "        $this->Order->save($this->request->data);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/add unprotected"
+    ]
+  }
+]

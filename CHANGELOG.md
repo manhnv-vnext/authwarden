@@ -5,6 +5,7 @@
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
 ### Added
+- CakePHP 2 to 5: scopes, prefixes, plugins, resources and fallbacks, judged by the Auth and Authentication components.
 - Yii 2 controllers and REST rules, and the access rules of HumHub and Craft CMS.
 - Convex functions and HTTP actions, Firebase Functions (both generations) and Supabase Edge Functions.
 - oRPC procedures, those of a contract included, and the routes that only serve the router.

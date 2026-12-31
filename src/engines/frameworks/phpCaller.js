@@ -48,10 +48,11 @@ const WP_WRITES = /^(?:(?:add|update|delete)_(?:option|site_option|network_optio
 
 /**
  * plain: PSR-7 requests, PSR-15 handlers and CodeIgniter objects are known by their names
+ * cake: the components and the session of CakePHP controllers
  * yii: Yii::$app, its user, and what a Yii controller has
  * wordpress: { filters(name) } when the code runs in WordPress: the functions the project adds to a filter, null when they cannot be told
  */
-export function createPhpCaller(php, { extraAuth = null, granted = null, wordpress = null, plain = false, yii = false } = {}) {
+export function createPhpCaller(php, { extraAuth = null, granted = null, wordpress = null, plain = false, yii = false, cake = false } = {}) {
   let policies = null;
   /** update(?User $user, ...): a policy or gate that also answers for guests */
   const allowsGuests = (ability) => {
@@ -405,6 +406,9 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
 
   const property = (e, st) => {
     if (yii && e.name && e.obj.name === 'this' && e.obj.k === 'var' && !st.vars.get(`this->${e.name}`)) { const v = yiiProperty(e.name.toLowerCase(), {}, true, st); if (v) return v; }
+    if (cake && e.obj.name === 'this' && /^Auth(?:entication)?$/.test(e.name || '')) return { truth: true, type: 'cakeauth' };
+    if (cake && e.obj.name === 'this' && e.name === 'Session') return { truth: true, type: 'session' };
+    if (cake && e.name === 'action' && st.route?.action && value(e.obj, st).type === 'request') return { truth: true, known: true, v: st.route.action, action: true };
     if (plain && e.name === 'session') return { truth: true, type: 'session' };
     if (plain && e.name === 'request' && e.obj.name === 'this') return REQUEST;
     if (e.obj.k === 'var' && e.obj.name === 'this') {
@@ -649,6 +653,8 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
   const requestCall = (name, e, args, st, v) => {
     const low = name.toLowerCase();
     if (low === 'user') return st.signedIn ? THING : NOBODY;
+    if (cake && low === 'getattribute' && textOfArg(e.args, 0) === 'identity') return st.signedIn ? THING : NOBODY;
+    if (cake && low === 'getparam' && textOfArg(e.args, 0) === 'action' && st.route?.action) return { truth: true, known: true, v: st.route.action, action: true };
     if (plain && low === 'getattribute') return IDENTITY.test(textOfArg(e.args, 0) || '') ? NOBODY : CHOICE;
     if (plain && low === 'withattribute') return v;
     if (/^hasvalid\w*signature/.test(low)) return NO;
@@ -694,6 +700,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       if (found.method) return ownMethod({ ...found, as: st.cls }, args, st, e);
       if (yii && found.outside && /^craft\\/.test(found.outside) && /^require(?:login|admin|permission|authorization|elevatedsession|cprequest)$/.test(low) && low !== 'requirecprequest') return stop(st, 'throw');
       if (yii && /^(?:redirect|gohome|goback|refresh)$/.test(low)) return LATER;
+      if (cake && low === 'redirect') return LATER;
       if (yii) { const v = yiiProperty(low, {}, true, st); if (v) return v; }
       if (plain && /^fail/.test(low)) return /^fail(?:unauthorized|forbidden)$/.test(low) ? REFUSAL : LATER;
       const symfony = symfonyCall(low, e, st);
@@ -722,8 +729,10 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       case 'guard': return guardCall(name, args, st, e);
       case 'gate': return gateCall(name, e, st);
       case 'symfony': return symfonyCall(low, e, st) || CHOICE;
-      case 'session': return /^(?:get|has|exists|pull|missing)$/.test(low) && IDENTITY.test(textOfArg(e.args, 0) || '') ? (low === 'missing' ? YES : NOBODY) : CHOICE;
+      case 'session': if (cake && /^(?:read|check)$/.test(low)) return IDENTITY.test(textOfArg(e.args, 0) || '') ? NOBODY : CHOICE; return /^(?:get|has|exists|pull|missing)$/.test(low) && IDENTITY.test(textOfArg(e.args, 0) || '') ? (low === 'missing' ? YES : NOBODY) : CHOICE;
       case 'response': { const status = e.args.map(x => statusOf(x.e)).find(x => x >= 400); return /^redirect/.test(low) ? LATER : status ? answer(status) : THING; }
+      case 'cakeauth': return /^(?:user|getidentity|getidentitydata)$/.test(low) ? (st.signedIn ? THING : NOBODY) : low === 'setuser' || low === 'setidentity' ? (args[0]?.nul || (st.signedIn = true), CHOICE) : low === 'getresult' ? { truth: true, type: 'cakeresult' } : CHOICE;
+      case 'cakeresult': return low === 'isvalid' ? NO : CHOICE;
       case 'redirect': return LATER;
       case 'next': return THING;
       case 'query': return query(o, name, e, args, st);
@@ -790,6 +799,7 @@ export function createPhpCaller(php, { extraAuth = null, granted = null, wordpre
       case 'Request': return requestCall(name, e, args, st, REQUEST);
       case 'Session': return /^(?:get|has|pull)$/.test(low) && IDENTITY.test(textOfArg(e.args, 0) || '') ? NOBODY : CHOICE;
       case 'Config': case 'Setting': return SETTING;
+      case 'Configure': if (cake) return SETTING; break;
       case 'URL': return /signature/i.test(low) ? NO : THING;
       case 'Hash': return low === 'check' ? NO : THING;
       case 'Crypt': return low.startsWith('decrypt') && args[0]?.sent ? stop(st, 'throw') : THING;

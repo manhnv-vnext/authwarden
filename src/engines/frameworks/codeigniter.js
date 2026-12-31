@@ -121,7 +121,7 @@ export function scanCodeigniter(files, ctx) {
   };
   for (const file of usable) {
     const code = getCode(file) || '';
-    if (!REGISTERS.test(code) || /\bIlluminate\\/.test(code)) continue;
+    if (!REGISTERS.test(code) || /\b(?:Illuminate|Cake)\\/.test(code)) continue;
     values.walk(php.statements(file), { file, cls: null, vars: new Map() }, visitor(root, 0));
     // service('auth')->routes($routes); a class that is handed the collection
     for (const c of [...php.classes.values()].flat().filter(c => c.file === file)) {
