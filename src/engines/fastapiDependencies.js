@@ -130,6 +130,9 @@ const SECURITY_SCHEME = /^(?:[\w.]+\.)?(?:HTTPBearer|OAuth2PasswordBearer|OAuth2
 const DEPENDENCY_VALUE = /^(?:[\w.]+\.)?(?:Annotated\s*\[|(?:Depends|Security)\s*\()/;
 // cast(Callable[..., Any], get_user) is get_user
 const CAST = /\b(?:(?:typing|t)\s*\.\s*)?cast\s*\(\s*[^()]*,\s*([A-Za-z_][\w.]*)\s*\)/g;
+// me: CurrentUser = Depends(): FastAPI makes a CurrentUser
+const BY_TYPE = /:\s*([A-Za-z_][\w.]*)\s*=\s*(?:\w+\.)*Depends\s*\(\s*\)/g;
+const BY_ANNOTATION = /\bAnnotated\s*\[\s*([A-Za-z_][\w.]*)\s*,\s*(?:\w+\.)*Depends\s*\(\s*\)\s*\]/g;
 // Annotated[Platform, needs_scope("read")], me=needs_scope("read"): counts when the function returns Depends(...)
 const MARKER_CALL = /^([A-Za-z_][\w.]*)\s*\(/;
 const DEPENDENCY_LIST = /^[[(]\s*(?:[\w.]+\.)?(?:Depends|Security)\s*\(/;
@@ -396,6 +399,14 @@ export function createPyDependencies(files, extraAuth = null) {
     return lets.get(key);
   };
   const doubtful = (file, name) => DOTTED_NAME.test(name) && (isReplaced(name) || letsSomeIn(file, name));
+  /** A guard that is written in the project counts for what it does; only the name of one from elsewhere has to be believed. */
+  const isWritten = (file, name) => {
+    const defs = DOTTED_NAME.test(name) ? definitionsOf(file, name) : [];
+    return defs.length > 0 && defs.every(d => d && (d.index !== undefined || d.cls || d.value || d.made));
+  };
+
+  /** def get_current_user(): ...: not written yet, or written out elsewhere */
+  const isSketch = (file, fn) => /^\s*(?:("{3}|'{3})[\s\S]*?\1\s*)?\.\.\.\s*$/.test(getSkeleton(file).slice(...fn.body));
 
   /** True when an alias such as TokenDep is known to accept anonymous callers, whatever its name says. */
   const isOpenAlias = (file, name) => {
@@ -409,7 +420,7 @@ export function createPyDependencies(files, extraAuth = null) {
   };
 
   const scopes = createPyScopes(files, { definitionsOf, importsOf, modulesOf, isAuthName: (name) => pyDependencyIsAuth(name) || Boolean(extraAuth?.test(name)) });
-  const bodies = createPyBodies({ resolve: scopes.lookup, member: scopes.member, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide, extraAuth, setLoosely: (name) => setLoosely(name) });
+  const bodies = createPyBodies({ resolve: scopes.lookup, member: scopes.member, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide, extraAuth, setLoosely: (name) => setLoosely(name), isAuthName: pyDependencyIsAuth });
   /** request.state.user = find(token) or ANONYMOUS: there is one for everybody */
   let states = null;
   const setLoosely = (name) => {
@@ -422,10 +433,10 @@ export function createPyDependencies(files, extraAuth = null) {
    * [{ name }] for Depends(name), [{ name, args }] for Depends(factory(args)).
    */
   const askedBy = (file, source, kind) => {
-    const text = source.replace(CAST, '$1');
+    const text = source.replace(CAST, '$1').replace(BY_TYPE, ': $1 = Depends($1)').replace(BY_ANNOTATION, 'Annotated[$1, Depends($1)]');
     const open = schemesIn(file, text);
-    const less = new Set([...open, ...[...text.matchAll(DEPENDS_ON)].map(m => m[1]).filter(n => doubtful(file, n))]);
-    if (pyHasAuth(text, less, (alias) => isOpenAlias(file, alias)) || (extraAuth && extraAuth.test(text))) return { direct: true, follow: [] };
+    const less = new Set([...open, ...[...text.matchAll(DEPENDS_ON)].map(m => m[1]).filter(n => doubtful(file, n) || isWritten(file, n)), ...[...text.matchAll(DEPENDS_ON_CALL)].map(m => m[1]).filter(n => isWritten(file, n))]);
+    if (pyHasAuth(text, less, (alias) => isOpenAlias(file, alias) || isWritten(file, alias)) || (extraAuth && extraAuth.test(text))) return { direct: true, follow: [] };
     const called = new Set([...text.matchAll(DEPENDS_ON)].map(m => m[1]));
     const found = dependencyNames(text, kind);
     const names = new Set([...called, ...found.filter(n => typeof n === 'string')]);
@@ -459,7 +470,9 @@ export function createPyDependencies(files, extraAuth = null) {
           graph.set(next.key, { key: next.key, file: null, needsUser: false, doubt: null, asks: [], usedBy: [] });
           continue;
         }
-        const defs = next.args === undefined ? scopes.lookup(next.file, next.name, next.at, next.frame)
+        // Depends(CurrentUser), a class: what its __init__ does
+        const made = (d) => (d?.cls && next.called && d.cls.index !== undefined && scopes.methodOf(d.file, d.cls.index, '__init__', d.frame || null)) || d;
+        const defs = next.args === undefined ? scopes.lookup(next.file, next.name, next.at, next.frame).map(made)
           : next.marker && !scopes.returnsDepends(next.file, next.name, next.at, next.frame) ? []
           : scopes.returnedBy(next.file, next.name, next.args, next.at, next.frame);
         const first = defs.find(d => d?.file);
@@ -481,7 +494,8 @@ export function createPyDependencies(files, extraAuth = null) {
           todo.push(...places);
           const fn = d.index === undefined ? null : scopes.functionAt(d.file, d.index);
           const body = fn && !readsOptional(next.name) ? bodies.judge(d.file, fn, null, 0, d) : null;
-          if (body?.doubt) node.doubt = node.doubt || `${next.name}()`;
+          if (body && !body.checked && (body.doubt || (pyDependencyIsAuth(next.name) && !refusesNobody(d)))) node.doubt = node.doubt || `${next.name}()`;
+          if (fn && pyDependencyIsAuth(next.name) && (isSketch(d.file, fn) || bodies.leavesIt(d.file, fn))) return { direct: true, keys: [] };
           return { direct: Boolean(body?.checked), keys: places.map(p => p.key) };
         });
         node.asks = asks;
