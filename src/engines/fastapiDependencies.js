@@ -421,7 +421,10 @@ export function createPyDependencies(files, extraAuth = null) {
   };
 
   const scopes = createPyScopes(files, { definitionsOf, importsOf, modulesOf, isAuthName: (name) => pyDependencyIsAuth(name) || Boolean(extraAuth?.test(name)) });
-  const bodies = createPyBodies({ resolve: scopes.lookup, member: scopes.member, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide, extraAuth, setLoosely: (name) => setLoosely(name), isAuthName: pyDependencyIsAuth, isSetValue: (name) => isSetValue(name) });
+  /** The names of all async functions: to ask who `db` is in db.get() takes long, and most calls are told apart by this */
+  let asyncNames = null;
+  const coroutines = () => asyncNames ||= new Set(files.filter(f => f.ext === '.py').flatMap(f => [...getSkeleton(f).matchAll(/\basync[ \t]+def[ \t]+(\w+)/g)].map(m => m[1])));
+  const bodies = createPyBodies({ resolve: scopes.lookup, member: scopes.member, functionAt: scopes.functionAt, functionsOf: scopes.functionsOf, inheritedBy: scopes.inheritedBy, decide: createPyOptions(files, scopes).decide, extraAuth, setLoosely: (name) => setLoosely(name), isAuthName: pyDependencyIsAuth, isSetValue: (name) => isSetValue(name), someAsync: (name) => coroutines().has(name) });
   /** True when a setting has a value wherever the project writes it: a text, or os.environ["KEY"], which fails without one. Not os.getenv("KEY"). */
   const settings = new Map();
   const isSetValue = (name) => {

@@ -152,7 +152,7 @@ const mentions = (text, names) => names.size > 0 && [...text.matchAll(/(?<![\w.]
  * to, inheritedBy(file, at, name) the method that super().name() calls there, decide(file, cond, at, from)
  * whether a condition on the options of a guard holds.
  */
-export function createPyBodies({ resolve, member, functionAt, functionsOf, inheritedBy, decide, extraAuth = null, setLoosely = () => false, isAuthName = () => false, isSetValue = () => false }) {
+export function createPyBodies({ resolve, member, functionAt, functionsOf, inheritedBy, decide, extraAuth = null, setLoosely = () => false, isAuthName = () => false, isSetValue = () => false, someAsync = () => true }) {
   const memo = new Map();
   const decorators = new WeakMap(); // function -> Map(way it is used -> verdict)
 
@@ -736,10 +736,11 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     if (!last) return null;
     const name = last.callee;
     if (/(?:^|\.)decode$/.test(name) && !mentions(last.args, st.cred) && !headerOf(last.args, st)) return null; // bytes to text
-    if (!/^await\b/.test(bare(text)) && isAsync(name, st)) return null; // a coroutine is always truthy
-    if (extraAuth?.test(name)) return 'verify';
+    const waits = /^await\b/.test(bare(text));
+    const verdict = (says) => !waits && isAsync(name, st) ? null : says; // a coroutine is always truthy
+    if (extraAuth?.test(name)) return verdict('verify');
     // flask_allows: Permission(CanBanUser, identity=current_user) is true when the signed-in user may
-    if ((st.view || st.flask) && PERMITS.test(`${name}(${last.args}`) && !resolve(st.file, name, st.at).some(d => d?.index !== undefined)) return 'verify';
+    if ((st.view || st.flask) && PERMITS.test(`${name}(${last.args}`) && !resolve(st.file, name, st.at).some(d => d?.index !== undefined)) return verdict('verify');
     if (hasWord(name, UNRELATED) || calls.some(c => hasWord(c.callee, UNVERIFIED))) return null;
     const args = calls.map(c => c.args).join(' , ');
     if (GUEST.test(args)) return null; // get_user(request, default=GUEST) finds somebody for every caller
@@ -756,6 +757,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
       return null;
     }
     if (onlyRequest && !hasWord(name, IDENTITY)) return null;
+    if (!verdict(true)) return null;
     if (onlyRequest && SENT_DATA.test(args)) { st.doubt = true; return null; } // find_user(request.json["id"]): anybody can write that
     if (answersAnything(st.file, name, st.at)) { st.doubt = true; return null; }
     if (hasWord(name, VERIFY)) return 'verify';
@@ -806,7 +808,7 @@ export function createPyBodies({ resolve, member, functionAt, functionsOf, inher
     if (/(?<![\w.])(?:self|cls|request|g|session)\s*\.|\[|\bin\b(?!\s*['"(])|\byield\b/.test(text.replace(/\bfor\b[^:\n]*/g, ''))) return false;
     return !text.split(/\band\b|\bor\b|\n|:/).some(p => /[^=!<>]==[^=]|!=/.test(p) && !/\blen\s*\(|(?:==|!=)\s*(?:\d|['"]|None|True|False)|\.\s*count\s*\(/.test(p));
   };
-  const isAsync = (callee, st) => callee !== ')' && (member(st.file, callee, st.at) || resolve(st.file, callee, st.at)).some(d => d?.index !== undefined && functionAt(d.file, d.index)?.async);
+  const isAsync = (callee, st) => callee !== ')' && someAsync(callee.split('.').pop()) && (member(st.file, callee, st.at) || resolve(st.file, callee, st.at)).some(d => d?.index !== undefined && functionAt(d.file, d.index)?.async);
   /** request.headers.get("Idempotency-Key"): the names stand in the code, not in the skeleton */
   const otherHeader = (st) => {
     const keys = headerNames(st);
