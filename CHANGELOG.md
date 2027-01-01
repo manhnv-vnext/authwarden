@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.23.0
 
 Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
 
