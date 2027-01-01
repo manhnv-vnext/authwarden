@@ -223,8 +223,17 @@ function readRegion(code0, skel0, found, add, go = false) {
   // requireRole('admin'), @Roles(Role.Admin), role_required("staff")
   for (const m of plain.matchAll(/(?<![\w$])((?:[A-Za-z_$][\w$]*\s*(?:\.|::|->)\s*)*[A-Za-z_$][\w$]*)\s*\(/g)) {
     const name = m[1].replace(/\s+/g, '').split(/\.|::|->/).pop();
-    if (UNRELATED.test(name) || /^(?:PreAuthorize|PostAuthorize)$/.test(name)) continue;
+    if (UNRELATED.test(name)) continue;
+    if (/^(?:PreAuthorize|PostAuthorize)$/.test(name)) {
+      if (/^\s*[A-Za-z_]/.test(plain.slice(m.index + m[0].length))) found.unread.add(name); // @PreAuthorize(Access.ADMIN)
+      continue;
+    }
     const kind = /^(?:Secured|RolesAllowed)$/.test(name) ? 'role' : kindOf(name);
+    if (!kind) {
+      const args = code.slice(m.index + m[0].length, balancedRange(plain, m.index + m[0].length - 1, plain.length)[1]);
+      const given = args.length < 200 ? [...args.matchAll(/(['"])([\w:.-]+)\1/g)].map(x => x[2].replace(/^ROLE_/, '')) : [];
+      if (given.length) found.calls.set(name, new Set([...(found.calls.get(name) || []), ...given, ...given.map(v => v.toLowerCase())]));
+    }
     if (!kind || (kind === 'scope' && !/^(?:require|need|check|has|verify|ensure|with|jwt)\w*scope|^scopes?$|scopes?_?(?:required|guard|check)/i.test(name))) continue;
     const open = m.index + m[0].length - 1;
     const [, close] = balancedRange(plain, open, plain.length);
@@ -269,7 +278,7 @@ export function attachRequirements(routes, filesByRel) {
   const memo = new Map();
   const once = (key, read) => {
     if (!memo.has(key)) {
-      try { memo.set(key, read()); } catch { memo.set(key, { list: [], names: new Set(), unread: new Set() }); }
+      try { memo.set(key, read()); } catch { memo.set(key, { list: [], names: new Set(), unread: new Set(), calls: new Map() }); }
     }
     return memo.get(key);
   };
@@ -277,17 +286,19 @@ export function attachRequirements(routes, filesByRel) {
     const alone = !route.behind; // what the engine has read in front of the route is not looked for here
     const behind = route.behind || [];
     delete route.behind;
+    const { asks } = route; // what Django's view asks for, which stands in another file than the route
+    delete route.asks;
     if (route.auth === 'unprotected') continue;
     const file = filesByRel.get(route.file);
     if (!file || !getLines(file).length) continue;
     const own = once(`${route.file}:${route.line}${file.ext === '.py' ? ` ${route.method}` : ''}`, () => readRegions(file, regionsOf(file, route.line, route.method, alone)));
     const readAt = (r) => once(`${r.file.relative}:${r.from}-${r.to}`, () => readRegions(r.file, [[r.from, r.to]]));
     const read = [own, ...behind.filter(r => !r.unsure).map(readAt)];
-    const list = route.framework === 'Django' ? djangoRequirements(route.evidence) : [...new Set(read.flatMap(r => r.list))].sort();
+    const list = route.framework === 'Django' ? [...new Set([...djangoRequirements(route.evidence), ...asks?.list || []])].sort() : [...new Set(read.flatMap(r => r.list))].sort();
     if (list.length) route.requires = list;
     // For `authwarden gate`, in no report: the words around the route, among them its guards, and what a router
     // asks for that may stand in front of it
-    Object.defineProperties(route, { names: { value: read.map(r => r.names) }, unread: { value: read.flatMap(r => [...r.unread]) }, perhaps: { value: behind.filter(r => r.unsure).flatMap(r => readAt(r).list) } });
+    Object.defineProperties(route, { names: { value: [...read.map(r => r.names), ...(asks ? [new Set([...asks.unread, ...asks.list.length ? DJANGO_ASKS : []])] : [])] }, unread: { value: [...read.flatMap(r => [...r.unread]), ...asks?.unread || []] }, calls: { value: read.flatMap(r => [...r.calls]) }, perhaps: { value: behind.filter(r => r.unsure).flatMap(r => readAt(r).list) } });
   }
 }
 
@@ -317,6 +328,7 @@ export function askedForMany(file) {
   return out;
 }
 
+const DJANGO_ASKS = ['permission_required', 'user_passes_test'];
 /** Django routes stand in urls.py, away from what guards them: the evidence names it. */
 function djangoRequirements(evidence = '') {
   const name = (evidence.match(/^(\w+) in (?:permission_classes|get_permissions|DEFAULT_PERMISSION_CLASSES|@)/) || [])[1];
@@ -344,7 +356,7 @@ function readRegions(file, regions) {
     if (oneOf) out.add(`${kind}:${clean.join('|')}`);
     else for (const v of clean) out.add(`${kind}:${v}`);
   };
-  const found = { names: new Set(), unread: new Set() };
+  const found = { names: new Set(), unread: new Set(), calls: new Map() };
   for (const [from, to] of regions) readRegion(code.slice(from, to), skel.slice(from, to), found, add, file.ext === '.go');
   // const managers = [requireAuth, requireRole('manager')]: the name is used on the route
   for (const name of found.names) {
@@ -358,7 +370,7 @@ function readRegions(file, regions) {
     const to = balancedRange(skel, from + first, skel.length)[1] + 1;
     // A function, or a router made with options, is not a list of guards
     if (to - from > 600 || /=>|\bfunction\b|Router|express|FastAPI|require\s*\(/.test(skel.slice(from, to))) continue;
-    readRegion(code.slice(from, to), skel.slice(from, to), { names: new Set(), unread: found.unread }, add, file.ext === '.go');
+    readRegion(code.slice(from, to), skel.slice(from, to), { ...found, names: new Set() }, add, file.ext === '.go');
   }
   return { list: [...out].sort(), ...found };
 }

@@ -1617,7 +1617,7 @@ export function scanDjango(files, ctx = {}) {
         for (const c of classHierarchy(resolved.def)) for (const b of classBases(c)) if (GENERIC_METHODS[b.last]) handlerMethods.push(...GENERIC_METHODS[b.last].filter(m => !handlerMethods.includes(m)));
         const methods = dictKeys.length ? dictKeys : handlerMethods;
         const verdict = judgeClass(resolved.def, methods);
-        return { ...verdict, methods, viewName: resolved.def.name };
+        return { ...verdict, methods, viewName: resolved.def.name, asks: asksOf(resolved.def, true) };
       }
       if (resolved.kind === 'external') {
         const last = resolved.dotted.split('.').pop();
@@ -1653,7 +1653,7 @@ export function scanDjango(files, ctx = {}) {
         const fnInfo = infoOf(resolved.def.rel);
         const loginNotRequired = resolved.def.decorators.some(d => effectiveLast(d.name.split('.'), fnInfo) === 'login_not_required');
         const middlewareExempt = resolved.def.decorators.some(d => effectiveLast(d.name.split('.'), fnInfo) === 'api_view');
-        return { ...verdict, methods, viewName: resolved.def.name, loginNotRequired, middlewareExempt };
+        return { ...verdict, methods, viewName: resolved.def.name, loginNotRequired, middlewareExempt, asks: asksOf(resolved.def) };
       }
       if (resolved.kind === 'class') {
         // A class referenced without as_view() is not a callable view; judge it anyway, cautiously.
@@ -1667,6 +1667,41 @@ export function scanDjango(files, ctx = {}) {
     }
 
     return { auth: 'unknown', evidence: 'view expression could not be read', methods: [], viewName: code.slice(0, 60), unresolved: true };
+  };
+
+  /** What Django's own decorators and PermissionRequiredMixin ask of the caller beyond signing in: { list, unread } */
+  const asksOf = (def, isClass = false) => {
+    const list = [];
+    const unread = [];
+    const read = (name, argsCode, argsSkel) => {
+      if (name === 'staff_member_required') list.push('role:staff');
+      else if (name === 'permission_required') {
+        const first = argsSkel.search(/,(?![^([]*[)\]])|$/);
+        const named = stringLiterals(argsCode.slice(0, first));
+        if (named.length) list.push(...named.map(v => `permission:${v}`)); else unread.push(name);
+      } else if (name === 'user_passes_test') {
+        const before = list.length;
+        if (/\bis_superuser\b/.test(argsSkel)) list.push('role:superuser');
+        else if (/\bis_staff\b/.test(argsSkel)) list.push('role:staff');
+        for (const m of argsCode.matchAll(/\bhas_perm\s*\(\s*['"]([^'"]+)['"]/g)) list.push(`permission:${m[1]}`);
+        if (list.length === before && !/\bis_authenticated\b/.test(argsSkel)) unread.push(name);
+      }
+    };
+    for (const d of def.decorators || []) {
+      if (isOfProject(resolveChain(d.name.split('.'), infoOf(def.rel)))) continue;
+      const last = effectiveLast(d.name.split('.'), infoOf(def.rel));
+      if (last !== 'method_decorator') { read(last, d.argsCode, d.argsSkel); continue; }
+      const inner = d.argsSkel.match(/^\s*(?:\w+\.)*(\w+)\s*(\()?/);
+      if (!inner) continue;
+      const [open, close] = inner[2] ? balancedRange(d.argsSkel, inner[0].length - 1, d.argsSkel.length) : [0, 0];
+      read(inner[1], d.argsCode.slice(open + 1, close), d.argsSkel.slice(open + 1, close));
+    }
+    if (isClass && classHierarchy(def).some(c => classBases(c).some(b => b.last === 'PermissionRequiredMixin'))) {
+      const attr = classHierarchy(def).map(c => classAttr(c, 'permission_required')).find(Boolean);
+      const named = attr ? stringLiterals(attr.code) : [];
+      if (named.length) list.push(...named.map(v => `permission:${v}`)); else unread.push('permission_required');
+    }
+    return { list: [...new Set(list)].sort(), unread };
   };
 
   const recorded = new Set();
@@ -1685,7 +1720,7 @@ export function scanDjango(files, ctx = {}) {
       if (Array.isArray(ctx.routes)) {
         ctx.routes.push({
           method, path: route.path, line, framework: 'Django', file: info.rel,
-          auth: verdict.auth, evidence: verdict.evidence
+          auth: verdict.auth, evidence: verdict.evidence, ...(route.asks ? { asks: route.asks } : {})
         });
       }
     }

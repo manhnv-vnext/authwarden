@@ -257,3 +257,58 @@ test('names from the code start no command of GitHub', { skip: process.platform 
   assert.match(out, /stop-commands/);
   assert.doesNotMatch(out, /^\s*::(?!error file|warning file)|##\[/m);
 });
+
+test('a FastAPI guard that leaves asking to another dependency', () => {
+  const head = 'from fastapi import Depends, FastAPI, Header, HTTPException, Request\napp = FastAPI()\n';
+  const route = '@app.delete("/items/{id}")\ndef rm(id: int, user=Depends(current_user)):\n    db.rm(id)\n';
+  const asks = (name) => `def ${name}(authorization: str = Header(None)):\n    user = jwt.decode(authorization, KEY, algorithms=["HS256"])\n    if not user:\n        raise HTTPException(status_code=401)\n    return user\n`;
+  const before = { 'main.py': head + asks('current_user') + route };
+  const relies = (params) => ({ 'main.py': `${head}${asks('claims')}def current_user(${params}):\n    return user\n${route}` });
+  looks(gate(before, relies('user=Depends(claims)')), /current_user refuses nobody itself any more/);
+  // The role is asked for in the dependency itself, and nothing else has changed
+  const admin = (check) => ({ 'main.py': `${head}${asks('current_user')}def admin(user=Depends(current_user)):\n${check}    return user\n${route.replace('current_user', 'admin')}` });
+  blocks(gate(admin('    if not user.boss:\n        raise HTTPException(status_code=403)\n'), admin('')), /admin turns nobody away/);
+});
+
+test('an error handed to next() and CORS headers', () => {
+  const app = { 'app.js': "const app = require('express')();\nconst { requireAuth } = require('./auth');\napp.delete('/x/:id', requireAuth, remove);\n" };
+  const auth = (body) => ({ ...app, 'auth.js': `const { NO_SESSION } = require('./errors');\nexports.requireAuth = (req, res, next) => {\n${body}\n};\n` });
+  const before = auth('  if (!req.user) return res.status(401).end();\n  next();');
+  for (const body of ['  if (!req.user) return next(NO_SESSION);\n  next();', '  next(req.user ? undefined : NO_SESSION);']) assert.equal(gate(before, auth(body))[0], 0);
+  for (const body of ['  next();', '  next(null);', '  next(undefined);']) blocks(gate(before, auth(body)), /turns nobody away|lost its check/);
+  const cors = (body) => ({ 'app.js': `const app = require('express')();\nconst { allowCors } = require('./cors');\napp.post('/contact', allowCors, send);\n`, 'cors.js': `exports.allowCors = (req, res, next) => {\n${body}  next();\n};\n` });
+  assert.equal(gate(cors("  res.header('Access-Control-Allow-Credentials', 'true');\n"), cors('  req.cors = true;\n'))[0], 0);
+});
+
+test('an emptied guard that is made for a role', () => {
+  for (const [open, close] of [['(role) => (req, res, next) => {', '};'], ['role => (req, res, next) => {', '};'], ['(role) =>\n  (req, res, next) => {', '};'], ['(role) => { return (req, res, next) => {', '}; };']]) {
+    const files = (check) => ({
+      'auth.js': `exports.requireAuth = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };\nexports.requireRole = ${open}\n${check}  next();\n${close}\n`,
+      'app.js': "const app = require('express')();\nconst { requireAuth, requireRole } = require('./auth');\napp.delete('/users/:id', requireAuth, requireRole('admin'), remove);\n"
+    });
+    blocks(gate(files('  if (req.user.role !== role) return res.status(403).end();\n'), files('')), /requireRole turns nobody away/);
+  }
+});
+
+test('what a Django view asks for', () => {
+  const site = (view) => ({
+    'manage.py': '', 'site/settings.py': "ROOT_URLCONF = 'site.urls'\n",
+    'site/urls.py': 'from django.urls import path\nfrom app import views\nurlpatterns = [path("users/<int:pk>/", views.remove)]\n',
+    'app/views.py': `from django.contrib.auth.decorators import login_required, permission_required, user_passes_test\nfrom django.contrib.admin.views.decorators import staff_member_required\n${view}def remove(request, pk):\n    User.objects.filter(pk=pk).delete()\n`
+  });
+  const login = site('@login_required\n');
+  blocks(gate(site("@permission_required('auth.delete_user', raise_exception=True)\n"), login), /no longer asks for permission:auth\.delete_user/);
+  blocks(gate(site("@login_required\n@permission_required('auth.delete_user')\n"), login), /no longer asks for permission:auth\.delete_user/);
+  blocks(gate(site('@staff_member_required\n'), login), /no longer asks for role:staff/);
+  blocks(gate(site('@user_passes_test(lambda u: u.is_superuser)\n'), login), /no longer asks for role:superuser/);
+  passes(gate(login, site("@permission_required('auth.delete_user')\n")));
+  looks(gate(site("@permission_required('auth.delete_user')\n"), site('@permission_required(DELETE_USER)\n')), /what permission_required\(\) asks for now could not be read/);
+});
+
+test('a role that is handed to another decorator', () => {
+  const ctl = (deco) => ({ 'src/users.controller.ts': `import { Controller, Delete, UseGuards } from '@nestjs/common';\nimport { AuthGuard } from '@nestjs/passport';\nimport { Auth } from './auth.decorator';\n@Controller('admin')\nexport class UsersController {\n  ${deco}\n  @Delete(':id')\n  remove() { return this.users.remove(); }\n}\n`,
+    'src/auth.decorator.ts': "import { applyDecorators, UseGuards } from '@nestjs/common';\nimport { AuthGuard } from '@nestjs/passport';\nexport const Auth = (...roles) => applyDecorators(Roles(...roles), UseGuards(AuthGuard('jwt'), RolesGuard));\n" });
+  const before = ctl("@UseGuards(AuthGuard('jwt'), RolesGuard)\n  @Roles('admin')");
+  looks(gate(before, ctl("@Auth('admin')")), /which is handed to Auth\(\) now/);
+  blocks(gate(before, ctl("@UseGuards(AuthGuard('jwt'), RolesGuard)")), /no longer asks for role:admin/);
+});

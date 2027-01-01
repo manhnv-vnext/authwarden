@@ -68,6 +68,10 @@ export function judgeChange(before, after, { emptied = () => [], renamed, asked 
   for (const g of emptied(guarded, faded.map(d => guarded.find(isAt(d))).filter(Boolean))) {
     faded = faded.filter(d => !g.routes.some(isAt(d)));
     if (g.accepted) { acceptedCount++; continue; }
+    if (g.relies) {
+      look.push({ file: g.file, line: g.line, what: `${g.name} refuses nobody itself any more`, why: 'its routes still have a check in front of them, in another dependency' });
+      continue;
+    }
     block({ file: g.file, line: g.line, what: `${g.name} turns nobody away any more`, why: `it is in front of ${g.routes.length} route${g.routes.length > 1 ? 's' : ''}, such as ${g.routes[0].method} ${g.routes[0].path}` });
   }
   for (const d of changes) {
@@ -82,6 +86,13 @@ export function judgeChange(before, after, { emptied = () => [], renamed, asked 
     if (lost.length && !lostRequirements(lost, elsewhere).length) {
       const places = lost.flatMap(r => asked.now.get(r) || []);
       look.push({ file: d.file, line: d.line, what: `${d.method} ${d.path}`, why: `it does not ask for ${lost.join(', ')} itself any more. ${places.length ? `${placeOfAll(places)} asks for it now` : 'Something in front of it may'}; whether that covers this route could not be told` });
+      continue;
+    }
+    // @Roles('admin') that has become @Auth('admin')
+    const old = before.routes.find(r => r.method === d.method && String(r.requires) === String(d.before.requires) && r.path === d.path);
+    const other = lost.length && route?.calls ? [...route.calls].find(([name, values]) => !old?.names?.some(n => n.has(name)) && lost.every(r => r.slice(r.indexOf(':') + 1).split('|').every(v => values.has(v)))) : null;
+    if (other) {
+      look.push({ file: d.file, line: d.line, what: `${d.method} ${d.path}`, why: `it asked for ${lost.join(', ')} before, which is handed to ${other[0]}() now; what that does could not be read` });
       continue;
     }
     // requireRole('admin') that has become requireRole(ADMIN): the same guard, and what it asks for was not read
