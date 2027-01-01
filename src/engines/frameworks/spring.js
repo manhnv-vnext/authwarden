@@ -18,7 +18,7 @@ import { isKotlin, packageOf, sameMethod, splitArgs, typesOf } from './jvmSource
  */
 
 const SECURITY = /^(?:PreAuthorize|PostAuthorize|Secured|RolesAllowed|PermitAll|DenyAll|RequiresAuthentication|RequiresPermissions|RequiresRoles|RequiresUser|SaCheckLogin|SaCheckRole|SaCheckPermission)$/;
-const ASKS_CALLER = /\bSecurityContextHolder\b|\bSecurityUtils\b|\bgetAuthentication\s*\(|\bgetPrincipal\s*\(|\b\w*(?:[cC]urrent|[lL]ogin|[lL]ogged(?:In)?|[aA]uthenticated)\w*\b|\bprincipal\b|\bauthentication\b|\bauth\b|\bget\w*User\w*\s*\(\s*\)|\bStpUtil\b|\bSubject\b|\bgetAuthorities\b|\bhas(?:Role|Authority|Permission)\w*\s*\(/;
+const ASKS_CALLER = /\b(?:me|whoAmI)\s*\(\s*\)|\bSecurityContextHolder\b|\bSecurityUtils\b|\bgetAuthentication\s*\(|\bgetPrincipal\s*\(|\b\w*(?:[cC]urrent|[lL]ogin|[lL]ogged(?:In)?|[aA]uthenticated)\w*\b|\bprincipal\b|\bauthentication\b|\bauth\b|\bget\w*User\w*\s*\(\s*\)|\bStpUtil\b|\bSubject\b|\bgetAuthorities\b|\bhas(?:Role|Authority|Permission)\w*\s*\(/;
 const VERBS = 'GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS';
 const REPOSITORY = /^(?:Repository|CrudRepository|ListCrudRepository|PagingAndSortingRepository|ListPagingAndSortingRepository|JpaRepository|MongoRepository|CassandraRepository|Neo4jRepository|KeyValueRepository|ReactiveCrudRepository)$/;
 

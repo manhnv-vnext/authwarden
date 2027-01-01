@@ -714,6 +714,26 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     return names.textsOf(file, from, to);
   };
 
+  /** The parameters of a function that have nothing in them in this call: left out, [], false, or { required = false } = {}. */
+  const emptyIn = (home, fn, file, args) => {
+    const [there, here] = [getSkeleton(home), getSkeleton(file)];
+    const isEmpty = (text) => /^(?:false|null|undefined|0|\[\s*\])$/.test(text.trim());
+    return argsOf(there, fn.params[0]).flatMap(([a, b], i) => {
+      const text = there.slice(a, b);
+      const arg = args[i] && here.slice(...args[i]).trim();
+      if (text.startsWith('...')) return arg === undefined ? [text.slice(3).match(/^[\w$]*/)[0]] : [];
+      if (text[0] !== '{') return isEmpty(arg ?? (/=(?![=>])([\s\S]*)$/.exec(text)?.[1] || 'undefined')) ? [text.match(/^[\w$]*/)[0]] : [];
+      if (arg !== undefined && arg[0] !== '{') return [];
+      const set = arg ? propertiesOf(here, getCode(file), args[i][0]) : [];
+      if (set.some(p => p.key === '...')) return [];
+      return argsOf(there, a).flatMap(([x, y]) => {
+        const [, key, name = key, preset = 'undefined'] = /^([\w$]+)\s*(?::\s*([\w$]+))?\s*(?:=\s*([\s\S]*))?$/.exec(there.slice(x, y)) || [];
+        const own = set.find(p => p.key === key);
+        return key && isEmpty(own ? (own.method ? '' : here.slice(own.from, own.to)) : preset) ? [name] : [];
+      });
+    }).filter(Boolean);
+  };
+
   /** Judges the expression in [from, to): a function, a name, a call that makes a middleware, or a list of them. */
   const expression = (file, from, to, depth = 0, more = []) => {
     const skel = getSkeleton(file);
@@ -818,11 +838,9 @@ export function createJsGuards(project, { packages = () => null, identities = ca
             const inner = all(args.filter(([a]) => functionAt(skel, a)).map(([a, b]) => expression(file, a, b, depth + 1, more)));
             if (inner.state !== 'open') return inner;
           }
-          // requireAuth(false), of a function that checks `if (required && !req.user)`; requireRole() of requireRole(...roles)
+          // requireAuth(false), of a function that checks `if (required && !req.user)`; requireRole() of requireRole(roles = [])
           const made = verdict.state === 'checked' ? (value.method ? methodAt : functionAt)(getSkeleton(value.file), value.from) : null;
-          const params = made ? paramsOf(getSkeleton(value.file), made) : [];
-          const off = verdict.state === 'checked' ? args.flatMap(([a, b], i) => /^(?:false|null|undefined|0)$/.test(skel.slice(a, b).trim()) ? [i] : []) : [];
-          switchedOff = [...off.map(i => params[i]), ...(params.at(-1)?.startsWith('...') && args.length < params.length ? [params.at(-1).slice(3)] : [])].filter(Boolean);
+          switchedOff = made && open !== -1 ? emptyIn(value.file, made, file, args) : [];
           if (switchedOff.length) {
             const other = middlewareFunction(value.file, made, depth + 1, more);
             switchedOff = [];
@@ -842,7 +860,11 @@ export function createJsGuards(project, { packages = () => null, identities = ca
       // auth.requireAuth, of module.exports = {} without that name: the name is all there is
       const bound = names.bindingsOf(file).get(first);
       const asked = members.length ? callee : /^(?:\*|default)?$/.test(bound?.exported || '') ? null : first;
-      const home = bound && asked && !names.valueOf(file, asked, from) && /\bmodule\s*\.\s*exports\s*=\s*\{/.test(getSkeleton(bound.file)) ? null : bound;
+      const value = bound && asked ? names.valueOf(file, asked, from) : null;
+      // exports.requireAuth = ClerkExpressRequireAuth(): a package made it
+      const maker = value && /^([A-Za-z_$][\w$]*)[\w$.]*\s*\(/.exec(getSkeleton(value.file).slice(value.from, value.to))?.[1];
+      const packed = maker && names.packagesOf(value.file).has(maker) && !names.bindingsOf(value.file).has(maker);
+      const home = packed || (bound && asked && !value && /\bmodule\s*\.\s*exports\s*=\s*\{/.test(getSkeleton(bound.file))) ? null : bound;
       if (home) return { state: 'partly', doubted: true, where: relOf(home.file), unless: unlessPaths(own), why: `what ${callee} does could not be read in ${relOf(home.file)}` };
       return { state: 'checked', unless: unlessPaths(own), byName: true };
     }
@@ -1047,12 +1069,19 @@ export function createJsGuards(project, { packages = () => null, identities = ca
     const callee = /^\s*([A-Za-z_$][\w$.]*)\s*\(/.exec(skel.slice(from, from + 200));
     const value = callee && names.valueOf(file, callee[1], from);
     const there = value && getSkeleton(value.file);
-    const outer = value && (value.method ? methodAt : functionAt)(there, value.from);
+    const handedBack = (fn) => {
+      const back = there[fn.from] === '{' ? /\breturn\s+(?=async\b|function\b|\()/.exec(there.slice(fn.from, fn.to)) : null;
+      return functionAt(there, back ? fn.from + back.index + back[0].length : fn.from);
+    };
+    let outer = value && (value.method ? methodAt : functionAt)(there, value.from);
+    let open = callee ? from + callee[0].length - 1 : -1;
+    // withRole('admin')(fn)
+    const second = outer ? skipSpace(skel, closeOf(skel, open) + 1) : -1;
+    if (skel[second] === '(') { outer = handedBack(outer); open = second; }
     if (!outer) return false;
     const params = paramsOf(there, outer);
-    const at = argsOf(skel, from + callee[0].length - 1).findLastIndex(([a, b]) => functionAt(skel, a) || /^[\w$.]+$/.test(skel.slice(a, b).trim()));
-    const back = there[outer.from] === '{' ? /\breturn\s+(?=async\b|function\b|\()/.exec(there.slice(outer.from, outer.to)) : null;
-    const inner = functionAt(there, back ? outer.from + back.index + back[0].length : outer.from);
+    const at = argsOf(skel, open).findLastIndex(([a, b]) => functionAt(skel, a) || /^[\w$.]+$/.test(skel.slice(a, b).trim()));
+    const inner = handedBack(outer);
     if (!inner || !/^[\w$]+$/.test(params[at] || '')) return false;
     return Boolean(wayAround({
       file: value.file, skel: there.slice(inner.from, inner.to + 1), code: getCode(value.file).slice(inner.from, inner.to + 1), base: inner.from, project,

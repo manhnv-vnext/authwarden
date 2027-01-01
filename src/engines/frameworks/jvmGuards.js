@@ -31,7 +31,8 @@ const UNRELATED = setOf('csrf xsrf captcha origin host ip rate limit locale vers
 const CREDENTIAL = /authori[sz]ation|token|api[-_]?key|cookie|session|secret|bearer|signature|jwt|credential/i;
 const UNRELATED_WORD = /[\w-]*(?:csrf|xsrf|captcha|bucket|idempot)[\w-]*/gi;
 const ABOUT = /auth|login|sign|token|user|account|member|admin|claims|session|jwt|principal|permission|role|credential|api_?key/i;
-const CSRF = /csrf|xsrf/i;
+// So is a token that a form is sent with only once, or the answer to a picture
+const CSRF = /csrf|xsrf|captcha|submit|repeat|idempot/i;
 const REFUSES = /\b40[13]\b|\bUNAUTHORI[SZ]ED\b|\bFORBIDDEN\b|\bSC_(?:UNAUTHORIZED|FORBIDDEN)\b|\b(?:unauthori[sz]ed|forbidden)\s*\(|\w*(?:NotAuthori[sz]ed|Unauthori[sz]ed|Forbidden|NotAuthenticated|Unauthenticated|AccessDenied|AuthenticationException|AuthenticationFailed|AuthorizationException|NotLogin|AuthException|PermissionDenied|SecurityException)\w*/;
 const REDIRECT = /\b(?:sendRedirect|redirect|seeOther|temporaryRedirect|sendRedirectResponse)\s*\(/;
 // return "redirect:/login", return "login": the name of a view
@@ -223,7 +224,7 @@ export function createJvmGuards(names) {
         if (on && /^(?:is|has|can)[A-Z]/.test(c.name) && !/^is(?:Empty|Present|Blank|Null)$/.test(c.name)) return 'verify';
         // apiKeyAuthService.authenticate(), when it was made with the request
         if (!given && !(/^\s*$/.test(args) && w[0] === 'authenticate')) continue;
-        if (FROM_STORE.test(c.name) && STORE.test(skel.slice(Math.max(r[0], c.at - 200), c.at))) return /^(?:hasKey|exists)$/.test(c.name) ? 'verify' : 'lookup';
+        if (FROM_STORE.test(c.name) && !CSRF.test(code.slice(...c.args)) && STORE.test(skel.slice(Math.max(r[0], c.at - 200), c.at))) return /^(?:hasKey|exists)$/.test(c.name) ? 'verify' : 'lookup';
         if (w.some(x => SIGN_IN.has(x)) && !/^(?:is|has)[A-Z]/.test(c.name)) return 'lookup';
         if (/^(?:equals|isEqual|contentEquals|equalsIgnoreCase|matches|contains|containsKey)$/.test(c.name) || w.some(x => VERIFY.has(x) && (x[0] !== 'm' || has(args, st.cred)))) return 'verify';
         if (w.some(x => LOOKUP.has(x) || IDENTITY.has(x)) && w.some(x => IDENTITY.has(x) || x === 'token' || x === 'key')) return 'lookup';

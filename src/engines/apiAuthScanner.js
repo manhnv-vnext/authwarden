@@ -1241,7 +1241,7 @@ export function scanApiAuth(file, ctx = {}) {
         g.receiver === receiver && g.index < expMatch.index &&
         g.scope[0] < expMatch.index && expMatch.index < g.scope[1] &&
         guardCovers(g, localPath) &&
-        !(g.unless && (g.unless.unresolved || (g.unless.methods || []).includes(method) || (g.unless.starts || []).some(s => localPath.startsWith(s) || routePath.startsWith(s)) || g.unless.paths.some(p => p.toLowerCase() === localPath.toLowerCase() || p.toLowerCase() === routePath.toLowerCase()))));
+        !(g.unless && (g.unless.unresolved || (g.unless.methods || []).includes(method) || (g.unless.starts || []).some(s => localPath.toLowerCase().startsWith(s) || routePath.toLowerCase().startsWith(s)) || g.unless.paths.some(p => p.toLowerCase() === localPath.toLowerCase() || p.toLowerCase() === routePath.toLowerCase()))));
 
       let inBody = false;
       forget();

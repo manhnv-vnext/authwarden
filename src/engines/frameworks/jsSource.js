@@ -475,6 +475,10 @@ function readNames(project) {
     const bound = read(file).bindings.get(name);
     if (bound && bound.exported !== '*') return declaration(bound.file, bound.exported, Infinity, depth + 1);
     if (bound) return null;
+    // export const { requireAuth } = new AuthMiddleware();
+    const taken = new RegExp(`\\b(?:const|let|var)\\s*\\{(?:[^{}=:]*,)?\\s*${escapeRe(name)}\\s*(?:,[^{}=]*)?\\}\\s*=\\s*new\\s+([A-Za-z_$][\\w$]*)`).exec(skel);
+    const method = taken && ownClass(file, skel, taken[1]) && classMember(file, taken[1], name);
+    if (method) return method;
     // export { a as name } from './x', export * from './x', module.exports = { name }
     for (const m of code.matchAll(/\bexport\s*\{([^}]*)\}(?:\s*from\s*['"]([^'"]+)['"])?/g)) {
       for (const part of m[1].split(',')) {
@@ -497,6 +501,16 @@ function readNames(project) {
       const id = skel.slice(from).match(/^([A-Za-z_$][\w$]*)[ \t]*(?:;|$|\r?\n(?!\s*[.?([]))/);
       const kept = id && id[1] !== name && !/^(?:module|exports)$/.test(id[1]) && new RegExp(`\\b(?:const|let|var)\\s+${escapeRe(id[1])}(?![\\w$])`).test(skel) ? findValue(file, `${id[1]}.${name}`, Infinity) : null;
       if (kept) return kept;
+      // module.exports = new AuthMiddleware();   module.exports = AuthMiddleware;
+      const cls = skel.slice(from).match(/^(?:new\s+([A-Za-z_$][\w$]*)\s*(?:\(|;|$)|([A-Za-z_$][\w$]*)\s*(?:;|$|\n))/);
+      const member = cls && ownClass(file, skel, cls[1] || cls[2]) && classMember(file, cls[1] || cls[2], name);
+      if (member) return member;
+      // module.exports = (users) => ({ requireAuth: ... }), for require('./auth')(users).requireAuth
+      const maker = id ? declaration(file, id[1], Infinity, depth + 1) : { file, from };
+      const fn = maker && maker.file === file ? functionAt(skel, maker.from) : null;
+      const back = fn && (skel[fn.from] === '{' ? [...skel.slice(fn.from, fn.to).matchAll(/\breturn\s*(?=\{)/g)].pop() : /^\s*\(\s*(?=\{)/.exec(skel.slice(fn.from, fn.to)));
+      const made = back ? property(skel, code, fn.from + back.index + back[0].length, name) : null;
+      if (made) return { file, from: made.from, to: made.to, name, method: made.method };
       const p = skel[from] === '{' ? property(skel, code, from, name) : null;
       if (p && !p.method) {
         const loaded = code.slice(p.from, p.to).match(/^require\s*\(\s*['"]([^'"]+)['"]\s*\)\s*$/);
@@ -517,6 +531,7 @@ function readNames(project) {
     return null;
   };
 
+  const ownClass = (file, skel, name) => bindingsNamed(file, skel, name).some(m => /^class\b/.test(m[0]));
   /** A method `name(...) {}` or property `name = async () => {}` of a class. */
   const classMember = (file, className, member) => {
     const decl = declaration(file, className);

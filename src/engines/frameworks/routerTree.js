@@ -99,7 +99,7 @@ export function stateOf(path, method, guards, handler, { file, base = '' } = {})
     if (g.unless) {
       const { paths, starts = [], methods = [], unresolved } = g.unless;
       const local = base && path.startsWith(base) ? path.slice(base.length) || '/' : path;
-      if (methods.includes(method) || paths.some(p => p.toLowerCase() === path.toLowerCase() || p.toLowerCase() === local.toLowerCase()) || starts.some(s => path.startsWith(s) || local.startsWith(s))) continue;
+      if (methods.includes(method) || paths.some(p => p.toLowerCase() === path.toLowerCase() || p.toLowerCase() === local.toLowerCase()) || starts.some(s => path.toLowerCase().startsWith(s) || local.toLowerCase().startsWith(s))) continue;
       if (unresolved) applies = null;
     }
     const where = `${g.label || 'middleware'}${g.file && file && g.file !== file ? ` (${relOf(g.file)}:${g.line})` : g.line ? ` at line ${g.line}` : ''}`;

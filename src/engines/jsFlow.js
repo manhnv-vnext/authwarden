@@ -31,6 +31,11 @@ const CALLER_PART = /^(?:(?:is|has|get)_?)?(?:(?:current|auth|authed|authenticat
 const IDENTITY_PART = /^(?:(?:is|has|get)_?)?(?:(?:current|auth|authed|authenticated|logged_?in|signed_?in|session|request|acting|jwt|token|db|verified|valid|remote|api)_?)?(?:user|auth|account|member|principal|identity|viewer|caller|actor|accountability|claims|jwt|permissions?|abilit(?:y|ies)|roles?|scopes?|admin|staff|credentials?|uid|decoded(?:token)?|token_?(?:data|info|payload)|logged_?in|signed_?in|authenticated|authorized|authorised|passport)(?:_?(?:id|name|info|data|context|ctx|email|type|record|row|doc|object|obj|result))?$/i;
 const CREDENTIAL_PART = /auth|token|jwt|api_?key|access_?key|^x_?key$|secret|signature|credential|sess|^sid$|bearer|password/i;
 const NOT_AN_IDENTITY = /csrf|xsrf|captcha|origin|host|tenant|nonce|consent|locale/i;
+// What a session keeps for somebody who has not signed in
+const NOT_SIGNED_IN = /cart|basket|flash|views?(?![a-z])|visit|(?<!ac)count|lang|theme|return|redirect|referr|next|captcha|step|stage|wizard|otp|pending|2fa|mfa|two_?factor|te?mp|draft|messages?$|msg|error|cookie|plan|order|checkout|guest|anonymous|state|verifier|challenge|reset|attempt|expires|created|started|selected|form|age_?verified/i;
+// A guard that sends strangers away to sign in, or that is named for it
+const SENDS_TO_SIGN_IN = /\b401\b|unauthori[sz]ed|unauthenticated|\bredirect\w*\s*\([^;]*(?:log|sign)[-_]?in/i;
+const NAMED_FOR_IT = /auth(?!or(?!i))|logged_?in|signed_?in|login/i;
 const RAW_PART = /^(?:headers?|cookies?|signed_?cookies|authorization|auth_?header|authorization_?header|bearer|bearer_?token|raw_?token|raw_?headers)$/i;
 // req.api_key.id: the record that was found for the key
 const RECORD_OF_KEY = /^(?:req|request|ctx|context|c)\??\.api_?key\??\.(?:_?id|user_?id|owner|role|roles|scopes?|permissions?)$/i;
@@ -52,7 +57,7 @@ const SAYS_NO = /\b[45]\d\d\b|error|not_?found|unauthori[sz]ed|unauthenticated|f
 const STOPS = /^(?:await\s+)?(?:(?:ctx|c|context|this|res|app)\s*\.\s*throw|abort|notFound|redirect|permanentRedirect|unauthorized|forbidden|redirectToSignIn|process\s*\.\s*exit)\s*\(/;
 // Their callback runs at another time, or its error goes nowhere
 const LATER = /(?:^|\.)(?:after|setTimeout|setInterval|setImmediate|nextTick|queueMicrotask|on|once|addEventListener|waitUntil|subscribe|forEach|map|filter|some|every|find|reduce|catch|finally|then|allSettled|effect|defer|emit|register)$/;
-const COMPARES_SECRET = /secret|token|key|password|hash|digest|signature|hmac|expected/i;
+const COMPARES_SECRET = /secret|token|key|password|(?<!by|com)pass(?![a-z])|pwd|hash|digest|signature|hmac|expected/i;
 const KEYWORD = /^(?:if|for|while|switch|return|catch|function|await|new|typeof|async|super|import|void|delete|in|of|case|else|do|try|throw|yield|instanceof)$/;
 
 const KNOWN = 2;
@@ -213,8 +218,10 @@ function follow(o) {
   };
   const isGiven = (a, b, st) => {
     const all = [...skel.slice(a, b).matchAll(/(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*(?!\s*[:(\w$])/g)].map(m => named(flat(m[0]), st));
-    return all.includes('given') && !all.some(v => v === 'caller' || v === 'raw' || v === 'fails');
+    return all.includes('given') && !all.some(v => v === 'caller' || v === 'raw' || v === 'fails') && !(o.strict && saysSo(a, b, st));
   };
+  /** req.headers.origin, a role from a header: what a request says and anybody can write is no proof, whatever the guard was made with. */
+  const saysSo = (a, b, st) => [...skel.slice(a, b).matchAll(/(?<![\w$.])(?:(?:req|request|ctx|context|event|c)\s*\??\.|[A-Za-z_$][\w$]*)/g)].some(m => /\.$/.test(m[0]) || /^(?:other|raw|always)$/.test(st.env.get(m[0])));
   const read = (a, b, st, depth) => {
     [a, b] = bare(a, b);
     const text = skel.slice(a, b);
@@ -317,7 +324,10 @@ function follow(o) {
     if (/^is_?(?:prod|dev|test|local)\w*$/i.test(name)) return 'dev';
     // options.skip?.(ctx); but roles.includes(req.user.role) asks about the caller
     const inList = /^(?:includes|has|indexOf)$/.test(name) && args.some(x => value(...x, st, depth + 1) === 'caller');
-    if (receiver && !inList && st.env.get(segments[0]) === undefined && given.has(segments[0])) return 'given';
+    if (receiver && !inList && st.env.get(segments[0]) === undefined && given.has(segments[0])) {
+      const says = o.strict && /^(?:includes|has|indexOf|some|test)$/.test(name) && args.some(x => saysSo(...x, st));
+      return says && !args.some(x => mentions(...x, st) || /^(?:raw|caller)$/.test(value(...x, st, depth + 1))) ? 'raw' : 'given';
+    }
     if (/eflector\./.test(callee)) return 'given'; // what @Public() and @Roles() say about the route
     if (/public|exempt|whitelist|allow_?list|open_?path|^skip/i.test(name)) return 'path';
     if (callee === 'atob' || (callee === 'Buffer.from' && args.length === 2 && /base64/.test(said(...args[1])))) return 'raw'; // anybody can write that
@@ -327,6 +337,7 @@ function follow(o) {
     if (/^(?:from_?(?:request|req|token|session|cookie|header)s?|validate)$/i.test(name) && CALLER_PART.test(segments.at(-2) || '')) return 'caller'; // users.fromRequest(req), auth.validate(id)
     const literal = args[0] && /^\s*['"`]([\w.:-]+)['"`]\s*$/.exec(said(...args[0]))?.[1];
     if (o.strict && /^(?:get|var|header|cookie|cookies)$/.test(name) && literal && NOT_AN_IDENTITY.test(literal)) return 'other';
+    if (o.strict && name === 'get' && literal && /(?:^|\.)session$/i.test(receiver || '') && isSessionKey(literal)) return 'caller';
     if (o.strict && /^(?:header|cookie|cookies)$|^get$/.test(name) && literal && ![CREDENTIAL_PART, IDENTITY_PART].some(x => x.test(literal.replace(/-/g, '_')))) return 'other';
     if (/^(?:get|var|header|cookie|cookies)$/.test(name) && literal) return !/^header|^cookie/.test(name) && !/header/i.test(receiver || callee.slice(0, -name.length)) && (o.optimistic || !/cookie/i.test(receiver || callee.slice(0, -name.length))) && CALLER_PART.test(literal.split(/[.:]/).pop().replace(/-/g, '_')) ? 'caller' : 'raw';
     let own = null;
@@ -411,10 +422,18 @@ function follow(o) {
     return 'other';
   };
 
+  /** Whether this function is there to turn away who has not signed in */
+  const signsIn = () => seeksLogin ??= SENDS_TO_SIGN_IN.test(code) || NAMED_FOR_IT.test(/([\w$]+)\s*(?::[^=;{}]*)?(?:=\s*)?(?:async\s*)?(?:function\s*)?(?:<[^()]*>)?\([^()]*\)\s*(?::[^;{}]*)?(?:=>\s*)?$/.exec(getSkeleton(o.file).slice(Math.max(0, base - 300), base))?.[1] || '');
+  let seeksLogin;
+  /** req.session.customerId: the server wrote it, and the guard says that it stands for a login */
+  const isSessionKey = (key) => !NOT_SIGNED_IN.test(key) && !NOT_AN_IDENTITY.test(key) && signsIn();
+
   /** What a name is worth in a proof: req.user, req.session.userId, a credential; not req.session or a header such as Host. */
   const provable = (parts, path) => {
     if (NOT_AN_IDENTITY.test(parts.at(-1))) return 'other';
     if (callers?.test(path)) return 'caller';
+    if (parts.some((p, i) => /^session$/i.test(parts[i - 1]) && NOT_SIGNED_IN.test(p) && !IDENTITY_PART.test(p))) return 'other';
+    if (parts.some((p, i) => /^session$/i.test(parts[i - 1]) && isSessionKey(p)) || (/^(?:req|request)$/.test(parts[0]) && /^customer(?:_?id)?$/i.test(parts[1]) && signsIn())) return 'caller';
     if (RAW_PART.test(parts.at(-1))) return 'raw';
     if (RECORD_OF_KEY.test(path)) return 'caller';
     if (parts.some(p => RAW_PART.test(p))) return parts.some((p, i) => (i === parts.length - 1 || RAW_PART.test(parts[i - 1])) && CREDENTIAL_PART.test(p)) ? 'raw' : 'other';
@@ -451,7 +470,7 @@ function follow(o) {
     if (c.op === 'instanceof') return l === 'caller' || l === 'fails' ? [0, KNOWN] : [0, 0];
     // req.user.role === role, with the role that the guard was made for
     if ((l === 'caller' && r === 'given' || l === 'given' && r === 'caller') && /^[=!]=/.test(c.op)) return flip([KNOWN, 0]);
-    if (l === 'given' || r === 'given') return [SPARED, SPARED];
+    if (l === 'given' || r === 'given') return o.strict && (/^(?:other|always)$/.test(l) && saysSo(a, c.at, st) || /^(?:other|always)$/.test(r) && saysSo(c.end, b, st)) ? [0, 0] : [SPARED, SPARED];
     if (/^[<>]/.test(c.op)) {
       if (l !== 'caller' && r !== 'caller') return means(l === 'path' || r === 'path' ? 'path' : 'other', alone);
       return /^0$/.test(right) || /\blength\b/.test(left) ? (c.op[0] === '>' ? [KNOWN, 0] : [0, KNOWN]) : /\?\./.test(left + right) ? (c.op[0] === '>' ? [KNOWN, 0] : [0, KNOWN]) : [KNOWN, KNOWN];

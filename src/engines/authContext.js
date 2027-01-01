@@ -244,7 +244,7 @@ function hasEnforcingCall(skel, options = {}) {
   return false;
 }
 
-const SECRET_ENV = '(?:process\\.)?env\\.\\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)\\w*';
+const SECRET_ENV = '(?:process\\.)?env\\.\\w*(?:SECRET|TOKEN|PASSWORD|(?<!BY|COM)PASS(?![A-Z])|PWD|API_?KEY|_KEY)\\w*';
 /** Matches a request value that differs from a secret of the environment, or from a variable or `Bearer ${...}` holding one. */
 export function secretMismatch(codeText) {
   const names = [...codeText.matchAll(new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*${SECRET_ENV}\\s*(?:;|\\n)`, 'g'))].map(m => m[1].replace(/\$/g, '\\$'));
@@ -535,12 +535,12 @@ export function unlessPaths(codeText) {
   const paths = [...rest.matchAll(/(?:url\s*:\s*)?['"`](\/[^'"`]*)['"`]/g)].map(m => m[1]);
   // /^\/public/ says how a path begins. Any other regex, or a computed path, cannot be evaluated: every route may be exempt
   const regexes = [...rest.matchAll(/(?<=[[,:(]\s*)\/((?:\\.|[^/\\\n])+)\/[a-z]*(?=\s*[,\]})])/g)].map(m => m[1].match(/^\^((?:\\\/|[\w-])+)(?:\.\*|\(\\\/?\.\*\)[?*]?)?$/));
-  const starts = regexes.filter(Boolean).map(m => m[1].replace(/\\/g, ''));
+  const starts = regexes.filter(Boolean).map(m => m[1].replace(/\\/g, '').toLowerCase()); // Express does not mind the case either
   const unresolved = regexes.includes(null) || /path\s*:\s*[A-Za-z_$]|\bcustom\s*:|\bext\s*:|\buseOriginalUrl\s*:\s*false/.test(rest);
   // .unless({ method: ['GET', 'OPTIONS'] }): those methods skip the guard on every path
   const methodList = (rest.match(/\bmethods?\s*:\s*(\[[^\]]*\]|['"`]\w+['"`])/) || [])[1] || '';
   const methods = [...methodList.matchAll(/['"`](\w+)['"`]/g)].map(x => x[1].toUpperCase());
-  return { paths: paths.filter(p => !methods.includes(p.replace('/', '').toUpperCase()) && !starts.some(s => p.endsWith(s))), starts, unresolved, methods };
+  return { paths: paths.filter(p => !methods.includes(p.replace('/', '').toUpperCase()) && !starts.some(s => p.toLowerCase().endsWith(s))), starts, unresolved, methods };
 }
 
 /* ───────────────────────────── Express ───────────────────────────── */
