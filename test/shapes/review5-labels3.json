@@ -1,0 +1,1180 @@
+[
+  {
+    "name": "labels3: session.customerId and a redirect to sign in",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "app.use(require('express-session')({secret:'x'}));",
+        "function requireLogin(req, res, next) {",
+        "  if (!req.session.customerId) {",
+        "    return res.redirect('/login');",
+        "  }",
+        "  next();",
+        "}",
+        "app.get('/t', requireLogin, (req, res) => res.json(db.all()));",
+        "app.listen(3000);",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: session.employee and a redirect to sign in",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "app.use(require('express-session')({secret:'x'}));",
+        "function isLoggedIn(req, res, next) {",
+        "  if (!req.session.employee) {",
+        "    return res.redirect('/login');",
+        "  }",
+        "  next();",
+        "}",
+        "app.get('/t', isLoggedIn, (req, res) => res.json(db.all()));",
+        "app.listen(3000);",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: roles = [] and authorize() gives none",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const authorize = (roles = []) => (req, res, next) => {",
+        "  if (roles.length && !roles.includes(req.user.role)) return res.status(403).end();",
+        "  next();",
+        "};",
+        "app.get('/t', authorize(), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: requireRole([]) lets everybody pass",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "function requireRole(roles) { return (req, res, next) => {",
+        "  if (roles.length > 0 && !roles.includes(req.user?.role)) return res.status(403).end();",
+        "  next();",
+        "}; }",
+        "app.get('/t', requireRole([]), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: Basic auth against ADMIN_PASS, both parts asked for",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const basicAuth = (req, res, next) => {",
+        "  const b64auth = (req.headers.authorization || '').split(' ')[1] || '';",
+        "  const [login, password] = Buffer.from(b64auth, 'base64').toString().split(':');",
+        "  if (login && password && login === process.env.ADMIN_USER && password === process.env.ADMIN_PASS) return next();",
+        "  res.set('WWW-Authenticate', 'Basic realm=\"401\"');",
+        "  res.status(401).send('Authentication required.');",
+        "};",
+        "app.get('/t', basicAuth, (req, res) => res.json(db.all()));",
+        "app.listen(3000);",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: session.accessToken and a 401",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "app.use(require('express-session')({secret:'x'}));",
+        "function requireAuth(req, res, next) {",
+        "  if (!req.session.accessToken) {",
+        "    return res.status(401).send('Please log in');",
+        "  }",
+        "  next();",
+        "}",
+        "app.get('/t', requireAuth, (req, res) => res.json(db.all()));",
+        "app.listen(3000);",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: a method taken out of an exported instance",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const { authenticate } = require('./mw');",
+        "app.get('/t', authenticate, (req, res) => res.json(db.all()));",
+        "app.listen(3000);",
+        ""
+      ],
+      "mw.js": [
+        "const jwt = require('jsonwebtoken');",
+        "class AuthMiddleware {",
+        "  constructor() { this.authenticate = this.authenticate.bind(this); }",
+        "  authenticate(req, res, next) {",
+        "    const t = req.cookies.token;",
+        "    if (!t) return res.status(401).end();",
+        "    try { req.user = jwt.verify(t, process.env.S); next(); } catch { return res.status(401).end(); }",
+        "  }",
+        "}",
+        "module.exports = new AuthMiddleware();",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: a static method taken out of an exported class",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const { requireAuth } = require('./mw');",
+        "app.get('/t', requireAuth, (req, res) => res.json(db.all()));",
+        ""
+      ],
+      "mw.js": [
+        "class Auth { static requireAuth(req,res,next) { if (!req.user) return res.status(401).end(); next(); } }",
+        "module.exports = Auth;",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: a guard in an object that a function gives back",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const { requireAuth } = require('./mw')({ users });",
+        "app.get('/t', requireAuth, (req, res) => res.json(db.all()));",
+        ""
+      ],
+      "mw.js": [
+        "module.exports = ({ users }) => ({ requireAuth: async (req,res,next)=>{ const u = await users.findByToken(req.cookies.token); if (!u) return res.status(401).end(); req.user = u; next(); } });",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: a guard of a function called with its parts",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const auth = require('./mw')(users);",
+        "app.get('/t', auth.requireAuth, (req, res) => res.json(db.all()));",
+        ""
+      ],
+      "mw.js": [
+        "module.exports = (users) => { const requireAuth = async (req,res,next)=>{ const u = await users.findByToken(req.cookies.token); if (!u) return res.status(401).end(); req.user = u; next(); }; return { requireAuth }; };",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: a guard made by a package, exported under its own name",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const { requireAuth } = require('./mw');",
+        "app.get('/t', requireAuth, (req, res) => res.json(db.all()));",
+        ""
+      ],
+      "mw.js": [
+        "const { ClerkExpressRequireAuth } = require('@clerk/clerk-sdk-node');",
+        "exports.requireAuth = ClerkExpressRequireAuth();",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: export const { requireAuth } = new AuthMiddleware()",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "src/app.ts": [
+        "import express from 'express';",
+        "import { requireAuth } from './mw';",
+        "const app = express();",
+        "app.get('/t', requireAuth, (req, res) => { res.json(db.all()); });",
+        ""
+      ],
+      "src/mw.ts": [
+        "import { Request, Response, NextFunction } from 'express';",
+        "class AuthMiddleware { public requireAuth = async (req: Request, res: Response, next: NextFunction): Promise<void> => { const u = await this.svc.verify(req.headers.authorization); if (!u) { res.status(401).json({}); return; } req.user = u; next(); }; }",
+        "export const { requireAuth } = new AuthMiddleware();",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: withAuth(role)(handler) that checks",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"14\",\"react\":\"18\"}}"
+      ],
+      "lib/with-auth.ts": [
+        "import { getServerSession } from 'next-auth';",
+        "export const withAuth = (role) => (handler) => async (req, ctx) => { const s = await getServerSession(opts); if (!s || s.user.role !== role) return new Response('no', { status: 403 }); return handler(req, { ...ctx, user: s.user }); };",
+        ""
+      ],
+      "app/api/t/route.ts": [
+        "import { withAuth } from '@/lib/with-auth';",
+        "export const GET = withAuth('admin')(async (req, { user }) => Response.json(await all()));",
+        ""
+      ],
+      "tsconfig.json": [
+        "{\"compilerOptions\":{\"paths\":{\"@/*\":[\"./*\"]}}}"
+      ]
+    },
+    "result": [
+      "GET /api/t protected"
+    ]
+  },
+  {
+    "name": "labels3: Basic auth against ADMIN_PASS that may not be set",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const basicAuth = (req, res, next) => {",
+        "  const header = req.headers.authorization || '';",
+        "  const [user, pass] = Buffer.from(header.split(' ')[1] || '', 'base64').toString().split(':');",
+        "  if (user !== process.env.ADMIN_USER || pass !== process.env.ADMIN_PASS) return res.status(401).send('no');",
+        "  next();",
+        "};",
+        "app.get('/t', basicAuth, (req, res) => res.json(db.all()));",
+        "app.listen(3000);",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: withAuth(role)(handler) that lets strangers pass",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"14\",\"react\":\"18\"}}"
+      ],
+      "lib/with-auth.js": [
+        "export const withAuth = (role) => (handler) => async (req, ctx) => { const s = await getServerSession(opts); if (s && s.user.role !== role) return new Response('no', { status: 403 }); return handler(req, ctx); };",
+        ""
+      ],
+      "app/api/t/route.js": [
+        "import { withAuth } from '../../../lib/with-auth';",
+        "export const GET = withAuth('admin')(async (req) => Response.json(await all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /api/t unknown"
+    ]
+  },
+  {
+    "name": "labels3: session.cart and a redirect to /login",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "app.use(require('express-session')({secret:'x'}));",
+        "function requireAuth(req, res, next) {",
+        "  if (!req.session.cart) return res.redirect('/login');",
+        "  next();",
+        "}",
+        "app.get('/t', requireAuth, (req, res) => res.json(db.all()));",
+        "app.listen(3000);",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: session.returnTo and a redirect to /login",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "app.use(require('express-session')({secret:'x'}));",
+        "function requireAuth(req, res, next) {",
+        "  if (!req.session.returnTo) return res.redirect('/login');",
+        "  next();",
+        "}",
+        "app.get('/t', requireAuth, (req, res) => res.json(db.all()));",
+        "app.listen(3000);",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: session.otpPending and a redirect to /login",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "app.use(require('express-session')({secret:'x'}));",
+        "function requireAuth(req, res, next) {",
+        "  if (!req.session.otpPending) return res.redirect('/login');",
+        "  next();",
+        "}",
+        "app.get('/t', requireAuth, (req, res) => res.json(db.all()));",
+        "app.listen(3000);",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: a session key that says nothing, and no login anywhere",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "app.use(require('express-session')({secret:'x'}));",
+        "function check(req, res, next) {",
+        "  if (!req.session.foo) return res.redirect('/start');",
+        "  next();",
+        "}",
+        "app.get('/t', check, (req, res) => res.json(db.all()));",
+        "app.listen(3000);",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: { customerId } = req.session",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "app.use(require('express-session')({secret:'x'}));",
+        "function requireAuth(req, res, next) {",
+        "  const { customerId } = req.session;",
+        "  if (!customerId) return res.status(401).end();",
+        "  next();",
+        "}",
+        "app.get('/t', requireAuth, (req, res) => res.json(db.all()));",
+        "app.listen(3000);",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: an Origin header in the list the guard was made with",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (allowed) => (req, res, next) => {",
+        "  if (allowed.includes(req.get('origin'))) return next();",
+        "  res.status(403).end();",
+        "};",
+        "app.get('/t', mk(['https://a.b']), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: a role cookie that equals the role of the guard",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (role) => (req, res, next) => {",
+        "  if (req.cookies.role === role) return next();",
+        "  return res.status(403).json({ message: 'Forbidden' });",
+        "};",
+        "app.get('/t', mk('admin'), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: a tenant header in the list of the guard",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (ids) => (req, res, next) => {",
+        "  if (ids.includes(req.headers['x-tenant-id'])) return next();",
+        "  res.status(403).end();",
+        "};",
+        "app.get('/t', mk(['x']), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: a role header that equals the role of the guard",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (role) => (req, res, next) => {",
+        "  if (req.headers['x-user-role'] === role) return next();",
+        "  res.status(403).end();",
+        "};",
+        "app.get('/t', mk('admin'), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: an API key in the list the guard was made with",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (keys) => async (req, res, next) => {",
+        "  if (keys.includes(req.get('x-api-key'))) return next();",
+        "  res.status(401).end();",
+        "};",
+        "app.get('/t', mk(KEYS), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: req.user.role equals the role of the guard",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (role) => async (req, res, next) => {",
+        "  if (req.user.role === role) return next();",
+        "  return res.status(403).end();",
+        "};",
+        "app.get('/t', mk('admin'), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: the role of req.user in the list of the guard",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (...roles) => async (req, res, next) => {",
+        "  const { role } = req.user;",
+        "  if (roles.includes(role)) return next();",
+        "  res.status(403).end();",
+        "};",
+        "app.get('/t', mk('admin'), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: allowed.some(o => o === req.headers.origin)",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (allowed) => async (req, res, next) => {",
+        "  if (allowed.some(o => o === req.headers.origin)) return next();",
+        "  res.status(403).end();",
+        "};",
+        "app.get('/t', mk(['a']), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: a pattern of the guard tested on the Origin header",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (pattern) => async (req, res, next) => {",
+        "  if (pattern.test(req.headers.origin)) return next();",
+        "  res.status(403).end();",
+        "};",
+        "app.get('/t', mk(/a/), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: the host of the Referer in the list of the guard",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (hosts) => async (req, res, next) => {",
+        "  const host = new URL(req.get('referer')).host;",
+        "  if (hosts.includes(host)) return next();",
+        "  res.status(403).end();",
+        "};",
+        "app.get('/t', mk(['a']), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: roles = [] behind a check of req.user",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (roles = []) => async (req, res, next) => {",
+        "  if (!req.user) return res.status(401).end();",
+        "  if (roles.length && !roles.includes(req.user.role)) return res.status(403).end();",
+        "  next();",
+        "};",
+        "app.get('/t', mk(), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: guard({}) with { required }",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = ({ required } = {}) => async (req, res, next) => {",
+        "  if (required && !req.user) return res.status(401).end();",
+        "  next();",
+        "};",
+        "app.get('/t', mk({}), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: required = true and nothing given",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (required = true) => async (req, res, next) => {",
+        "  if (!req.user && required) return res.status(401).end();",
+        "  next();",
+        "};",
+        "app.get('/t', mk(), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: required = false and nothing given",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const mk = (required = false) => async (req, res, next) => {",
+        "  if (!req.user && required) return res.status(401).end();",
+        "  next();",
+        "};",
+        "app.get('/t', mk(), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: an empty method taken out of an instance",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const { requireAuth } = require('./mw');",
+        "app.get('/t', requireAuth, (req, res) => res.json(1));",
+        ""
+      ],
+      "mw.js": [
+        "class A { requireAuth(req, res, next) { console.log(req.user); next(); } }",
+        "module.exports = new A();",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: an empty guard that a function gives back",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const { requireAuth } = require('./mw')(users);",
+        "app.get('/t', requireAuth, (req, res) => res.json(1));",
+        ""
+      ],
+      "mw.js": [
+        "module.exports = (users) => ({ requireAuth(req, res, next) { next(); } });",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: { roles = [] } = {} and nothing given",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const allow = ({ roles = [] } = {}) => (req, res, next) => { if (roles.length && !roles.includes(req.user?.role)) return res.status(403).end(); next(); };",
+        "app.get('/t', allow(), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: roles = [] and allow([admin])",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const allow = (roles = []) => (req, res, next) => { if (roles.length && !roles.includes(req.user.role)) return res.status(403).end(); next(); };",
+        "app.get('/t', allow(['admin']), (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: unless with /^\\/T/i",
+    "want": "not protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const { expressjwt } = require('express-jwt');",
+        "app.use(expressjwt({ secret: process.env.S, algorithms: ['HS256'] }).unless({ path: [/^\\/T/i] }));",
+        "app.get('/t', (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t unprotected"
+    ]
+  },
+  {
+    "name": "labels3: unless with /^\\/public/ for another path",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{\"dependencies\":{\"express\":\"4\"}}"
+      ],
+      "app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "app.use(express.json());",
+        "const { expressjwt } = require('express-jwt');",
+        "app.use(expressjwt({ secret: process.env.S, algorithms: ['HS256'] }).unless({ path: [/^\\/public/, '/login'] }));",
+        "app.get('/t', (req, res) => res.json(db.all()));",
+        ""
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: a token against sending a form twice, hasKey",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>"
+      ],
+      "src/main/java/a/W.java": [
+        "package a;",
+        "@Configuration public class W implements WebMvcConfigurer { public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new I()).addPathPatterns(\"/**\"); } }"
+      ],
+      "src/main/java/a/I.java": [
+        "package a;",
+        "public class I implements HandlerInterceptor {",
+        "  @Autowired StringRedisTemplate redisTemplate;",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    String token = request.getHeader(\"submit-token\");",
+        "    if (token == null || !Boolean.TRUE.equals(redisTemplate.hasKey(\"submit:\" + token))) { response.setStatus(403); return false; }",
+        "    return true;",
+        "  }",
+        "}"
+      ],
+      "src/main/java/a/T.java": [
+        "package a;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class T {",
+        "  private final Repo repo;",
+        "  T(Repo r) { repo = r; }",
+        "  @GetMapping(\"/t\") public Object all() { return repo.findAll(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: a token against sending a form twice, get",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>"
+      ],
+      "src/main/java/a/W.java": [
+        "package a;",
+        "@Configuration public class W implements WebMvcConfigurer { public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new I()).addPathPatterns(\"/**\"); } }"
+      ],
+      "src/main/java/a/I.java": [
+        "package a;",
+        "public class I implements HandlerInterceptor {",
+        "  @Autowired StringRedisTemplate redisTemplate;",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    String token = request.getHeader(\"submit-token\");",
+        "    String v = redisTemplate.opsForValue().get(\"submit:\" + token); if (v == null) { response.setStatus(403); return false; }",
+        "    return true;",
+        "  }",
+        "}"
+      ],
+      "src/main/java/a/T.java": [
+        "package a;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class T {",
+        "  private final Repo repo;",
+        "  T(Repo r) { repo = r; }",
+        "  @GetMapping(\"/t\") public Object all() { return repo.findAll(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: a captcha code in Redis",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>"
+      ],
+      "src/main/java/a/W.java": [
+        "package a;",
+        "@Configuration public class W implements WebMvcConfigurer { public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new I()).addPathPatterns(\"/**\"); } }"
+      ],
+      "src/main/java/a/I.java": [
+        "package a;",
+        "public class I implements HandlerInterceptor {",
+        "  @Autowired StringRedisTemplate redisTemplate;",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    String token = request.getHeader(\"captcha-token\");",
+        "    if (token == null || !Boolean.TRUE.equals(redisTemplate.hasKey(\"captcha:\" + token))) { response.setStatus(403); return false; }",
+        "    return true;",
+        "  }",
+        "}"
+      ],
+      "src/main/java/a/T.java": [
+        "package a;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class T {",
+        "  private final Repo repo;",
+        "  T(Repo r) { repo = r; }",
+        "  @GetMapping(\"/t\") public Object all() { return repo.findAll(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  },
+  {
+    "name": "labels3: a login token in Redis",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>"
+      ],
+      "src/main/java/a/W.java": [
+        "package a;",
+        "@Configuration public class W implements WebMvcConfigurer { public void addInterceptors(InterceptorRegistry registry) { registry.addInterceptor(new I()).addPathPatterns(\"/**\"); } }"
+      ],
+      "src/main/java/a/I.java": [
+        "package a;",
+        "public class I implements HandlerInterceptor {",
+        "  @Autowired StringRedisTemplate stringRedisTemplate; ",
+        "  @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "    String token = request.getHeader(\"authorization\");",
+        "    if (StrUtil.isBlank(token)) { response.setStatus(401); return false; }",
+        "    Map<Object, Object> userMap = stringRedisTemplate.opsForHash().entries(\"login:token:\" + token);",
+        "    if (userMap.isEmpty()) { response.setStatus(401); return false; }",
+        "    UserHolder.saveUser(BeanUtil.fillBeanWithMap(userMap, new UserDTO(), false));",
+        "    return true;",
+        "  }",
+        "}"
+      ],
+      "src/main/java/a/T.java": [
+        "package a;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class T {",
+        "  private final Repo repo;",
+        "  T(Repo r) { repo = r; }",
+        "  @GetMapping(\"/t\") public Object all() { return repo.findAll(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: @authz.isMember asks users.me()",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>"
+      ],
+      "src/main/java/a/P.java": [
+        "package a;",
+        "@Component(\"authz\") public class P { private final UserService users; public boolean isMember(Long id) { User me = users.me(); return repo.existsByUser(me.getId(), id); } }"
+      ],
+      "src/main/java/a/S.java": [
+        "package a;",
+        "@Configuration @EnableMethodSecurity public class S {}"
+      ],
+      "src/main/java/a/T.java": [
+        "package a;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class T {",
+        "  private final Repo repo;",
+        "  T(Repo r) { repo = r; }",
+        "  @PreAuthorize(\"@authz.isMember(#id)\")",
+        "  @GetMapping(\"/t\") public Object all() { return repo.findAll(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /t protected"
+    ]
+  },
+  {
+    "name": "labels3: @perm.canRead looks only at the id",
+    "want": "not protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependencies><dependency><artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>"
+      ],
+      "src/main/java/a/P.java": [
+        "package a;",
+        "import org.springframework.stereotype.Component;",
+        "@Component(\"perm\") public class P { public boolean canRead(Long id) { return repo.existsById(id); } }"
+      ],
+      "src/main/java/a/S.java": [
+        "package a;",
+        "@Configuration @EnableMethodSecurity public class S {}"
+      ],
+      "src/main/java/a/T.java": [
+        "package a;",
+        "import org.springframework.web.bind.annotation.*;",
+        "@RestController",
+        "public class T {",
+        "  private final Repo repo;",
+        "  T(Repo r) { repo = r; }",
+        "  @PreAuthorize(\"@perm.canRead(#id)\") @GetMapping(\"/t\") public Object all(Long id) { return repo.findAll(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "GET /t unknown"
+    ]
+  }
+]

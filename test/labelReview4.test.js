@@ -26,7 +26,9 @@ for (const c of CASES) {
     try {
       const r = await runScan(dir, {});
       const [method, suffix] = c.route.split(' ');
-      const route = r.routes.find(x => x.method === method && String(x.path).endsWith(suffix));
+      // A router that is mounted twice gives two entries: the least protected one counts
+      const found = r.routes.filter(x => x.method === method && String(x.path).endsWith(suffix));
+      const route = found.find(x => x.auth !== 'protected') || found[0];
       assert.ok(route, `route ${c.route} not inventoried; got ${r.routes.map(x => x.method + ' ' + x.path).join(', ')}`);
       if (c.want === 'protected') assert.equal(route.auth, 'protected', `${route.evidence} — ${c.why}`);
       else assert.notEqual(route.auth, 'protected', `wrongly protected by: ${route.evidence} — ${c.why}`);

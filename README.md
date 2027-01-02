@@ -13,7 +13,7 @@
 [![Zero dependencies](assets/badges/dependencies.svg)](package.json)
 [![License](assets/badges/license.svg)](LICENSE)
 
-[Quick start](#quick-start) · [Route states](#route-states) · [Frameworks](#supported-frameworks) · [CI](#cicd) · [Accuracy](#how-accurate-is-it) · [Rules](#rule-catalog)
+[Quick start](#quick-start) · [The gate](#the-gate) · [Route states](#route-states) · [Frameworks](#supported-frameworks) · [CI](#cicd) · [Accuracy](#how-accurate-is-it) · [Rules](#rule-catalog)
 
 </div>
 
@@ -29,6 +29,7 @@ It is a static scanner without dependencies. It works offline wherever Node.js 1
 ```bash
 npx authwarden-cli routes .   # every route, and whether it checks the caller
 npx authwarden-cli scan .     # the findings; exits with 1 on high and critical ones
+npx authwarden-cli gate       # pass or block: does this change make access worse?
 ```
 
 There is nothing to set up. To install it for good, use `npm install -g authwarden-cli`; the command is then `authwarden`.
@@ -49,16 +50,80 @@ When in doubt, the answer is `unknown`, not `protected`. If a guard of your own 
 
 A Next.js route that is only checked in `proxy.ts` / `middleware.ts` is shown as `PROXY ONLY` (`"proxyOnly": true` in JSON). Next.js does not treat Proxy as an authorization boundary, so check the session in the handler as well.
 
+### What a route asks for
+
+Where a route names a role, permission, scope or policy, the list shows it: `asks for role:admin`, and `"requires": ["role:admin"]` in JSON. It is read from the declaration of the route (decorators, middleware arguments, the groups around it), so a rule that is set somewhere else is not in it. `--format markdown` prints all routes as a table, an access matrix to paste into a review.
+
+`--format openapi` writes the routes as an OpenAPI 3.1 document, for gateways, API clients and dynamic scanners. It has paths, methods, path parameters and whether the caller is checked; bodies and responses are not read from the code.
+
+### What a change does to access
+
+```bash
+npx authwarden-cli routes . --diff origin/main
+```
+
+This compares the working tree with the commit where the branch began, or with a file saved by `routes --format json`. Settings are read from that commit. It exits with 1 when a route lost its check (`auth-removed`) or still has one but no longer asks for a role, permission, scope or policy (`access-widened`), also for a `GET` route that has no finding of its own. `--fail-on` takes a list to choose others:
+
+| Change | Meaning |
+|:---|:---|
+| `auth-removed` | Was `protected`, is `unprotected` |
+| `access-widened` | Still `protected`, but open to more callers |
+| `auth-unclear` | The check that was there can no longer be shown |
+| `added-open` | A new route that is `unprotected` or `unknown` |
+| `added`, `auth-added`, `removed` | A new protected route, a new check, a route that is gone |
+
+## The gate
+
+```bash
+npx authwarden-cli gate
+```
+
+```text
+AuthWarden gate: BLOCKED, 3 problems in this change
+  compared with main (564cfce), 4 routes, 0.1 s
+
+  ✖ POST /api/refunds lost its check
+    app.js:7
+    before: auth middleware in route chain. Now: no auth middleware found
+
+  ✖ DELETE /api/users/:id no longer asks for role:admin
+    app.js:6
+    more callers can use it than before
+
+  ✖ new: Express Admin Endpoint Missing Auth Middleware: POST /api/admin/export
+    app.js:8
+    Add your authentication middleware: router.post('/api/admin/export', requireAuth, requireRole('admin'), handler);
+
+  Meant to be like this? Say so on that line: authwarden-ignore: <reason>
+```
+
+One question, one answer: does this change make access worse? It has no levels to choose and no baseline to keep. It blocks (exit code 1) for four reasons:
+
+1. a route lost its check, or no longer asks for a role, permission, scope or policy;
+2. a new route changes data or administers something, and nothing checks the caller;
+3. a guard no longer refuses anybody, for example because its body was emptied;
+4. a new finding is grave and exact, such as a live key, switched-off TLS checks, or your own custom rule of level HIGH or CRITICAL.
+
+Vulnerable packages and most of what stands in tests are left to `scan`: going from one vulnerable version to a better one must not be stopped.
+
+What was there before never blocks. What could not be judged does not block either; the gate says how many routes that are, and lists under `LOOK AT THIS` those that had a check before and changes that somebody should read, such as a new route in a build directory. If it cannot compare, it stops with exit code 2 instead of passing.
+
+It compares with the target branch of the pull request, otherwise with where the branch left `main`, and on `main` with what was there before the push; `--base <ref>` names another commit, and `--staged` checks what is about to be committed. Settings and custom rules are read from the base, so a change cannot loosen its own gate. A route that is meant to be open gets a comment on its line, where a reviewer sees it: `// authwarden-ignore: public form`. For pull requests from forks, `--untrusted` ignores these comments and all settings.
+
+`scan` and `routes` are for the whole picture and write the reports.
+
 ## Supported frameworks
 
 | Language | Frameworks |
 |:---|:---|
-| **JavaScript, TypeScript** | Next.js (App Router, Pages Router, Server Actions), Express, Fastify, NestJS, Hono, Koa, SvelteKit, Nuxt / Nitro, React Router / Remix, TanStack Start, tRPC, GraphQL (Apollo Server, GraphQL Yoga, Mercurius, Pothos, Nexus, TypeGraphQL) |
-| **Python** | FastAPI, Flask, Django, Django REST Framework, Django Ninja, Connexion |
-| **Go** | net/http, Gin, Echo, Fiber, chi, gorilla/mux |
-| **PHP** | Laravel, Lumen |
-| **Ruby** | Ruby on Rails |
-| **Java, C#** | Spring Boot, ASP.NET Core (controllers and Minimal APIs) |
+| **JavaScript, TypeScript** | Next.js (App Router, Pages Router, Server Actions), Express, Fastify, NestJS, AdonisJS, Sails, Egg, Feathers, Moleculer, routing-controllers, Ts.ED, LoopBack 4, tsoa, Inversify, Hono, Elysia, Bun, Koa, hapi, SvelteKit, Nuxt / Nitro, Astro, SolidStart, Qwik City, Cloudflare Pages Functions, Convex, Firebase Functions, Supabase Edge Functions, React Router / Remix, TanStack Start, tRPC, oRPC, GraphQL (Apollo Server, GraphQL Yoga, Mercurius, Pothos, Nexus, TypeGraphQL) |
+| **Python** | FastAPI, Flask (Flask-RESTful, Flask-RESTX, class-based views), Quart, Starlette, Django, Django REST Framework, Django Ninja, Connexion, aiohttp, Sanic, Litestar, Tornado, Falcon, Bottle, Robyn, Pyramid, Cornice, Flask-AppBuilder |
+| **Go** | net/http, Gin, Echo, Fiber, chi, gorilla/mux, httprouter, Hertz, Iris, GoFrame, Beego, go-zero, Huma |
+| **PHP** | Laravel, Lumen, Symfony, WordPress plugins and themes, Slim, CodeIgniter 4, Yii 2, HumHub, Craft CMS, CakePHP, API Platform, Laminas MVC, Mezzio, ThinkPHP |
+| **Ruby** | Ruby on Rails, Sinatra, Padrino, Grape, Roda, Hanami |
+| **Java, Kotlin, C#** | Spring Boot (with Actuator, WebSocket and GraphQL), JAX-RS (Jersey, RESTEasy, Dropwizard), Quarkus, Micronaut, Javalin, Spark, Vert.x Web, http4k, servlets, Ktor, ASP.NET Core (controllers, Minimal APIs, SignalR), ASP.NET MVC and Web API |
+| **Rust** | Axum, Actix Web, ntex, Rocket, Poem, Salvo, Warp, Tide, Loco, Leptos and Dioxus server functions |
+| **Elixir** | Phoenix, with LiveView |
 
 Guards are followed to where they are declared: `router.use(auth)`, a global NestJS guard, a FastAPI router dependency, a Rails `before_action`, a Spring `SecurityFilterChain`. [How routes are judged](https://github.com/manhnv-vnext/authwarden/blob/main/docs/how-routes-are-judged.md) has the details and the limits of each framework.
 
@@ -145,7 +210,23 @@ jobs:
           sarif_file: results.sarif
 ```
 
-Inputs: `path`, `format` (`terminal`, `html`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. The job summary always gets a Markdown table of the findings.
+For a check that only blocks what a pull request makes worse, use [the gate](#the-gate). The problems appear on the lines of the pull request:
+
+```yaml
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: manhnv-vnext/authwarden@v1
+        with:
+          gate: true
+```
+
+Tags of an action can be moved. For a security check, pin the commit instead: `manhnv-vnext/authwarden@<full commit SHA>`.
+
+`diff: origin/${{ github.base_ref }}` lists every change of access instead, and `fail-on` then takes the names from [the table above](#what-a-change-does-to-access).
+
+Inputs: `path`, `gate`, `diff`, `format` (`terminal`, `html`, `sarif`, `markdown`, `json`), `output`, `fail-on`, `untrusted`, `online`, `verify`, `staged`. `fail-on` and `format` fall back to `.authwardenrc.json`. The job summary always gets a Markdown table of the findings.
 
 ### GitLab CI
 
@@ -170,7 +251,7 @@ With the [pre-commit](https://pre-commit.com) framework, add this to `.pre-commi
 ```yaml
 repos:
   - repo: https://github.com/manhnv-vnext/authwarden
-    rev: v1.22.0
+    rev: v1.23.0
     hooks:
       - id: authwarden
 ```
@@ -186,12 +267,25 @@ npx authwarden-cli scan . --baseline .authwarden-baseline.json
 
 A finding matches the baseline by rule, file and code, not by line number, so moving code does not bring it back. One entry covers one finding: a second copy of the same line is reported.
 
+### Coding agents
+
+`authwarden mcp` is an [MCP](https://modelcontextprotocol.io) server, so that an agent can check the routes it has just written. It offers `list_routes`, `diff_routes` and `scan_findings`, only reads files below the directory it is started for, and opens no connection.
+
+```json
+{
+  "mcpServers": {
+    "authwarden": { "command": "npx", "args": ["-y", "authwarden-cli", "mcp", "."] }
+  }
+}
+```
+
 ## Options
 
 | Option | What it does |
 |:---|:---|
-| `--fail-on <level>` | Exit with 1 from this severity on: `critical`, `high` (default), `medium`, `low` |
-| `--format <type>` | `terminal` (default), `html`, `sarif`, `markdown`, `json` |
+| `--fail-on <level>` | Exit with 1 from this severity on: `critical`, `high` (default), `medium`, `low`, or `none` |
+| `--diff <ref>` | With `routes`: compare access with a git ref or a saved inventory, see [above](#what-a-change-does-to-access) |
+| `--format <type>` | `terminal` (default), `html`, `sarif`, `markdown`, `json`; with `routes` also `openapi`, and no `html` or `sarif` |
 | `--output <file>` | Write the report to a file |
 | `--baseline <file>`, `--save-baseline <file>` | Leave out known findings; save the current ones |
 | `--staged` | Scan what is staged in git, as it would be committed |
@@ -235,7 +329,8 @@ AuthWarden matches patterns. It does not parse or type-check your code, so a fin
 
 - **On vulnerable demo applications:** the [case studies](https://github.com/manhnv-vnext/authwarden/blob/main/docs/case-studies.md) compare its findings on OWASP Juice Shop, OWASP crAPI and VAmPI with the documented vulnerabilities, including what it misses and where it is noisy.
 - **On real projects:** about half of the findings needed no action when we went through eight public projects. The engines for the frameworks added last were run on 80 open-source projects; the wrong labels we found by hand are mostly fixed, and a project with an unusual setup will show others.
-- **`protected` is a hint, not a guarantee.** In our last measured review, of v1.12.0, 8 of 21 routes that should not have been `protected` were. The rules have been tightened since and not been measured again. When a route matters, read it.
+- **The gate, on real histories:** we ran it over the last 9 or 10 code commits of eight open-source projects that were not used to write its rules. It blocked none in seven of them. In the eighth it stopped updates of a vulnerable package and keys made for tests; it no longer does. In seven projects we also took the guard off 27 routes, one at a time: it blocked 25, and the other two were still guarded by something else. The rules were adjusted with these 27.
+- **`protected` is a hint, not a guarantee.** In our last measured review, 3 of 40 open routes that were written to look guarded came out as `protected`, and 35 of 40 guarded ones did. Those three are fixed; a new set of cases would show others. When a route matters, read it.
 - **`unknown` is common** in projects with a permission system of their own.
 
 [How routes are judged](https://github.com/manhnv-vnext/authwarden/blob/main/docs/how-routes-are-judged.md) has the rules, the reviews and the known gaps. If a label is wrong, please [open an issue](https://github.com/manhnv-vnext/authwarden/issues/new/choose).
@@ -247,10 +342,11 @@ AuthWarden is narrow on purpose and meant to run beside them.
 | | [Semgrep CE](https://github.com/semgrep/semgrep) | [OWASP Noir](https://github.com/owasp-noir/noir) | [TruffleHog](https://github.com/trufflesecurity/trufflehog) | **AuthWarden** |
 |:---|:---:|:---:|:---:|:---:|
 | Lists all routes | — | ✓ | — | ✓ |
-| Frameworks for routes | — | about 290 | — | 28 |
+| Frameworks for routes | — | 294 | — | [about 100](#supported-frameworks) |
 | Says whether a route checks the caller | custom rules | ✓ with taggers | — | ✓ |
-| Roles that may call a route | — | ✓ | — | — |
-| Access compared between two branches | — | ✓ | — | — |
+| Roles that may call a route | — | ✓ | — | ✓ named at the route |
+| Access compared between two branches | — | ✓ | — | ✓ |
+| OpenAPI export of the routes | — | ✓ | — | ✓ paths only |
 | Reports queries without an owner condition | custom rules | — | — | ✓ |
 | Understands syntax | ✓ | partly | n/a | — |
 | Checks whether a secret is live | paid | — | ✓ | ✓ five providers |

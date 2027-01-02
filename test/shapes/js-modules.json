@@ -1,0 +1,387 @@
+[
+  {
+    "name": "next: export { POST } from a file that checks",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"next\": \"15.0.0\" } }"
+      ],
+      "app/api/orders/route.ts": [
+        "export { POST } from '../../../server/orders';"
+      ],
+      "server/orders.ts": [
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const session = await auth();",
+        "  if (!session) return new Response('', { status: 401 });",
+        "  await db.order.create({ data: await req.json() });",
+        "  return Response.json({ ok: true });",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "next: export * from a file that checks",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"next\": \"15.0.0\" } }"
+      ],
+      "app/api/orders/route.ts": [
+        "export * from '../../../server/orders';"
+      ],
+      "server/orders.ts": [
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  const session = await auth();",
+        "  if (!session) return new Response('', { status: 401 });",
+        "  await db.order.create({ data: await req.json() });",
+        "  return Response.json({ ok: true });",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "next: export { createOrder as POST }, imported from a file that checks",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"next\": \"15.0.0\" } }"
+      ],
+      "app/api/orders/route.ts": [
+        "import { createOrder } from '../../../server/orders';",
+        "export { createOrder as POST };"
+      ],
+      "server/orders.ts": [
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function createOrder(req) {",
+        "  const session = await auth();",
+        "  if (!session) return new Response('', { status: 401 });",
+        "  await db.order.create({ data: await req.json() });",
+        "  return Response.json({ ok: true });",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "next: export { createOrder as POST } from a file that checks",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"next\": \"15.0.0\" } }"
+      ],
+      "app/api/orders/route.ts": [
+        "export { createOrder as POST } from '../../../server/orders';"
+      ],
+      "server/orders.ts": [
+        "import { auth } from '@/auth';",
+        "import { db } from '@/lib/db';",
+        "export async function createOrder(req) {",
+        "  const session = await auth();",
+        "  if (!session) return new Response('', { status: 401 });",
+        "  await db.order.create({ data: await req.json() });",
+        "  return Response.json({ ok: true });",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "next: export { POST } from a file that checks nothing",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"next\": \"15.0.0\" } }"
+      ],
+      "app/api/orders/route.ts": [
+        "export { POST } from '../../../server/orders';"
+      ],
+      "server/orders.ts": [
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  await db.order.create({ data: await req.json() });",
+        "  return Response.json({ ok: true });",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "next: export * from a file that checks nothing",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"next\": \"15.0.0\" } }"
+      ],
+      "app/api/orders/route.ts": [
+        "export * from '../../../server/orders';"
+      ],
+      "server/orders.ts": [
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  await db.order.create({ data: await req.json() });",
+        "  return Response.json({ ok: true });",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "next: export { createOrder as POST }, imported from a file that checks nothing",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"next\": \"15.0.0\" } }"
+      ],
+      "app/api/orders/route.ts": [
+        "import { createOrder } from '../../../server/orders';",
+        "export { createOrder as POST };"
+      ],
+      "server/orders.ts": [
+        "import { db } from '@/lib/db';",
+        "export async function createOrder(req) {",
+        "  await db.order.create({ data: await req.json() });",
+        "  return Response.json({ ok: true });",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "next: export { createOrder as POST } from a file that checks nothing",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"next\": \"15.0.0\" } }"
+      ],
+      "app/api/orders/route.ts": [
+        "export { createOrder as POST } from '../../../server/orders';"
+      ],
+      "server/orders.ts": [
+        "import { db } from '@/lib/db';",
+        "export async function createOrder(req) {",
+        "  await db.order.create({ data: await req.json() });",
+        "  return Response.json({ ok: true });",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "next: re-exported handler, the middleware covers the route file",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"next\": \"15.0.0\" } }"
+      ],
+      "app/api/orders/route.ts": [
+        "export { POST } from '../../../server/orders';"
+      ],
+      "server/orders.ts": [
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  await db.order.create({ data: await req.json() });",
+        "  return Response.json({ ok: true });",
+        "}"
+      ],
+      "middleware.ts": [
+        "import { NextResponse } from 'next/server';",
+        "import { getToken } from 'next-auth/jwt';",
+        "export async function middleware(req) {",
+        "  const token = await getToken({ req });",
+        "  if (!token) return new NextResponse('', { status: 401 });",
+        "  return NextResponse.next();",
+        "}",
+        "export const config = { matcher: ['/api/orders'] };"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "next: basePath is not part of what the matcher sees",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"next\": \"15.0.0\" } }"
+      ],
+      "next.config.js": [
+        "module.exports = { basePath: '/shop' };"
+      ],
+      "app/api/orders/route.ts": [
+        "import { db } from '@/lib/db';",
+        "export async function POST(req) {",
+        "  await db.order.create({ data: await req.json() });",
+        "  return Response.json({ ok: true });",
+        "}"
+      ],
+      "middleware.ts": [
+        "import { NextResponse } from 'next/server';",
+        "import { getToken } from 'next-auth/jwt';",
+        "export async function middleware(req) {",
+        "  const token = await getToken({ req });",
+        "  if (!token) return new NextResponse('', { status: 401 });",
+        "  return NextResponse.next();",
+        "}",
+        "export const config = { matcher: ['/api/orders'] };"
+      ]
+    },
+    "result": [
+      "POST /shop/api/orders protected"
+    ]
+  },
+  {
+    "name": "next: handlers made by a call",
+    "want": "unknown",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"next\": \"15.0.0\" } }"
+      ],
+      "app/api/orders/route.ts": [
+        "import { serve } from '@upstash/workflow/nextjs';",
+        "export const { POST } = serve(async (context) => {",
+        "  await context.run('step', () => db.order.create({}));",
+        "});"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "nest: RouterModule puts the controller under /admin, middleware for /admin",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"@nestjs/core\": \"10.0.0\", \"@nestjs/common\": \"10.0.0\" } }"
+      ],
+      "src/main.ts": [
+        "import { NestFactory } from '@nestjs/core';",
+        "import { AppModule } from './app.module';",
+        "async function bootstrap() {",
+        "  const app = await NestFactory.create(AppModule);",
+        "  app.setGlobalPrefix('api', { exclude: [{ path: 'orders', method: RequestMethod.GET }] });",
+        "  await app.listen(3000);",
+        "}",
+        "bootstrap();"
+      ],
+      "src/app.module.ts": [
+        "import { OrdersController } from './orders.controller';",
+        "import { Module, MiddlewareConsumer } from '@nestjs/common';",
+        "import { RouterModule } from '@nestjs/core';",
+        "import { AuthMiddleware } from './auth.middleware';",
+        "@Module({ controllers: [OrdersController] })",
+        "export class ShopModule {}",
+        "@Module({ imports: [ShopModule, RouterModule.register([{ path: 'admin', module: ShopModule }])] })",
+        "export class AppModule {",
+        "  configure(consumer: MiddlewareConsumer) {",
+        "    consumer.apply(AuthMiddleware).forRoutes('admin/orders');",
+        "  }",
+        "}"
+      ],
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Post } from '@nestjs/common';",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  @Post()",
+        "  create(@Body() body) { return this.orders.create(body); }",
+        "}"
+      ],
+      "src/auth.middleware.ts": [
+        "import { Injectable, NestMiddleware, UnauthorizedException } from '@nestjs/common';",
+        "@Injectable()",
+        "export class AuthMiddleware implements NestMiddleware {",
+        "  use(req, res, next) {",
+        "    if (!req.session?.user) throw new UnauthorizedException();",
+        "    next();",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/admin/orders protected"
+    ]
+  },
+  {
+    "name": "nest: RouterModule puts the controller under /shop, middleware for /admin",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"@nestjs/core\": \"10.0.0\", \"@nestjs/common\": \"10.0.0\" } }"
+      ],
+      "src/main.ts": [
+        "import { NestFactory } from '@nestjs/core';",
+        "import { AppModule } from './app.module';",
+        "async function bootstrap() {",
+        "  const app = await NestFactory.create(AppModule);",
+        "  app.setGlobalPrefix('api', { exclude: [{ path: 'orders', method: RequestMethod.GET }] });",
+        "  await app.listen(3000);",
+        "}",
+        "bootstrap();"
+      ],
+      "src/app.module.ts": [
+        "import { OrdersController } from './orders.controller';",
+        "import { Module, MiddlewareConsumer } from '@nestjs/common';",
+        "import { RouterModule } from '@nestjs/core';",
+        "import { AuthMiddleware } from './auth.middleware';",
+        "@Module({ controllers: [OrdersController] })",
+        "export class ShopModule {}",
+        "@Module({ imports: [ShopModule, RouterModule.register([{ path: 'shop', module: ShopModule }])] })",
+        "export class AppModule {",
+        "  configure(consumer: MiddlewareConsumer) {",
+        "    consumer.apply(AuthMiddleware).forRoutes('admin/orders');",
+        "  }",
+        "}"
+      ],
+      "src/orders.controller.ts": [
+        "import { Body, Controller, Post } from '@nestjs/common';",
+        "@Controller('orders')",
+        "export class OrdersController {",
+        "  @Post()",
+        "  create(@Body() body) { return this.orders.create(body); }",
+        "}"
+      ],
+      "src/auth.middleware.ts": [
+        "import { Injectable, NestMiddleware, UnauthorizedException } from '@nestjs/common';",
+        "@Injectable()",
+        "export class AuthMiddleware implements NestMiddleware {",
+        "  use(req, res, next) {",
+        "    if (!req.session?.user) throw new UnauthorizedException();",
+        "    next();",
+        "  }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/shop/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

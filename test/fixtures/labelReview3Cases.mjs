@@ -427,7 +427,7 @@ export const CASES = [
   {
     name: 'cs-extension-guard-one-of-two-callers',
     why: 'MapAdmin() is chained with RequireAuthorization() at one call site but called bare at another; every endpoint it maps is labelled protected',
-    route: 'DELETE /users/{id}', want: 'not-protected',
+    route: 'DELETE /v1/admin/users/{id}', want: 'not-protected',
     files: {
       'Api/Api.csproj': '<Project Sdk="Microsoft.NET.Sdk.Web"></Project>\n',
       'Api/Program.cs': L('var app = builder.Build();', 'app.MapGroup("/v2/admin").MapAdmin().RequireAuthorization();', 'app.MapGroup("/v1/admin").MapAdmin();', 'app.Run();'),

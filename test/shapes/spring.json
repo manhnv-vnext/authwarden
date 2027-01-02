@@ -1,0 +1,966 @@
+[
+  {
+    "name": "kotlin: dsl, any request authenticated",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/app/O.kt": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "class OrderController(private val service: OrderService) {",
+        "    @PostMapping",
+        "    fun create(@RequestBody body: OrderDto) = service.create(body)",
+        "}"
+      ],
+      "src/main/kotlin/app/S.kt": [
+        "@Configuration",
+        "class SecurityConfig {",
+        "    @Bean",
+        "    fun chain(http: HttpSecurity): SecurityFilterChain {",
+        "        http {",
+        "            authorizeHttpRequests {",
+        "                authorize(\"/public/**\", permitAll)",
+        "                authorize(anyRequest, authenticated)",
+        "            }",
+        "        }",
+        "        return http.build()",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "kotlin: dsl, permitAll for the method",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/app/O.kt": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "class OrderController(private val service: OrderService) {",
+        "    @PostMapping",
+        "    fun create(@RequestBody body: OrderDto) = service.create(body)",
+        "}"
+      ],
+      "src/main/kotlin/app/S.kt": [
+        "@Configuration",
+        "class SecurityConfig {",
+        "    @Bean",
+        "    fun chain(http: HttpSecurity): SecurityFilterChain {",
+        "        http {",
+        "            authorizeHttpRequests {",
+        "                authorize(HttpMethod.POST, \"/orders/**\", permitAll)",
+        "                authorize(anyRequest, authenticated)",
+        "            }",
+        "        }",
+        "        return http.build()",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "kotlin: dsl, permitAll for another method",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/app/O.kt": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "class OrderController(private val service: OrderService) {",
+        "    @PostMapping",
+        "    fun create(@RequestBody body: OrderDto) = service.create(body)",
+        "}"
+      ],
+      "src/main/kotlin/app/S.kt": [
+        "@Configuration",
+        "class SecurityConfig {",
+        "    @Bean",
+        "    fun chain(http: HttpSecurity): SecurityFilterChain {",
+        "        http {",
+        "            authorizeHttpRequests {",
+        "                authorize(HttpMethod.GET, \"/orders/**\", permitAll)",
+        "                authorize(anyRequest, authenticated)",
+        "            }",
+        "        }",
+        "        return http.build()",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "kotlin: dsl, a matcher that cannot be read",
+    "want": "unknown",
+    "files": {
+      "src/main/kotlin/app/O.kt": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "class OrderController(private val service: OrderService) {",
+        "    @PostMapping",
+        "    fun create(@RequestBody body: OrderDto) = service.create(body)",
+        "}"
+      ],
+      "src/main/kotlin/app/S.kt": [
+        "@Configuration",
+        "class SecurityConfig {",
+        "    @Bean",
+        "    fun chain(http: HttpSecurity): SecurityFilterChain {",
+        "        http {",
+        "            authorizeHttpRequests {",
+        "                authorize(publicPaths(), permitAll)",
+        "                authorize(anyRequest, authenticated)",
+        "            }",
+        "        }",
+        "        return http.build()",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "kotlin: no security at all",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/app/O.kt": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "class OrderController(private val service: OrderService) {",
+        "    @PostMapping",
+        "    fun create(@RequestBody body: OrderDto) = service.create(body)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "kotlin: functional router behind webflux security",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/app/R.kt": [
+        "@Configuration",
+        "class Routes(private val handler: OrderHandler) {",
+        "    @Bean",
+        "    fun api() = coRouter {",
+        "        \"/api\".nest {",
+        "            POST(\"/orders\", handler::create)",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "src/main/kotlin/app/S.kt": [
+        "@Configuration",
+        "@EnableWebFluxSecurity",
+        "class SecurityConfig {",
+        "    @Bean",
+        "    fun chain(http: ServerHttpSecurity): SecurityWebFilterChain {",
+        "        return http.authorizeExchange { it.pathMatchers(\"/login\").permitAll().anyExchange().authenticated() }.build()",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "kotlin: functional router, everything permitted",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/app/R.kt": [
+        "@Configuration",
+        "class Routes(private val handler: OrderHandler) {",
+        "    @Bean",
+        "    fun api() = coRouter {",
+        "        \"/api\".nest {",
+        "            POST(\"/orders\", handler::create)",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "src/main/kotlin/app/S.kt": [
+        "@Configuration",
+        "@EnableWebFluxSecurity",
+        "class SecurityConfig {",
+        "    @Bean",
+        "    fun chain(http: ServerHttpSecurity): SecurityWebFilterChain {",
+        "        return http.authorizeExchange { it.pathMatchers(\"/login\").permitAll().anyExchange().permitAll() }.build()",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected"
+    ]
+  },
+  {
+    "name": "java: composed security annotation",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    @OrderAccess",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/A.java": [
+        "@Target(ElementType.METHOD)",
+        "@Retention(RetentionPolicy.RUNTIME)",
+        "@PreAuthorize(\"hasRole('USER')\")",
+        "public @interface OrderAccess {}"
+      ],
+      "src/main/java/app/M.java": [
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class MethodConfig {}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "java: composed security annotation that permits all",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    @OrderAccess",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/A.java": [
+        "@Target(ElementType.METHOD)",
+        "@Retention(RetentionPolicy.RUNTIME)",
+        "@PreAuthorize(\"permitAll()\")",
+        "public @interface OrderAccess {}"
+      ],
+      "src/main/java/app/M.java": [
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class MethodConfig {}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "java: composed annotation without security",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    @OrderAccess",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/A.java": [
+        "@Retention(RetentionPolicy.RUNTIME)",
+        "public @interface OrderAccess {}"
+      ],
+      "src/main/java/app/M.java": [
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class MethodConfig {}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "java: mapping and security on the interface",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/A.java": [
+        "@RequestMapping(\"/orders\")",
+        "public interface OrderApi {",
+        "    @PostMapping(\"/new\")",
+        "    @PreAuthorize(\"isAuthenticated()\")",
+        "    Order create(@RequestBody Order o);",
+        "}"
+      ],
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "public class OrderController implements OrderApi {",
+        "    @Override",
+        "    public Order create(Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/M.java": [
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class MethodConfig {}"
+      ]
+    },
+    "result": [
+      "POST /orders/new protected"
+    ]
+  },
+  {
+    "name": "java: mapping on the interface, no security",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/A.java": [
+        "@RequestMapping(\"/orders\")",
+        "public interface OrderApi {",
+        "    @PostMapping(\"/new\")",
+        "    ",
+        "    Order create(@RequestBody Order o);",
+        "}"
+      ],
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "public class OrderController implements OrderApi {",
+        "    @Override",
+        "    public Order create(Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/M.java": [
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class MethodConfig {}"
+      ]
+    },
+    "result": [
+      "POST /orders/new unprotected"
+    ]
+  },
+  {
+    "name": "java: inherited method, security on the subclass only",
+    "want": "unknown",
+    "files": {
+      "src/main/java/app/B.java": [
+        "public abstract class BaseController<T> {",
+        "    @PostMapping",
+        "    public T create(@RequestBody T body) { return repo().save(body); }",
+        "}"
+      ],
+      "src/main/java/app/O.java": [
+        "@PreAuthorize(\"hasRole('USER')\")",
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController extends BaseController<Order> {",
+        "}"
+      ],
+      "src/main/java/app/M.java": [
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class MethodConfig {}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "java: inherited method, no security",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/B.java": [
+        "public abstract class BaseController<T> {",
+        "    @PostMapping",
+        "    public T create(@RequestBody T body) { return repo().save(body); }",
+        "}"
+      ],
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController extends BaseController<Order> {",
+        "}"
+      ],
+      "src/main/java/app/M.java": [
+        "@Configuration",
+        "@EnableMethodSecurity",
+        "public class MethodConfig {}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "java interceptor: refuses callers without a session",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/W.java": [
+        "@Configuration",
+        "public class WebConfig implements WebMvcConfigurer {",
+        "    @Override",
+        "    public void addInterceptors(InterceptorRegistry registry) {",
+        "        registry.addInterceptor(new LoginInterceptor());",
+        "    }",
+        "}"
+      ],
+      "src/main/java/app/I.java": [
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "    @Override",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "",
+        "        if (!(handler instanceof HandlerMethod)) {",
+        "            return true;",
+        "        }",
+        "        Object user = request.getSession().getAttribute(\"user\");",
+        "        if (user == null) {",
+        "            response.setStatus(401);",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "java interceptor: refuses, on all paths but this one",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/W.java": [
+        "@Configuration",
+        "public class WebConfig implements WebMvcConfigurer {",
+        "    @Override",
+        "    public void addInterceptors(InterceptorRegistry registry) {",
+        "        registry.addInterceptor(new LoginInterceptor()).addPathPatterns(\"/**\").excludePathPatterns(\"/orders/**\");",
+        "    }",
+        "}"
+      ],
+      "src/main/java/app/I.java": [
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "    @Override",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "",
+        "        if (!(handler instanceof HandlerMethod)) {",
+        "            return true;",
+        "        }",
+        "        Object user = request.getSession().getAttribute(\"user\");",
+        "        if (user == null) {",
+        "            response.setStatus(401);",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "java interceptor: refuses, on another path",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/W.java": [
+        "@Configuration",
+        "public class WebConfig implements WebMvcConfigurer {",
+        "    @Override",
+        "    public void addInterceptors(InterceptorRegistry registry) {",
+        "        registry.addInterceptor(new LoginInterceptor()).addPathPatterns(\"/admin/**\");",
+        "    }",
+        "}"
+      ],
+      "src/main/java/app/I.java": [
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "    @Override",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "",
+        "        if (!(handler instanceof HandlerMethod)) {",
+        "            return true;",
+        "        }",
+        "        Object user = request.getSession().getAttribute(\"user\");",
+        "        if (user == null) {",
+        "            response.setStatus(401);",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "java interceptor: refuses, excluded paths cannot be read",
+    "want": "unknown",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/W.java": [
+        "@Configuration",
+        "public class WebConfig implements WebMvcConfigurer {",
+        "    @Override",
+        "    public void addInterceptors(InterceptorRegistry registry) {",
+        "        registry.addInterceptor(new LoginInterceptor()).addPathPatterns(\"/**\").excludePathPatterns(props.getOpen());",
+        "    }",
+        "}"
+      ],
+      "src/main/java/app/I.java": [
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "    @Override",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "",
+        "        if (!(handler instanceof HandlerMethod)) {",
+        "            return true;",
+        "        }",
+        "        Object user = request.getSession().getAttribute(\"user\");",
+        "        if (user == null) {",
+        "            response.setStatus(401);",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "java interceptor: a wrong token is refused, none is not",
+    "want": "not protected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/W.java": [
+        "@Configuration",
+        "public class WebConfig implements WebMvcConfigurer {",
+        "    @Override",
+        "    public void addInterceptors(InterceptorRegistry registry) {",
+        "        registry.addInterceptor(new LoginInterceptor());",
+        "    }",
+        "}"
+      ],
+      "src/main/java/app/I.java": [
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "    @Override",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "",
+        "        String token = request.getHeader(\"token\");",
+        "        if (token != null && !jwt.verify(token)) {",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "java interceptor: lets some callers through first",
+    "want": "not protected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/W.java": [
+        "@Configuration",
+        "public class WebConfig implements WebMvcConfigurer {",
+        "    @Override",
+        "    public void addInterceptors(InterceptorRegistry registry) {",
+        "        registry.addInterceptor(new LoginInterceptor());",
+        "    }",
+        "}"
+      ],
+      "src/main/java/app/I.java": [
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "    @Override",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "",
+        "        String token = request.getHeader(\"token\");",
+        "        if (request.getHeader(\"X-Internal\") != null || token != null) {",
+        "            return true;",
+        "        }",
+        "        return false;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "java interceptor: only writes a log",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/W.java": [
+        "@Configuration",
+        "public class WebConfig implements WebMvcConfigurer {",
+        "    @Override",
+        "    public void addInterceptors(InterceptorRegistry registry) {",
+        "        registry.addInterceptor(new LoginInterceptor());",
+        "    }",
+        "}"
+      ],
+      "src/main/java/app/I.java": [
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "    @Override",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "",
+        "        log.info(request.getHeader(\"token\"));",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "java interceptor: verified or refused",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/W.java": [
+        "@Configuration",
+        "public class WebConfig implements WebMvcConfigurer {",
+        "    @Override",
+        "    public void addInterceptors(InterceptorRegistry registry) {",
+        "        registry.addInterceptor(new LoginInterceptor());",
+        "    }",
+        "}"
+      ],
+      "src/main/java/app/I.java": [
+        "public class LoginInterceptor implements HandlerInterceptor {",
+        "    @Override",
+        "    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {",
+        "",
+        "        String token = request.getHeader(\"token\");",
+        "        if (StringUtils.isBlank(token)) {",
+        "            throw new UnauthorizedException();",
+        "        }",
+        "        UserContext.set(jwt.parse(token));",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "java: Sa-Token annotation with its interceptor",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    @SaCheckLogin",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/java/app/W.java": [
+        "@Configuration",
+        "public class WebConfig implements WebMvcConfigurer {",
+        "    @Override",
+        "    public void addInterceptors(InterceptorRegistry registry) {",
+        "        registry.addInterceptor(new SaInterceptor()).addPathPatterns(\"/**\");",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "java: Sa-Token annotation nobody reads",
+    "want": "not protected",
+    "files": {
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    @SaCheckLogin",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "java: chain in a module this one depends on",
+    "want": "protected",
+    "files": {
+      "shop/pom.xml": [
+        "<project><artifactId>shop</artifactId><dependencies><dependency><groupId>app</groupId><artifactId>security</artifactId></dependency></dependencies></project>"
+      ],
+      "security/pom.xml": [
+        "<project><artifactId>security</artifactId><dependencies></dependencies></project>"
+      ],
+      "security/src/main/java/app/S.java": [
+        "@Configuration",
+        "public class SecurityConfig {",
+        "    @Bean",
+        "    SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "        http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "        return http.build();",
+        "    }",
+        "}"
+      ],
+      "shop/src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "java: chain in a module this one does not depend on",
+    "want": "unprotected",
+    "files": {
+      "shop/pom.xml": [
+        "<project><artifactId>shop</artifactId><dependencies></dependencies></project>"
+      ],
+      "security/pom.xml": [
+        "<project><artifactId>security</artifactId><dependencies></dependencies></project>"
+      ],
+      "security/src/main/java/app/S.java": [
+        "@Configuration",
+        "public class SecurityConfig {",
+        "    @Bean",
+        "    SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "        http.authorizeHttpRequests(a -> a.anyRequest().authenticated());",
+        "        return http.build();",
+        "    }",
+        "}"
+      ],
+      "shop/src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "java: permitted paths of application.yml, lists this path",
+    "want": "unprotected",
+    "files": {
+      "src/main/java/app/S.java": [
+        "@Configuration",
+        "public class SecurityConfig {",
+        "    private IgnoreUrls ignoreUrls;",
+        "    @Bean",
+        "    SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "        http.authorizeHttpRequests(a -> {",
+        "            for (String url : ignoreUrls.getUrls()) {",
+        "                a.requestMatchers(url).permitAll();",
+        "            }",
+        "            a.anyRequest().authenticated();",
+        "        });",
+        "        return http.build();",
+        "    }",
+        "}"
+      ],
+      "src/main/java/app/P.java": [
+        "@ConfigurationProperties(prefix = \"secure.ignored\")",
+        "public class IgnoreUrls {",
+        "    private List<String> urls;",
+        "}"
+      ],
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/resources/application.yml": [
+        "secure:",
+        "  ignored:",
+        "    urls:",
+        "      - /orders/**",
+        "      - /health"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected"
+    ]
+  },
+  {
+    "name": "java: permitted paths of application.yml, lists another path",
+    "want": "protected",
+    "files": {
+      "src/main/java/app/S.java": [
+        "@Configuration",
+        "public class SecurityConfig {",
+        "    private IgnoreUrls ignoreUrls;",
+        "    @Bean",
+        "    SecurityFilterChain chain(HttpSecurity http) throws Exception {",
+        "        http.authorizeHttpRequests(a -> {",
+        "            for (String url : ignoreUrls.getUrls()) {",
+        "                a.requestMatchers(url).permitAll();",
+        "            }",
+        "            a.anyRequest().authenticated();",
+        "        });",
+        "        return http.build();",
+        "    }",
+        "}"
+      ],
+      "src/main/java/app/P.java": [
+        "@ConfigurationProperties(prefix = \"secure.ignored\")",
+        "public class IgnoreUrls {",
+        "    private List<String> urls;",
+        "}"
+      ],
+      "src/main/java/app/O.java": [
+        "@RestController",
+        "@RequestMapping(\"/orders\")",
+        "public class OrderController {",
+        "    ",
+        "    @PostMapping",
+        "    public Order create(@RequestBody Order o) { return service.save(o); }",
+        "}"
+      ],
+      "src/main/resources/application.yml": [
+        "secure:",
+        "  ignored:",
+        "    urls:",
+        "      - /login",
+        "      - /health"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "java: Spring Data REST repository",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependencies><dependency><artifactId>spring-boot-starter-data-rest</artifactId></dependency></dependencies></project>"
+      ],
+      "src/main/java/app/R.java": [
+        "import org.springframework.data.jpa.repository.JpaRepository;",
+        "public interface OrderRepository extends JpaRepository<Order, Long> {",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "GET /orders unprotected",
+      "GET /orders/{id} unprotected",
+      "PATCH /orders/{id} unprotected",
+      "POST /orders unprotected",
+      "PUT /orders/{id} unprotected"
+    ]
+  }
+]

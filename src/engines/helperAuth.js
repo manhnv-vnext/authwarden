@@ -21,7 +21,7 @@ const RESPONDS = /\breturn\b[^;]*\b40[13]\b/;
 const NOT_A_CALLEE = /^(?:if|for|while|switch|catch|function|return|await|new|typeof|async|super|import|require|String|Number|Boolean|Object|Array|JSON|Promise|Error|Date|Math|parseInt|parseFloat)$/;
 // How many calls away from the handler a check is still followed
 const MAX_HOPS = 3;
-const EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '/index.ts', '/index.tsx', '/index.js', '/index.mjs'];
+const EXTS = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts', '/index.ts', '/index.tsx', '/index.js', '/index.mjs'];
 
 const esc = (s) => s.replace(/\$/g, '\\$');
 const relOf = (file) => file.relative.replace(/\\/g, '/');
@@ -38,7 +38,9 @@ function nextChar(skel, i) {
 /** End of an expression starting at `from`: first `;`, `,`, closing bracket or line break at depth 0. */
 export function expressionEnd(skel, from) {
   let depth = 0;
-  for (let i = from; i < skel.length; i++) {
+  // <TReq extends Request, TRes extends Response>(req: TReq, res: TRes) => ...
+  const types = skel[from + skel.slice(from, from + 40).search(/\S/)] === '<' ? /^\s*<(?:[^<>()]|<[^<>]*>)*>\s*(?=\()/.exec(skel.slice(from, from + 600)) : null;
+  for (let i = from + (types ? types[0].length : 0); i < skel.length; i++) {
     const ch = skel[i];
     if ('([{'.includes(ch)) depth++;
     else if (')]}'.includes(ch)) { if (--depth < 0) return i; }
@@ -104,6 +106,30 @@ function findFunction(skel, name) {
   return functionFrom(skel, decl.index + decl[0].length, { async: Boolean(decl[1]), keyword: Boolean(decl[2]), single: decl[3] });
 }
 
+/** h of `export const svc = { async h() {} }`, `{ h: async () => {} }` and `class Svc { static async h() {} }`, or null. */
+function findMember(skel, owner, name) {
+  const head = new RegExp(`\\b(?:const\\s+${esc(owner)}\\s*(?::[^=;{]+)?=\\s*|class\\s+${esc(owner)}\\b[^{;]*)\\{`).exec(skel);
+  if (!head) return null;
+  const [open, close] = rangeOf(skel, head.index + head[0].length - 1);
+  const isClass = head[0].startsWith('class');
+  const inner = withoutNested(skel.slice(open + 1, close));
+  const m = new RegExp(`(?:^|[,;{}\\n])\\s*${isClass ? '(?:public\\s+)?static\\s+' : ''}(?:(async\\s+)?${esc(name)}\\s*${TYPE_PARAMS}\\(|${esc(name)}\\s*[:=]\\s*(async\\s*)?(function\\s*[\\w$]*\\s*)?\\()`).exec(inner);
+  if (!m) return null;
+  const arrow = m[2] !== undefined || m[3] !== undefined || /[:=]\s*\($/.test(m[0]);
+  return functionFrom(skel, open + 1 + m.index + m[0].length, { async: Boolean(m[1] || m[2]), keyword: !arrow || Boolean(m[3]), single: null });
+}
+
+/** The text of an object or class with the contents of its inner braces and parentheses blanked. */
+function withoutNested(text) {
+  let depth = 0;
+  return text.replace(/[^\n]/g, ch => {
+    if (/[)}\]]/.test(ch)) depth--;
+    const out = depth > 0 ? ' ' : ch;
+    if (/[({[]/.test(ch)) depth++;
+    return out;
+  });
+}
+
 /** The function whose head ends at `end`: after its "(", or after "x => " for a `single` parameter. */
 export function functionFrom(skel, end, { async, keyword, single }) {
   let at = end;
@@ -149,6 +175,11 @@ function unconditional(skel) {
     }
     strip(k, skel[k] === '{' ? balancedRange(skel, k)[1] + 1 : expressionEnd(skel, k));
   }
+  // const user = header ? await verifyToken(header) : null
+  for (const m of skel.matchAll(/\?\s*(?:await\s+)?[A-Za-z_$][\w$.]*\s*\(/g)) {
+    const end = balancedRange(skel, m.index + m[0].length - 1)[1] + 1;
+    if (/^\s*:\s*(?:null|undefined|false)\b/.test(skel.slice(end, end + 40))) out = out.slice(0, m.index) + blank(out.slice(m.index, end)) + out.slice(end);
+  }
   return out;
 }
 
@@ -168,9 +199,9 @@ function refusals(skel, code) {
 }
 
 // A database write: db.post.create(...), prisma.user.update(...), db.insert(posts), supabase.from('posts').delete()
-const DB_WRITE = /(?<![\w$.])(?:db|prisma|database|\w*Prisma|prismaClient|drizzle)(?:\s*\.\s*([\w$]+))?\s*\.\s*(?:create|createMany|createManyAndReturn|update|updateMany|upsert|delete|deleteMany|insert|insertOne|insertMany|updateOne|deleteOne)\s*\(|\.\s*from\s*\([^()]*\)\s*\.\s*(?:insert|update|upsert|delete)\s*\(/g;
+export const DB_WRITE = /(?<![\w$.])(?:db|prisma|database|\w*Prisma|prismaClient|drizzle)(?:\s*\.\s*([\w$]+))?\s*\.\s*(?:create|createMany|createManyAndReturn|update|updateMany|upsert|delete|deleteMany|insert|insertOne|insertMany|updateOne|deleteOne)\s*\(|\.\s*from\s*\([^()]*\)\s*\.\s*(?:insert|update|upsert|delete)\s*\(/g;
 // Bookkeeping that may come before the check: audit and rate-limit rows, expired sessions
-const BOOKKEEPING = /log|audit|attempt|rate|limit|metric|event|analytic|session|token|visit/i;
+export const BOOKKEEPING = /log|audit|attempt|rate|limit|metric|event|analytic|session|token|visit/i;
 
 /** Blanks the bodies of functions declared inside a body: they run when called, not where they are written. Those around `at` stay. */
 function withoutInnerFunctions(skel, at = -1) {
@@ -294,6 +325,13 @@ function meansAnonymous(text, ids) {
   if (either.length > 1) return either.some(part => meansAnonymous(part, ids));
   const both = splitAt(t, '&&');
   if (both.length > 1) return both.every(part => meansAnonymous(part, ids));
+  // !(context.auth && context.auth.uid): one of them is missing
+  const group = t.match(/^!\s*(?=\()/);
+  if (group && balancedRange(t, group[0].length, t.length)[1] === t.length - 1) {
+    const inner = t.slice(group[0].length + 1, -1);
+    if (splitAt(inner, '||').length > 1) return splitAt(inner, '||').every(part => meansAnonymous(`!${part.trim()}`, ids));
+    if (splitAt(inner, '&&').length > 1) return splitAt(inner, '&&').some(part => /^[\w$.?\s]+$/.test(part) && meansAnonymous(`!${part.trim()}`, ids));
+  }
   const caller = (name) => ids.has(name) || (CREDENTIAL_NAME.test(name) && !SETTING_NAME.test(name));
   const names = t.match(/[A-Za-z_$][\w$]*/g) || [];
   // !(await auth()), (await getServerSession(options)) === null: the caller read in the condition itself
@@ -362,6 +400,48 @@ function alwaysRun(skel, code, ids, found) {
     out = out.slice(0, m.index) + blank(out.slice(m.index, end)) + out.slice(end);
   }
   return out;
+}
+
+/** Whether what is left of a body still does something for the caller, other than saying no. */
+function stillWorks(skel, code, wrote) {
+  for (const m of skel.matchAll(/\bcatch\s*(?:\([^)]*\)\s*)?\{/g)) {
+    const [a, b] = rangeOf(skel, m.index + m[0].length - 1);
+    [skel, code] = [skel, code].map(t => t.slice(0, a) + blank(t.slice(a, b + 1)) + t.slice(b + 1));
+  }
+  if (/\bawait\b/.test(skel)) return true;
+  if (wrote) return false; // the branch with the check made the change, and the end only says so
+  return [...skel.matchAll(/\breturn\b\s*(?=[^\s;}])/g)].some(m => {
+    const end = expressionEnd(skel, m.index + m[0].length);
+    const said = code.slice(m.index, end);
+    return !/\b[45]\d\d\b|error|not_?found|unauthori[sz]ed|forbidden|bad_?request|not_?allowed|unknown|invalid|\bnull\b|\bundefined\b|\bfalse\b|\bnext\s*\(/i.test(said);
+  });
+}
+
+/**
+ * Offset of a check that stands in one branch only, while callers who take another way are served too, or -1:
+ *   if (path === 'grants') { const user = await requireUser(req); return grants(user); }  return list();
+ *   if (req.headers.has('authorization')) await requireUser(req);
+ */
+function checkedInBranches(skel, code, ids, holds) {
+  let rest = skel;
+  let first = -1;
+  let wrote = false;
+  for (const m of skel.matchAll(/\bif\s*\(/g)) {
+    if (rest[m.index] !== 'i') continue;
+    const cond = rangeOf(skel, m.index + m[0].length - 1);
+    const text = code.slice(cond[0] + 1, cond[1]);
+    // The methods of a route are judged one by one elsewhere; path === 'grants' && req.method === 'GET' is about the path too
+    if (text.split('&&').every(part => /\bmethod\b|\bNODE_ENV\b/.test(part)) || meansAnonymous(skel.slice(cond[0] + 1, cond[1]), ids)) continue;
+    let k = cond[1] + 1;
+    while (/\s/.test(skel[k] || '')) k++;
+    const end = skel[k] === '{' ? rangeOf(skel, k)[1] + 1 : expressionEnd(skel, k);
+    if (!/\(/.test(skel.slice(k, end)) || !holds(blank(skel.slice(0, k)) + skel.slice(k, end))) continue;
+    if (first === -1) first = m.index;
+    wrote ||= [...skel.slice(k, end).matchAll(DB_WRITE)].length > 0;
+    rest = rest.slice(0, m.index) + blank(rest.slice(m.index, end)) + rest.slice(end);
+  }
+  if (first === -1 || !stillWorks(blank(rest.slice(0, first)) + rest.slice(first), code, wrote)) return -1;
+  return holds(rest) ? -1 : first;
 }
 
 const FUNCTION_START = /^\s*(?:async\b\s*)?(?:function\b|(?:<[^()]*>\s*)?\([\s\S]*?\)\s*(?::[^=]*)?=>|[A-Za-z_$][\w$]*\s*=>)/;
@@ -489,6 +569,12 @@ function usesOf(skel, name) {
     out.push({ at: m.index, call: false, callee: callee.replace(/\s+/g, ''), index, key, open: i });
   }
   return out;
+}
+
+/** [after the "(", at the ")"] of the call of the name at `at`, or null. */
+function argumentsAt(skel, at) {
+  const m = skel.slice(at, at + 300).match(/^[\w$.\s?!]+\(/);
+  return m ? [at + m[0].length, rangeOf(skel, at + m[0].length - 1)[1]] : null;
 }
 
 // Callbacks that may never run, or run after the caller has moved on: an empty list has no items, .catch() needs an error
@@ -629,6 +715,12 @@ function createResolver(project, extraAuth) {
         bases.push(prefix + spec.slice(2), prefix + 'src/' + spec.slice(2));
         if (d === '.' || d === '/') break;
       }
+    } else if (spec.startsWith('src/')) {
+      // NestJS and others start with the project directory as the root of imports
+      for (let d = dir; ; d = path.posix.dirname(d)) {
+        bases.push((d === '.' ? '' : d + '/') + spec);
+        if (d === '.' || d === '/') break;
+      }
     } else if (/^(?:\$lib|~~|@@)(?:\/|$)/.test(spec)) {
       // SvelteKit's $lib is src/lib; ~~ and @@ are the root of a Nuxt project
       const rest = spec.replace(/^\$lib/, 'src/lib').replace(/^(?:~~|@@)\//, '');
@@ -711,12 +803,17 @@ function createResolver(project, extraAuth) {
   };
 
   /** Where a function is declared, following imports and barrel files: { file, from, to, async } or null. */
+  const memberOf = (file, owner, name) => {
+    const fn = findMember(getSkeleton(file) || '', owner, name);
+    return fn ? { file, ...fn } : null;
+  };
   const locate = (file, name, depth = 0) => {
     if (depth > 4) return null;
     // user.whoami(): only a namespace import makes the member a helper of another file
     const member = name?.match(/^([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)$/);
     if (member) {
       const imported = importsOf(file).get(member[1]);
+      if (imported?.exported && imported.exported !== '*') return memberOf(imported.file, imported.exported, member[2]);
       if (!imported || imported.exported !== '*') return null;
       return locate(imported.file, member[2] === 'default' ? null : member[2], depth + 1);
     }
@@ -772,7 +869,7 @@ function createResolver(project, extraAuth) {
     // if (!process.env.API_SECRET) return true: open to everyone while the secret is not set
     const opens = /\bif\s*\(\s*!\s*[\w$.?]+\s*\)\s*(?:\{[^{}]*?)?\breturn\s+true\b/.test(code);
     let kind = null;
-    if (nested.some(c => c.kind === 'throws' && c.start < first.length) || bodyEnforces(first, code, extraAuth, { stops: THROWS, identities, swallowed }) || endsInRefusal(skel, code, identities) || returnsCaller(skel, code)) kind = 'throws';
+    if (nested.some(c => c.kind === 'throws' && c.start < first.length) || bodyEnforces(first, code, extraAuth, { stops: THROWS, identities, swallowed }) || endsInRefusal(skel, code, identities) || returnsCaller(skel, code) || nested.some(c => c.kind === 'answers' && turnedAway(first, c, /\bthrow\b/))) kind = 'throws';
     else if (bodyEnforces(answered, code, extraAuth, { stops: RESPONDS, identities }) || nested.some(c => c.kind === 'responds' && passesOn(answered, boundIdentities(answered, [c])))) kind = 'responds';
     else if (opens) kind = null;
     else if (nested.length || identityVariables(skel).size || readsIdentity(skel) || comparesSecret(code) || readsCookieSession(skel)) kind = 'answers';
@@ -831,7 +928,9 @@ function createResolver(project, extraAuth) {
 
   /** return secureCompare(req.headers.get('authorization'), `Bearer ${env.CRON_SECRET}`) */
   const comparesSecret = (code) => /env\.\w*(?:SECRET|TOKEN|PASSWORD|KEY)/.test(code) &&
-    (/\b\w*(?:compare|equals?)\w*\s*\([^;]*\benv\.\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)/i.test(code) || /\breturn\s+[\w$.?()'"\-[\]]+\s*===?\s*(?:`[^`$]*\$\{\s*)?(?:process\.)?env\.\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)/.test(code));
+    (/\b\w*(?:compare|equals?)\w*\s*\([^;]*\benv\.\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)/i.test(code) || /\breturn\s+[\w$.?()'"\-[\]]+\s*===?\s*(?:`[^`$]*\$\{\s*)?(?:process\.)?env\.\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)/.test(code) || comparesNamed(code));
+  /** const secret = env.WORKER_SECRET; return !!secret && req.headers.get('authorization') === `Bearer ${secret}`; */
+  const comparesNamed = (code) => [...code.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:process\.)?env\.\w*(?:SECRET|TOKEN|PASSWORD|KEY)\w*\s*[;\n]/g)].some(m => new RegExp(`\\breturn\\s+(?:!!\\s*|Boolean\\s*\\(\\s*)?${esc(m[1])}\\s*\\)?\\s*&&\\s*[\\w$.?()'"\\-[\\]]+\\s*===?\\s*(?:\`[^\`$]*\\$\\{\\s*)?${esc(m[1])}(?![\\w$])[^|]*;?\\s*\\}\\s*$`).test(code));
 
   /** A token taken from a cookie and then looked up: the session it stands for. */
   const readsCookieSession = (skel) => {
@@ -855,6 +954,14 @@ function createResolver(project, extraAuth) {
   };
 
   /** Calls in a body to helpers that say something about the caller: [{ name, kind, file, start }]. */
+  /** After the try block that closes at `c` comes only its catch, which does no work, and then the body ends. */
+  const endsAfter = (skel, c) => {
+    const head = skel.slice(c + 1).match(/^\s*catch\s*(?:\([^)]*\))?\s*\{/);
+    if (!head) return false;
+    const [open, close] = rangeOf(skel, c + head[0].length);
+    return !/\bawait\b/.test(skel.slice(open, close)) && firstWrite(skel.slice(open, close)) === null && /^\s*\{/.test(skel) && /^\s*(?:return\b[^;()]*;?\s*)?\}\s*$/.test(skel.slice(close + 1));
+  };
+
   const calls = (file, skel, hops, self = null, stops = undefined, swallowed = null, given = null) => {
     const out = [];
     let tries = swallowed;
@@ -881,7 +988,7 @@ function createResolver(project, extraAuth) {
         // helper().catch(() => null), or a try whose catch carries on: the caller runs anyway
         if (/^\s*\.\s*catch\s*\(/.test(after)) kind = 'answers';
         tries = tries || swallowingTries(skel, stops);
-        if (tries.some(([o, c]) => o < m.index && m.index < c)) kind = 'answers';
+        if (tries.some(([o, c]) => o < m.index && m.index < c && (stops || !endsAfter(skel, c)))) kind = 'answers';
         // An async helper that is not awaited rejects after the caller has moved on
         const stmt = skel.slice(Math.max(skel.lastIndexOf(';', m.index), skel.lastIndexOf('{', m.index), skel.lastIndexOf('}', m.index)) + 1, m.index);
         if (v.async && !/\bawait\b|\breturn\b|=>/.test(stmt) && !/^\s*\.\s*then\s*\(/.test(after) && stmt.trim() !== '') kind = 'answers';
@@ -931,11 +1038,15 @@ function createResolver(project, extraAuth) {
       m[2] = m[2].replace(/\s+/g, '');
       if (names.has(m[2])) out.push(...patternBindings(m[1]));
     }
+    // let user; user = await me();
+    for (const m of skel.matchAll(/(?:^|[;{}\n])\s*([A-Za-z_$][\w$]*)\s*=(?![=>])\s*await\s+([A-Za-z_$][\w$]*(?:\s*\.\s*[A-Za-z_$][\w$]*)?)\s*\(/g)) {
+      if (names.has(m[2].replace(/\s+/g, '')) && new RegExp(`\\blet\\s+${esc(m[1])}\\s*(?::[^=;\\n]+)?(?:;|\\n)`).test(skel)) out.push(m[1]);
+    }
     return out;
   };
 
   /** if (!(await hasCronSecret(req))) return new Response(null, { status: 401 }) */
-  const turnedAway = (skel, call) => {
+  const turnedAway = (skel, call, stops = /\breturn\b|\bthrow\b/) => {
     for (const m of skel.matchAll(new RegExp(`\\bif\\s*\\(\\s*!\\s*\\(?\\s*(?:await\\s+)?${call.name.split('.').map(esc).join('\\s*\\.\\s*')}\\s*\\(`, 'g'))) {
       const cond = rangeOf(skel, skel.indexOf('(', m.index));
       const args = rangeOf(skel, m.index + m[0].length - 1);
@@ -943,7 +1054,7 @@ function createResolver(project, extraAuth) {
       let k = cond[1] + 1;
       while (/\s/.test(skel[k] || '')) k++;
       const branch = skel[k] === '{' ? skel.slice(k, rangeOf(skel, k)[1]) : skel.slice(k, expressionEnd(skel, k));
-      if (/\breturn\b|\bthrow\b/.test(surely(branch)) || THROWS.test(surely(branch))) return true;
+      if (stops.test(surely(branch)) || THROWS.test(surely(branch))) return true;
     }
     return false;
   };
@@ -957,9 +1068,35 @@ function createResolver(project, extraAuth) {
   };
 
   /**
+   * const token = req.headers.authorization; if (!token) throw new Unauthorized(): nobody gets on without a
+   * credential, but whether a made-up one is refused is decided somewhere else. Says so, or null.
+   */
+  const demands = (file, body, code) => {
+    const skel = unconditional(withoutDeferred(body, { work: true }));
+    const own = demandedHeader(skel, code);
+    if (own) return `it asks for a credential (${own}), and whether that is verified could not be read`;
+    for (const m of skel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(\s*(?:req|request)\s*\)/g)) {
+      const fn = NOT_A_CALLEE.test(m[1]) ? null : locate(file, m[1]);
+      if (!fn || !demandedHeader(getSkeleton(fn.file).slice(fn.from, fn.to + 1), getCode(fn.file).slice(fn.from, fn.to + 1), true)) continue;
+      return `${m[1]}() asks for a credential, and whether that is verified could not be read`;
+    }
+    // Fastify: reply.hijack(); service.handle({ raw: req.raw, rawResponse: reply.raw })
+    if (/\.\s*hijack\s*\(\s*\)/.test(skel) && /\b(?:req|request)\s*\.\s*raw\b/.test(skel)) return 'the raw request is handed on, and whether the caller is checked there could not be read';
+    // if (!ticket) { socket.close(4001, 'Invalid ticket'); return; }: 1008 and 4401 are what 401 is to a WebSocket
+    if (/\.\s*close\s*\(\s*(?:1008|4001|4003|4401|4403)\b/.test(code)) return 'it closes the socket of some callers, and for whom could not be read';
+    return null;
+  };
+
+  /**
    * The helper whose check protects a body: "currentUserId()" or "currentUserId() (lib/user.ts)".
    * null when the body calls none, or calls one and ignores its answer.
    */
+  const restIsInside = (skel, call, ids) => {
+    const rest = skel.slice(rangeOf(skel, skel.indexOf('(', call.start))[1] + 1);
+    const m = rest.match(/^\s*;?\s*if\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*\{/);
+    if (!m || !ids.includes(m[1])) return false;
+    return /^\s*\}?\s*$/.test(rest.slice(rangeOf(rest, m[0].length - 1)[1] + 1));
+  };
   const check = (file, body, code, options = {}) => {
     const skel = withoutDeferred(body, { work: true });
     const found = calls(file, unconditional(skel), MAX_HOPS, null, undefined, options.swallowed, options.given);
@@ -974,6 +1111,7 @@ function createResolver(project, extraAuth) {
       if (!ids.length) continue;
       if (bodyEnforces(skel, code, extraAuth, { ...options, identities: ids })) return label(c);
       if (c.kind === 'responds' && passesOn(skel, ids)) return label(c);
+      if (c.kind === 'answers' && restIsInside(skel, c, ids)) return label(c);
     }
     return null;
   };
@@ -1009,6 +1147,8 @@ function createResolver(project, extraAuth) {
       const alone = skipped.find(([a, b]) => !holds(every.slice(0, a) + blank(every.slice(a, b)) + every.slice(b)));
       return { state: 'unknown', kind: 'condition', at: (alone || skipped[0])[0] };
     }
+    const elsewhere = checkedInBranches(every, code, ids, holds);
+    if (elsewhere !== -1) return { state: 'unknown', kind: 'condition', at: elsewhere };
     if (/!==?/.test(every) && code.includes('process.env.')) {
       const unset = openWhenUnset(every, code);
       if (unset.at !== -1 && !holds(unset.skel)) return { state: 'unknown', kind: 'unset', at: unset.at, text: unset.text };
@@ -1053,7 +1193,9 @@ function createResolver(project, extraAuth) {
       raw = raw.slice(0, m.index) + blank(raw.slice(m.index, end)) + raw.slice(end);
     }
     const first = Math.min(...calls(file, raw, MAX_HOPS, null, undefined, null, given).map(c => c.start), firstIdentity(raw));
-    return first < Infinity && /\bif\s*\([\s\S]*?\b(?:return|throw)\b/.test(raw.slice(first)) ? 'partly' : 'open';
+    if (first < Infinity && /\bif\s*\([\s\S]*?\b(?:return|throw)\b/.test(raw.slice(first))) return 'partly';
+    // if (!isWorker(req)) await requireAdmin(req): some are asked
+    return /\bif\s*\(/.test(raw) && check(file, withoutInnerFunctions(skel, at).slice(0, at), code.slice(0, at), { given }) ? 'partly' : 'open';
   };
 
   const firstIdentity = (skel) => {
@@ -1133,7 +1275,10 @@ function createResolver(project, extraAuth) {
       for (const use of usesOf(skel, name)) {
         if (use.at > end) continue;
         if (pathTo(skel, code, use.at).around.some(({ cond, negated }) => !negated && notFunction.test(code.slice(cond[0], cond[1] + 1)))) continue;
-        const here = reach(fn.file, skel, code, use.at, given);
+        let here = reach(fn.file, skel, code, use.at, given);
+        // handler(req, await requireUser(req)): the arguments are worked out first
+        const args = here !== 'checked' && use.call ? argumentsAt(skel, use.at) : null;
+        if (args && /\bawait\b/.test(skel.slice(...args)) && reach(fn.file, skel, code, args[1], given) === 'checked') here = 'checked';
         if (here === 'checked') { states.push(here); continue; }
         // const withTeam = (handler) => withUser(async (req) => { ...; return handler(req); }): withUser() decides too
         const outer = enclosingCalls(skel, use.at).filter(c => locate(fn.file, c.callee))
@@ -1270,7 +1415,30 @@ function createResolver(project, extraAuth) {
     return parent && parent.state !== 'open' ? parent : { state, file };
   };
 
-  return { check, wrapper, handler, weakness, maybe, locate, importsOf, resolveSpec, isInstalled: aliases.isInstalled };
+  return { check, wrapper, handler, weakness, maybe, demands, locate, importsOf, resolveSpec, isInstalled: aliases.isInstalled };
+}
+
+const CREDENTIAL_HEADER = /(?:\bheaders?\s*(?:\??\.\s*(?:get\s*\(\s*)?|\?\.\s*\[\s*|\[\s*|\(\s*))['"`]?((?:proxy-)?authorization|[\w-]*(?:token|api[_-]?key|secret|signature)[\w-]*)\b/i;
+/** The header that a body reads a credential from and refuses to go on without, or null. */
+function demandedHeader(skel, code, throws = false) {
+  for (const m of skel.matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=(?![=>])\s*/g)) {
+    const from = m.index + m[0].length;
+    const header = code.slice(from, expressionEnd(skel, from)).match(CREDENTIAL_HEADER)?.[1];
+    if (!header || /csrf|xsrf|captcha/i.test(header)) continue;
+    const name = esc(m[1]);
+    for (const i of skel.matchAll(/\bif\s*\(/g)) {
+      if (i.index < from) continue;
+      const cond = rangeOf(skel, i.index + i[0].length - 1);
+      const test = skel.slice(cond[0] + 1, cond[1]);
+      // if (!token), if (!parsed.success), if (typeof token !== 'string' || !token)
+      if (/&&/.test(test) || !new RegExp(`(?:^|\\|\\|)\\s*!\\s*${name}(?:\\s*\\??\\.\\s*(?:success|length|startsWith\\s*\\([^()]*\\)))?\\s*(?:$|\\|\\|)`).test(test)) continue;
+      let k = cond[1] + 1;
+      while (/\s/.test(skel[k] || '')) k++;
+      const branch = code.slice(k, skel[k] === '{' ? rangeOf(skel, k)[1] : expressionEnd(skel, k));
+      if (throws ? /\bthrow\b/.test(branch) : /\bthrow\b[^;]*(?:\b40[13]\b|unauthori[sz]ed|unauthenticated|forbidden|authentication)|\breturn\b[^;]*\b40[13]\b|\b40[13]\b[\s\S]*\breturn\b/i.test(branch)) return header;
+    }
+  }
+  return null;
 }
 
 // Options that switch a wrapper's check off for one route

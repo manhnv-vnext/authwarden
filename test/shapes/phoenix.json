@@ -1,0 +1,843 @@
+[
+  {
+    "name": "phoenix: a pipeline without a check",
+    "want": "unprotected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through :api",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if conn.assigns[:current_user] do",
+        "      conn",
+        "    else",
+        "      conn |> put_status(401) |> halt()",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "phoenix: a plug that halts",
+    "want": "protected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through [:api, :auth]",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if conn.assigns[:current_user] do",
+        "      conn",
+        "    else",
+        "      conn |> put_status(401) |> halt()",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "phoenix: a plug that does not halt",
+    "want": "unprotected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through [:api, :auth]",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if conn.assigns[:current_user], do: conn, else: put_status(conn, 401)",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "phoenix: a plug that turns signed-in users away",
+    "want": "unprotected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through [:api, :auth]",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if conn.assigns[:current_user] do",
+        "      conn |> redirect(to: \"/\") |> halt()",
+        "    else",
+        "      conn",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "phoenix: a plug that a setting switches off",
+    "want": "unknown",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through [:api, :auth]",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if Application.get_env(:app, :auth_enabled) && is_nil(conn.assigns[:current_user]) do",
+        "      conn |> send_resp(401, \"\") |> halt()",
+        "    else",
+        "      conn",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "phoenix: clauses of a plug",
+    "want": "protected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through [:api, :auth]",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(%{assigns: %{current_user: %User{}}} = conn, _opts), do: conn",
+        "  def require_user(conn, _opts), do: conn |> send_resp(401, \"\") |> halt()",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "phoenix: a token that is not there goes on",
+    "want": "not protected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through [:api, :auth]",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    case get_req_header(conn, \"authorization\") do",
+        "      [\"Bearer \" <> token] ->",
+        "        case Accounts.verify_token(token) do",
+        "          {:ok, user} -> assign(conn, :current_user, user)",
+        "          _ -> conn |> send_resp(401, \"\") |> halt()",
+        "        end",
+        "      _ -> conn",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "phoenix: with and else",
+    "want": "protected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through [:api, :auth]",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    with [\"Bearer \" <> token] <- get_req_header(conn, \"authorization\"),",
+        "         {:ok, user} <- Accounts.verify_token(token) do",
+        "      assign(conn, :current_user, user)",
+        "    else",
+        "      _ -> unauthorized(conn)",
+        "    end",
+        "  end",
+        "  defp unauthorized(conn) do",
+        "    conn |> send_resp(401, \"no\") |> halt()",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "phoenix: a plug about something else",
+    "want": "unprotected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through [:api, :auth]",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if get_req_header(conn, \"origin\") == [], do: conn |> send_resp(400, \"\") |> halt(), else: conn",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "phoenix: pipe_through in another scope",
+    "want": "unprotected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/admin\", AppWeb do",
+        "    pipe_through [:api, :auth]",
+        "    get \"/x\", OrderController, :index",
+        "  end",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through :api",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if conn.assigns[:current_user] do",
+        "      conn",
+        "    else",
+        "      conn |> put_status(401) |> halt()",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "GET /admin/x protected",
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "phoenix: a plug in the controller",
+    "want": "protected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through :api",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if conn.assigns[:current_user] do",
+        "      conn",
+        "    else",
+        "      conn |> put_status(401) |> halt()",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "  plug :require_user when action in [:create, :update]",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "phoenix: a plug for other actions",
+    "want": "unprotected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through :api",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if conn.assigns[:current_user] do",
+        "      conn",
+        "    else",
+        "      conn |> put_status(401) |> halt()",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "  plug :require_user when action in [:delete]",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "phoenix: a plug for all actions but this",
+    "want": "unprotected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through :api",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if conn.assigns[:current_user] do",
+        "      conn",
+        "    else",
+        "      conn |> put_status(401) |> halt()",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "  plug :require_user when action not in [:create]",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "phoenix: the plug in a comment",
+    "want": "unprotected",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through :api",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if conn.assigns[:current_user] do",
+        "      conn",
+        "    else",
+        "      conn |> put_status(401) |> halt()",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "  # plug :require_user",
+        "  def create(conn, params), do: json(conn, Orders.create(params))",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "phoenix: a refusal in the action",
+    "want": "unknown",
+    "files": {
+      "lib/app_web/router.ex": [
+        "defmodule AppWeb.Router do",
+        "  use AppWeb, :router",
+        "  import AppWeb.UserAuth",
+        "",
+        "  pipeline :api do",
+        "    plug :accepts, [\"json\"]",
+        "    plug :fetch_current_user",
+        "  end",
+        "",
+        "  pipeline :auth do",
+        "    plug :require_user",
+        "  end",
+        "",
+        "  scope \"/api\", AppWeb do",
+        "    pipe_through :api",
+        "    resources \"/orders\", OrderController, only: [:create]",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/user_auth.ex": [
+        "defmodule AppWeb.UserAuth do",
+        "  import Plug.Conn",
+        "  def fetch_current_user(conn, _opts) do",
+        "    token = get_session(conn, :user_token)",
+        "    assign(conn, :current_user, token && Accounts.get_user_by_session_token(token))",
+        "  end",
+        "  def require_user(conn, _opts) do",
+        "    if conn.assigns[:current_user] do",
+        "      conn",
+        "    else",
+        "      conn |> put_status(401) |> halt()",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ],
+      "lib/app_web/controllers/order_controller.ex": [
+        "defmodule AppWeb.OrderController do",
+        "  use AppWeb, :controller",
+        "",
+        "  def create(conn, params) do",
+        "    if conn.assigns.current_user do",
+        "      json(conn, Orders.create(params))",
+        "    else",
+        "      send_resp(conn, 403, \"\")",
+        "    end",
+        "  end",
+        "end",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  }
+]

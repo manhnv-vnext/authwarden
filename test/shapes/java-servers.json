@@ -1,0 +1,2961 @@
+[
+  {
+    "name": "JAX-RS: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "JAX-RS: @RolesAllowed, switched on in Jersey",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\"); register(org.glassfish.jersey.server.filter.RolesAllowedDynamicFeature.class); }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  @RolesAllowed(\"admin\")",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "JAX-RS: @RolesAllowed in Jersey, which nothing reads",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  @RolesAllowed(\"admin\")",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "JAX-RS: @PermitAll on the method of a class with roles",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\"); register(RolesAllowedDynamicFeature.class); }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@RolesAllowed(\"admin\")",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  @PermitAll",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter that verifies a token",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter that only wants the header to be there",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    if (ctx.getHeaderString(\"Authorization\") == null) {",
+        "      throw new NotAuthorizedException(\"Bearer\");",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter that reads the user and refuses nobody",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    String token = ctx.getHeaderString(\"Authorization\");",
+        "    User user = tokens.findUser(token);",
+        "    ctx.setProperty(\"user\", user);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter that nothing registers",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter bound by name, on the method",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  @Secured",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Secured",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/Secured.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "import java.lang.annotation.*;",
+        "@NameBinding",
+        "@Retention(RetentionPolicy.RUNTIME)",
+        "public @interface Secured { }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter bound by name, and a method without the name",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Secured",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/Secured.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "import java.lang.annotation.*;",
+        "@NameBinding",
+        "@Retention(RetentionPolicy.RUNTIME)",
+        "public @interface Secured { }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter whose check was never written",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      validateToken(header.substring(7));",
+        "    } catch (Exception e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "  private void validateToken(String token) throws Exception {",
+        "    // Check if the token was issued by the server and if it is not expired",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter with a method of its own that throws",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      validateToken(header.substring(7));",
+        "    } catch (Exception e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "  private void validateToken(String token) throws Exception {",
+        "    Jwts.parser().verifyWith(KEY).build().parseSignedClaims(token);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter that leaves @PermitAll alone",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    Method method = resourceInfo.getResourceMethod();",
+        "    if (method.isAnnotationPresent(PermitAll.class)) {",
+        "      return;",
+        "    }",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "JAX-RS: the same filter, on a method with @PermitAll",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  @PermitAll",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    Method method = resourceInfo.getResourceMethod();",
+        "    if (method.isAnnotationPresent(PermitAll.class)) {",
+        "      return;",
+        "    }",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter that leaves another path alone",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    if (ctx.getUriInfo().getPath().startsWith(\"auth/\")) {",
+        "      return;",
+        "    }",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter that leaves this path alone",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    if (ctx.getUriInfo().getPath().startsWith(\"orders\")) {",
+        "      return;",
+        "    }",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter that asks something else which paths are open",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    if (tokens.isOpen(ctx.getUriInfo().getPath())) {",
+        "      return;",
+        "    }",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter that lets a wrong token through",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    String header = ctx.getHeaderString(\"Authorization\");",
+        "    if (header != null) {",
+        "      try {",
+        "        Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header).getPayload();",
+        "        ctx.setProperty(\"user\", claims.getSubject());",
+        "      } catch (JwtException e) {",
+        "        ctx.abortWith(Response.status(401).build());",
+        "      }",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "JAX-RS: a user looked up, null refused at the end",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    User user = null;",
+        "    String header = ctx.getHeaderString(\"Authorization\");",
+        "    if (header != null) {",
+        "      user = tokens.findUser(header);",
+        "    }",
+        "    if (user == null) {",
+        "      throw new NotAuthorizedException(Response.status(401).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "JAX-RS: a filter for CORS",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    if (ctx.getMethod().equals(\"OPTIONS\")) {",
+        "      ctx.abortWith(Response.ok().build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "JAX-RS: a feature that registers a filter for marked methods",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  @LoggedIn",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFeature.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFeature implements DynamicFeature {",
+        "  @Override",
+        "  public void configure(ResourceInfo info, FeatureContext context) {",
+        "    if (info.getResourceMethod().isAnnotationPresent(LoggedIn.class)) {",
+        "      context.register(AuthFilter.class);",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "JAX-RS: the same feature and a method without the mark",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFeature.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFeature implements DynamicFeature {",
+        "  @Override",
+        "  public void configure(ResourceInfo info, FeatureContext context) {",
+        "    if (info.getResourceMethod().isAnnotationPresent(LoggedIn.class)) {",
+        "      context.register(AuthFilter.class);",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "JAX-RS: a feature that spares marked methods",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  @Open",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "public class AuthFilter implements ContainerRequestFilter {",
+        "  @Context private ResourceInfo resourceInfo;",
+        "  private final TokenService tokens = new TokenService();",
+        "  @Override",
+        "  public void filter(ContainerRequestContext ctx) {",
+        "    String header = ctx.getHeaderString(HttpHeaders.AUTHORIZATION);",
+        "    if (header == null || !header.startsWith(\"Bearer \")) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "      return;",
+        "    }",
+        "    try {",
+        "      Claims claims = Jwts.parser().verifyWith(KEY).build().parseSignedClaims(header.substring(7)).getPayload();",
+        "      ctx.setProperty(\"user\", claims.getSubject());",
+        "    } catch (JwtException e) {",
+        "      ctx.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFeature.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@Provider",
+        "public class AuthFeature implements DynamicFeature {",
+        "  @Override",
+        "  public void configure(ResourceInfo info, FeatureContext context) {",
+        "    if (!info.getResourceMethod().isAnnotationPresent(Open.class)) {",
+        "      context.register(AuthFilter.class);",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "JAX-RS: the method itself refuses who is not signed in",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(@Context SecurityContext security, Order order) {",
+        "    if (security.getUserPrincipal() == null) {",
+        "      return Response.status(Response.Status.UNAUTHORIZED).build();",
+        "    }",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "JAX-RS: the method uses the user without asking for one",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(@Context SecurityContext security, Order order) {",
+        "    log.info(\"order by \" + security.getUserPrincipal());",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Dropwizard: an @Auth parameter",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "import io.dropwizard.auth.Auth;",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(@Auth User user, Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Dropwizard: an optional @Auth parameter",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/App.java": [
+        "package app;",
+        "import org.glassfish.jersey.server.ResourceConfig;",
+        "@jakarta.ws.rs.ApplicationPath(\"/api\")",
+        "public class App extends ResourceConfig {",
+        "  public App() { packages(\"app\");  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "import io.dropwizard.auth.Auth;",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(@Auth Optional<User> user, Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "JAX-RS: two applications, one behind a servlet constraint",
+    "want": "mixed",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/webapp/WEB-INF/web.xml": [
+        "<web-app>",
+        "  <servlet><servlet-name>staff</servlet-name><servlet-class>org.glassfish.jersey.servlet.ServletContainer</servlet-class>",
+        "    <init-param><param-name>jersey.config.server.provider.packages</param-name><param-value>app.staff</param-value></init-param></servlet>",
+        "  <servlet><servlet-name>shop</servlet-name><servlet-class>org.glassfish.jersey.servlet.ServletContainer</servlet-class>",
+        "    <init-param><param-name>jersey.config.server.provider.packages</param-name><param-value>app.shop</param-value></init-param></servlet>",
+        "  <servlet-mapping><servlet-name>staff</servlet-name><url-pattern>/staff/*</url-pattern></servlet-mapping>",
+        "  <servlet-mapping><servlet-name>shop</servlet-name><url-pattern>/shop/*</url-pattern></servlet-mapping>",
+        "  <security-constraint>",
+        "    <web-resource-collection><url-pattern>/staff/*</url-pattern></web-resource-collection>",
+        "    <auth-constraint><role-name>staff</role-name></auth-constraint>",
+        "  </security-constraint>",
+        "</web-app>",
+        ""
+      ],
+      "src/main/java/app/staff/A.java": [
+        "package app.staff;",
+        "import jakarta.ws.rs.*;",
+        "@Path(\"/orders\")",
+        "public class A {",
+        "  @DELETE",
+        "  @Path(\"/{id}\")",
+        "  public void remove(@PathParam(\"id\") long id) { orders.delete(id); }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/shop/B.java": [
+        "package app.shop;",
+        "import jakarta.ws.rs.*;",
+        "@Path(\"/orders\")",
+        "public class B {",
+        "  @POST",
+        "  public void create(Order o) { orders.insert(o); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /staff/orders/{id} protected",
+      "POST /shop/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "JAX-RS: routes of an interface, and of the class it hands over to",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><dependency><groupId>org.glassfish.jersey.core</groupId></dependency></project>",
+        ""
+      ],
+      "src/main/java/app/Api.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "@Path(\"/users\")",
+        "public interface Api {",
+        "  @GET",
+        "  @Path(\"/{id: [0-9]+}\")",
+        "  User one(@PathParam(\"id\") long id);",
+        "  @Path(\"/{id}/items\")",
+        "  ItemApi items(@PathParam(\"id\") long id);",
+        "}",
+        ""
+      ],
+      "src/main/java/app/ApiImpl.java": [
+        "package app;",
+        "public class ApiImpl implements Api {",
+        "  public User one(long id) { return users.find(id); }",
+        "  public ItemApi items(long id) { return new ItemApi(id); }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/ItemApi.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "public class ItemApi {",
+        "  @GET",
+        "  public List<Item> all() { return items.all(); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "GET /users/{id} unprotected",
+      "GET /users/{id}/items unprotected"
+    ]
+  },
+  {
+    "name": "Quarkus: @RolesAllowed needs no switch",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><groupId>io.quarkus</groupId><artifactId>quarkus-rest</artifactId></project>",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  @RolesAllowed(\"user\")",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Quarkus: @Authenticated on the class",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><groupId>io.quarkus</groupId><artifactId>quarkus-rest</artifactId></project>",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "@io.quarkus.security.Authenticated",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Quarkus: an HTTP permission for the path",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><groupId>io.quarkus</groupId><artifactId>quarkus-rest</artifactId></project>",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/resources/application.properties": [
+        "quarkus.http.auth.permission.api.paths=/orders/*,/orders",
+        "quarkus.http.auth.permission.api.policy=authenticated",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Quarkus: the longest path of the permissions counts",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><groupId>io.quarkus</groupId><artifactId>quarkus-rest</artifactId></project>",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/resources/application.properties": [
+        "quarkus.http.auth.permission.all.paths=/*",
+        "quarkus.http.auth.permission.all.policy=authenticated",
+        "quarkus.http.auth.permission.open.paths=/orders",
+        "quarkus.http.auth.permission.open.policy=permit",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Quarkus: a permission of the test profile",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><groupId>io.quarkus</groupId><artifactId>quarkus-rest</artifactId></project>",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/resources/application.properties": [
+        "%test.quarkus.http.auth.permission.all.paths=/*",
+        "%test.quarkus.http.auth.permission.all.policy=authenticated",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Quarkus: endpoints without an annotation are refused",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><groupId>io.quarkus</groupId><artifactId>quarkus-rest</artifactId></project>",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/resources/application.properties": [
+        "quarkus.security.jaxrs.deny-unannotated-endpoints=true",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Quarkus: a @ServerRequestFilter that refuses",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project><groupId>io.quarkus</groupId><artifactId>quarkus-rest</artifactId></project>",
+        ""
+      ],
+      "src/main/java/app/OrderResource.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "",
+        "@Path(\"/orders\")",
+        "public class OrderResource {",
+        "  private OrderService orders;",
+        "  ",
+        "  @POST",
+        "  public Response create(Order order) {",
+        "    ",
+        "    return Response.ok(orders.insert(order)).build();",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/Filters.java": [
+        "package app;",
+        "import jakarta.ws.rs.*;",
+        "import jakarta.ws.rs.core.*;",
+        "import jakarta.ws.rs.container.*;",
+        "import jakarta.ws.rs.ext.Provider;",
+        "import jakarta.annotation.security.*;",
+        "import io.jsonwebtoken.*;",
+        "public class Filters {",
+        "  @ServerRequestFilter",
+        "  public Response check(ContainerRequestContext ctx) {",
+        "    String key = ctx.getHeaderString(\"X-Api-Key\");",
+        "    if (!KEY.equals(key)) {",
+        "      return Response.status(401).build();",
+        "    }",
+        "    return null;",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Quarkus: a reactive route",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project><groupId>io.quarkus</groupId><artifactId>quarkus-rest</artifactId></project>",
+        ""
+      ],
+      "src/main/java/app/R.java": [
+        "package app;",
+        "import io.quarkus.vertx.web.*;",
+        "@RouteBase(path = \"/jobs\")",
+        "public class R {",
+        "  @Route(path = \"/:id\", methods = Route.HttpMethod.POST)",
+        "  public String run(@Param String id) { return jobs.run(id); }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /jobs/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Micronaut: without its security module",
+    "want": "unprotected",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  ",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Micronaut: its security module refuses what nothing opens",
+    "want": "protected",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "  implementation(\"io.micronaut.security:micronaut-security-jwt\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  ",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "Micronaut: opened with @Secured",
+    "want": "unprotected",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "  implementation(\"io.micronaut.security:micronaut-security-jwt\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  @Secured(SecurityRule.IS_ANONYMOUS)",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Micronaut: @Secured on the class",
+    "want": "protected",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "  implementation(\"io.micronaut.security:micronaut-security-jwt\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "@Secured(SecurityRule.IS_AUTHENTICATED)",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  ",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "Micronaut: @Secured without the module",
+    "want": "unknown",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "@Secured(SecurityRule.IS_AUTHENTICATED)",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  ",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Micronaut: security switched off in the settings",
+    "want": "unprotected",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "  implementation(\"io.micronaut.security:micronaut-security-jwt\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  ",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/resources/application.yml": [
+        "micronaut:",
+        "  security:",
+        "    enabled: false",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Micronaut: only the CSRF part of security",
+    "want": "unprotected",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "  implementation(\"io.micronaut.security:micronaut-security-csrf\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  ",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Micronaut: opened in the intercept-url-map",
+    "want": "unprotected",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "  implementation(\"io.micronaut.security:micronaut-security-jwt\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  ",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/resources/application.yml": [
+        "micronaut:",
+        "  security:",
+        "    intercept-url-map:",
+        "      - pattern: /orders/**",
+        "        access:",
+        "          - isAnonymous()",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Micronaut: a filter in front of everything",
+    "want": "protected",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  ",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "@Filter(\"/**\")",
+        "public class AuthFilter implements HttpServerFilter {",
+        "  private AuthService auth;",
+        "  @Override",
+        "  public Publisher<MutableHttpResponse<?>> doFilter(HttpRequest<?> request, ServerFilterChain chain) {",
+        "    if (!auth.isAuthenticated(request)) {",
+        "      return Publishers.just(HttpResponse.unauthorized());",
+        "    }",
+        "    return chain.proceed(request);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "Micronaut: a filter in front of another path",
+    "want": "unprotected",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  ",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "@Filter(\"/staff/**\")",
+        "public class AuthFilter implements HttpServerFilter {",
+        "  private AuthService auth;",
+        "  @Override",
+        "  public Publisher<MutableHttpResponse<?>> doFilter(HttpRequest<?> request, ServerFilterChain chain) {",
+        "    if (!auth.isAuthenticated(request)) {",
+        "      return Publishers.just(HttpResponse.unauthorized());",
+        "    }",
+        "    return chain.proceed(request);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Micronaut: a filter that measures",
+    "want": "unprotected",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  ",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "@Filter(\"/**\")",
+        "public class AuthFilter implements HttpServerFilter {",
+        "  private AuthService auth;",
+        "  @Override",
+        "  public Publisher<MutableHttpResponse<?>> doFilter(HttpRequest<?> request, ServerFilterChain chain) {",
+        "    long start = System.nanoTime();",
+        "    log.info(request.getPath());",
+        "    return chain.proceed(request);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Micronaut: a filter that refuses methods it does not know",
+    "want": "unprotected",
+    "files": {
+      "build.gradle": [
+        "plugins { id(\"io.micronaut.application\") }",
+        "dependencies {",
+        "  implementation(\"io.micronaut:micronaut-http-server-netty\")",
+        "}",
+        ""
+      ],
+      "src/main/java/app/OrderController.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "",
+        "@Controller(\"/orders\")",
+        "public class OrderController {",
+        "  ",
+        "  @Post(\"/{id}{?dry}\")",
+        "  public HttpResponse<?> create(@Body Order order) {",
+        "    ",
+        "    return HttpResponse.ok(orders.insert(order));",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/AuthFilter.java": [
+        "package app;",
+        "import io.micronaut.http.*;",
+        "import io.micronaut.http.annotation.*;",
+        "import io.micronaut.security.annotation.Secured;",
+        "import io.micronaut.security.rules.SecurityRule;",
+        "@Filter(\"/**\")",
+        "public class AuthFilter implements HttpServerFilter {",
+        "  private AuthService auth;",
+        "  @Override",
+        "  public Publisher<MutableHttpResponse<?>> doFilter(HttpRequest<?> request, ServerFilterChain chain) {",
+        "    if (request.getHeaders().getContentLength() > MAX) {",
+        "      return Publishers.just(HttpResponse.status(HttpStatus.REQUEST_ENTITY_TOO_LARGE));",
+        "    }",
+        "    return chain.proceed(request);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Servlet: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project/>",
+        ""
+      ],
+      "src/main/java/app/OrderServlet.java": [
+        "package app;",
+        "import jakarta.servlet.*;",
+        "import jakarta.servlet.http.*;",
+        "import jakarta.servlet.annotation.*;",
+        "@WebServlet(\"/orders\")",
+        "public class OrderServlet extends HttpServlet {",
+        "  @Override",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {",
+        "    ",
+        "    orders.insert(req.getParameter(\"name\"));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Servlet: a session without a user is refused",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project/>",
+        ""
+      ],
+      "src/main/java/app/OrderServlet.java": [
+        "package app;",
+        "import jakarta.servlet.*;",
+        "import jakarta.servlet.http.*;",
+        "import jakarta.servlet.annotation.*;",
+        "@WebServlet(\"/orders\")",
+        "public class OrderServlet extends HttpServlet {",
+        "  @Override",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {",
+        "    if (req.getSession().getAttribute(\"user\") == null) {",
+        "      resp.sendError(HttpServletResponse.SC_UNAUTHORIZED);",
+        "      return;",
+        "    }",
+        "    orders.insert(req.getParameter(\"name\"));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Servlet: 401 is sent, and the work goes on",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project/>",
+        ""
+      ],
+      "src/main/java/app/OrderServlet.java": [
+        "package app;",
+        "import jakarta.servlet.*;",
+        "import jakarta.servlet.http.*;",
+        "import jakarta.servlet.annotation.*;",
+        "@WebServlet(\"/orders\")",
+        "public class OrderServlet extends HttpServlet {",
+        "  @Override",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {",
+        "    if (req.getSession().getAttribute(\"user\") == null) {",
+        "      resp.setStatus(HttpServletResponse.SC_UNAUTHORIZED);",
+        "    }",
+        "    orders.insert(req.getParameter(\"name\"));",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Servlet: a filter that lets signed-in people pass",
+    "want": "protected",
+    "files": {
+      "pom.xml": [
+        "<project/>",
+        ""
+      ],
+      "src/main/java/app/OrderServlet.java": [
+        "package app;",
+        "import jakarta.servlet.*;",
+        "import jakarta.servlet.http.*;",
+        "import jakarta.servlet.annotation.*;",
+        "@WebServlet(\"/orders\")",
+        "public class OrderServlet extends HttpServlet {",
+        "  @Override",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {",
+        "    ",
+        "    orders.insert(req.getParameter(\"name\"));",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/LoginFilter.java": [
+        "package app;",
+        "import jakarta.servlet.*;",
+        "import jakarta.servlet.http.*;",
+        "import jakarta.servlet.annotation.*;",
+        "@WebFilter(\"/*\")",
+        "public class LoginFilter implements Filter {",
+        "  @Override",
+        "  public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest req = (HttpServletRequest) request;",
+        "    HttpServletResponse res = (HttpServletResponse) response;",
+        "    if (req.getSession().getAttribute(\"user\") != null) {",
+        "      chain.doFilter(request, response);",
+        "    } else {",
+        "      res.sendError(401);",
+        "    }",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Servlet: a filter that passes the request on in both cases",
+    "want": "unknown",
+    "files": {
+      "pom.xml": [
+        "<project/>",
+        ""
+      ],
+      "src/main/java/app/OrderServlet.java": [
+        "package app;",
+        "import jakarta.servlet.*;",
+        "import jakarta.servlet.http.*;",
+        "import jakarta.servlet.annotation.*;",
+        "@WebServlet(\"/orders\")",
+        "public class OrderServlet extends HttpServlet {",
+        "  @Override",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {",
+        "    ",
+        "    orders.insert(req.getParameter(\"name\"));",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/LoginFilter.java": [
+        "package app;",
+        "import jakarta.servlet.*;",
+        "import jakarta.servlet.http.*;",
+        "import jakarta.servlet.annotation.*;",
+        "@WebFilter(\"/*\")",
+        "public class LoginFilter implements Filter {",
+        "  @Override",
+        "  public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest req = (HttpServletRequest) request;",
+        "    HttpServletResponse res = (HttpServletResponse) response;",
+        "    if (req.getSession().getAttribute(\"user\") == null) {",
+        "      res.setStatus(401);",
+        "    }",
+        "    chain.doFilter(request, response);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Servlet: a filter over another path",
+    "want": "unprotected",
+    "files": {
+      "pom.xml": [
+        "<project/>",
+        ""
+      ],
+      "src/main/java/app/OrderServlet.java": [
+        "package app;",
+        "import jakarta.servlet.*;",
+        "import jakarta.servlet.http.*;",
+        "import jakarta.servlet.annotation.*;",
+        "@WebServlet(\"/orders\")",
+        "public class OrderServlet extends HttpServlet {",
+        "  @Override",
+        "  protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException {",
+        "    ",
+        "    orders.insert(req.getParameter(\"name\"));",
+        "  }",
+        "}",
+        ""
+      ],
+      "src/main/java/app/LoginFilter.java": [
+        "package app;",
+        "import jakarta.servlet.*;",
+        "import jakarta.servlet.http.*;",
+        "import jakarta.servlet.annotation.*;",
+        "@WebFilter(\"/staff/*\")",
+        "public class LoginFilter implements Filter {",
+        "  @Override",
+        "  public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {",
+        "    HttpServletRequest req = (HttpServletRequest) request;",
+        "    HttpServletResponse res = (HttpServletResponse) response;",
+        "    if (req.getRemoteUser() == null) {",
+        "      res.sendError(401);",
+        "      return;",
+        "    }",
+        "    chain.doFilter(request, response);",
+        "  }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

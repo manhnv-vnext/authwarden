@@ -1,0 +1,2102 @@
+[
+  {
+    "name": "no check",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "hasIdentity, then redirect",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        if (!$this->authService->hasIdentity()) {",
+        "            return $this->redirect()->toRoute('login');",
+        "        }",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove protected"
+    ]
+  },
+  {
+    "name": "identity() plugin, then 403 and an answer",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        if (!$this->identity()) {",
+        "            $this->getResponse()->setStatusCode(403);",
+        "            return new JsonModel(['error' => 'forbidden']);",
+        "        }",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove protected"
+    ]
+  },
+  {
+    "name": "identity() plugin, 403 but it goes on",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        if (!$this->identity()) {",
+        "            $this->getResponse()->setStatusCode(403);",
+        "        }",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "redirect without return",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        if (!$this->authService->hasIdentity()) {",
+        "            $this->redirect()->toRoute('login');",
+        "        }",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "identity only logged",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        if (!$this->identity()) {",
+        "            error_log('guest');",
+        "        }",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "check after the change",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete(1);",
+        "        if (!$this->identity()) {",
+        "            return $this->redirect()->toRoute('login');",
+        "        }",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "onDispatch refuses",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function onDispatch(MvcEvent $e)",
+        "    {",
+        "        if (!$this->authService->hasIdentity()) {",
+        "            return $this->redirect()->toRoute('login');",
+        "        }",
+        "        return parent::onDispatch($e);",
+        "    }",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove protected"
+    ]
+  },
+  {
+    "name": "onDispatch goes on",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function onDispatch(MvcEvent $e)",
+        "    {",
+        "        $this->layout('layout/shop');",
+        "        return parent::onDispatch($e);",
+        "    }",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "a listener on route",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ],
+      "module/Shop/src/Module.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module",
+        "{",
+        "    public function getConfig() { return include __DIR__ . '/../config/module.config.php'; }",
+        "    public function onBootstrap(MvcEvent $e)",
+        "    {",
+        "        $events = $e->getApplication()->getEventManager();",
+        "        $events->attach(MvcEvent::EVENT_ROUTE, [$this, 'check'], 100);",
+        "    }",
+        "    public function check(MvcEvent $event)",
+        "    {",
+        "        $auth = $event->getApplication()->getServiceManager()->get(AuthenticationService::class);",
+        "        if (!$auth->hasIdentity()) {",
+        "            $response = $event->getResponse();",
+        "            $response->setStatusCode(401);",
+        "            return $response;",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove protected"
+    ]
+  },
+  {
+    "name": "a listener on dispatch, before the action",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ],
+      "module/Shop/src/Module.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module",
+        "{",
+        "    public function getConfig() { return include __DIR__ . '/../config/module.config.php'; }",
+        "    public function onBootstrap(MvcEvent $e)",
+        "    {",
+        "        $events = $e->getApplication()->getEventManager();",
+        "        $events->attach(MvcEvent::EVENT_DISPATCH, [$this, 'check'], 100);",
+        "    }",
+        "    public function check(MvcEvent $event)",
+        "    {",
+        "        $auth = $event->getApplication()->getServiceManager()->get(AuthenticationService::class);",
+        "        if (!$auth->hasIdentity()) {",
+        "            $response = $event->getResponse();",
+        "            $response->setStatusCode(401);",
+        "            return $response;",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove protected"
+    ]
+  },
+  {
+    "name": "a listener on dispatch, after the action",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ],
+      "module/Shop/src/Module.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module",
+        "{",
+        "    public function getConfig() { return include __DIR__ . '/../config/module.config.php'; }",
+        "    public function onBootstrap(MvcEvent $e)",
+        "    {",
+        "        $events = $e->getApplication()->getEventManager();",
+        "        $events->attach(MvcEvent::EVENT_DISPATCH, [$this, 'check']);",
+        "    }",
+        "    public function check(MvcEvent $event)",
+        "    {",
+        "        $auth = $event->getApplication()->getServiceManager()->get(AuthenticationService::class);",
+        "        if (!$auth->hasIdentity()) {",
+        "            $response = $event->getResponse();",
+        "            $response->setStatusCode(401);",
+        "            return $response;",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "a listener on render",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ],
+      "module/Shop/src/Module.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module",
+        "{",
+        "    public function getConfig() { return include __DIR__ . '/../config/module.config.php'; }",
+        "    public function onBootstrap(MvcEvent $e)",
+        "    {",
+        "        $events = $e->getApplication()->getEventManager();",
+        "        $events->attach(MvcEvent::EVENT_RENDER, [$this, 'check'], 100);",
+        "    }",
+        "    public function check(MvcEvent $event)",
+        "    {",
+        "        $auth = $event->getApplication()->getServiceManager()->get(AuthenticationService::class);",
+        "        if (!$auth->hasIdentity()) {",
+        "            $response = $event->getResponse();",
+        "            $response->setStatusCode(401);",
+        "            return $response;",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "a listener that returns nothing",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ],
+      "module/Shop/src/Module.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module",
+        "{",
+        "    public function getConfig() { return include __DIR__ . '/../config/module.config.php'; }",
+        "    public function onBootstrap(MvcEvent $e)",
+        "    {",
+        "        $events = $e->getApplication()->getEventManager();",
+        "        $events->attach(MvcEvent::EVENT_ROUTE, [$this, 'check'], 100);",
+        "    }",
+        "    public function check(MvcEvent $event)",
+        "    {",
+        "        $auth = $event->getApplication()->getServiceManager()->get(AuthenticationService::class);",
+        "        if (!$auth->hasIdentity()) {",
+        "            $event->getResponse()->setStatusCode(401);",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "a listener for routes with a flag: it has it",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove', 'private' => true],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ],
+      "module/Shop/src/Module.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module",
+        "{",
+        "    public function getConfig() { return include __DIR__ . '/../config/module.config.php'; }",
+        "    public function onBootstrap(MvcEvent $e)",
+        "    {",
+        "        $events = $e->getApplication()->getEventManager();",
+        "        $events->attach(MvcEvent::EVENT_ROUTE, [$this, 'check'], 100);",
+        "    }",
+        "    public function check(MvcEvent $event)",
+        "    {",
+        "        $auth = $event->getApplication()->getServiceManager()->get(AuthenticationService::class);",
+        "        if ($event->getRouteMatch()->getParam('private') && !$auth->hasIdentity()) {",
+        "            return $event->getResponse()->setStatusCode(401);",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove protected"
+    ]
+  },
+  {
+    "name": "a listener for routes with a flag: it lacks it",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ],
+      "module/Shop/src/Module.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module",
+        "{",
+        "    public function getConfig() { return include __DIR__ . '/../config/module.config.php'; }",
+        "    public function onBootstrap(MvcEvent $e)",
+        "    {",
+        "        $events = $e->getApplication()->getEventManager();",
+        "        $events->attach(MvcEvent::EVENT_ROUTE, [$this, 'check'], 100);",
+        "    }",
+        "    public function check(MvcEvent $event)",
+        "    {",
+        "        $auth = $event->getApplication()->getServiceManager()->get(AuthenticationService::class);",
+        "        if ($event->getRouteMatch()->getParam('private') && !$auth->hasIdentity()) {",
+        "            return $event->getResponse()->setStatusCode(401);",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "a listener that leaves this route out",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ],
+      "module/Shop/src/Module.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module",
+        "{",
+        "    public function getConfig() { return include __DIR__ . '/../config/module.config.php'; }",
+        "    public function onBootstrap(MvcEvent $e)",
+        "    {",
+        "        $events = $e->getApplication()->getEventManager();",
+        "        $events->attach(MvcEvent::EVENT_ROUTE, [$this, 'check'], 100);",
+        "    }",
+        "    public function check(MvcEvent $event)",
+        "    {",
+        "        $auth = $event->getApplication()->getServiceManager()->get(AuthenticationService::class);",
+        "        if ($event->getRouteMatch()->getMatchedRouteName() === 'orders') {",
+        "            return;",
+        "        }",
+        "        if (!$auth->hasIdentity()) {",
+        "            $response = $event->getResponse();",
+        "            $response->setStatusCode(401);",
+        "            return $response;",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "a shared listener for the controllers of this module",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ],
+      "module/Shop/src/Module.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module",
+        "{",
+        "    public function getConfig() { return include __DIR__ . '/../config/module.config.php'; }",
+        "    public function onBootstrap(MvcEvent $e)",
+        "    {",
+        "        $events = $e->getApplication()->getEventManager()->getSharedManager();",
+        "        $events->attach(__NAMESPACE__, MvcEvent::EVENT_DISPATCH, [$this, 'check'], 100);",
+        "    }",
+        "    public function check(MvcEvent $event)",
+        "    {",
+        "        $auth = $event->getApplication()->getServiceManager()->get(AuthenticationService::class);",
+        "        if (!$auth->hasIdentity()) {",
+        "            $response = $event->getResponse();",
+        "            $response->setStatusCode(401);",
+        "            return $response;",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove protected"
+    ]
+  },
+  {
+    "name": "a shared listener for another module",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ],
+      "module/Shop/src/Module.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Mvc\\MvcEvent;",
+        "class Module",
+        "{",
+        "    public function getConfig() { return include __DIR__ . '/../config/module.config.php'; }",
+        "    public function onBootstrap(MvcEvent $e)",
+        "    {",
+        "        $events = $e->getApplication()->getEventManager()->getSharedManager();",
+        "        $events->attach('Admin', MvcEvent::EVENT_DISPATCH, [$this, 'check'], 100);",
+        "    }",
+        "    public function check(MvcEvent $event)",
+        "    {",
+        "        $auth = $event->getApplication()->getServiceManager()->get(AuthenticationService::class);",
+        "        if (!$auth->hasIdentity()) {",
+        "            $response = $event->getResponse();",
+        "            $response->setStatusCode(401);",
+        "            return $response;",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "LmcRbac route guard",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "    'lmc_rbac' => ['guards' => ['LmcRbacMvc\\Guard\\RouteGuard' => ['orders*' => ['admin']]]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove protected"
+    ]
+  },
+  {
+    "name": "LmcRbac route guard for guests",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "    'lmc_rbac' => ['guards' => ['LmcRbacMvc\\Guard\\RouteGuard' => ['orders*' => ['guest']]]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "LmcRbac guard of another route",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "    'lmc_rbac' => ['guards' => ['LmcRbacMvc\\Guard\\RouteGuard' => ['admin*' => ['admin']]]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "LmcRbac controller guard, another action",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "    'lmc_rbac' => ['guards' => ['LmcRbacMvc\\Guard\\ControllerGuard' => [['controller' => Controller\\OrderController::class, 'actions' => ['list'], 'roles' => ['admin']]]]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "BjyAuthorize names only guests",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "    'bjyauthorize' => ['guards' => ['BjyAuthorize\\Guard\\Route' => [['route' => 'orders', 'roles' => ['guest', 'user']]]]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "BjyAuthorize asks for a role",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "    'bjyauthorize' => ['guards' => ['BjyAuthorize\\Guard\\Route' => [['route' => 'orders', 'roles' => ['user']]]]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove protected"
+    ]
+  },
+  {
+    "name": "BjyAuthorize does not name the route",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders/:id/remove',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "    'bjyauthorize' => ['guards' => ['BjyAuthorize\\Guard\\Route' => [['route' => 'home', 'roles' => ['guest']]]]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /orders/{id}/remove protected"
+    ]
+  },
+  {
+    "name": "actions from the path, child routes, Method",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "namespace Shop;",
+        "use Laminas\\Router\\Http\\Segment;",
+        "return [",
+        "    'router' => [",
+        "        'routes' => [",
+        "            'orders' => [",
+        "                'type' => Segment::class,",
+        "                'options' => [",
+        "                    'route' => '/orders',",
+        "                    'defaults' => ['controller' => Controller\\OrderController::class, 'action' => 'remove'],",
+        "                ],",
+        "                'may_terminate' => false,",
+        "                'child_routes' => ['post' => ['type' => 'Method', 'options' => ['verb' => 'post,delete'], 'child_routes' => ['act' => ['type' => 'Segment', 'options' => ['route' => '/:id/:action']]]]],",
+        "            ],",
+        "        ],",
+        "    ],",
+        "    'controllers' => ['factories' => [Controller\\OrderController::class => InvokableFactory::class]],",
+        "];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractActionController;",
+        "class OrderController extends AbstractActionController",
+        "{",
+        "    public function __construct(private OrderTable $orders, private $authService) {}",
+        "    public function removeAction()",
+        "    {",
+        "        if (!$this->identity()) {",
+        "            return $this->redirect()->toRoute('login');",
+        "        }",
+        "        $this->orders->delete($this->params()->fromRoute('id'));",
+        "        return new JsonModel(['ok' => true]);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id}/remove protected",
+      "POST /orders/{id}/remove protected"
+    ]
+  },
+  {
+    "name": "a REST controller",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"laminas/laminas-mvc\":\"^3.0\"}}"
+      ],
+      "module/Shop/config/module.config.php": [
+        "<?php",
+        "return ['router' => ['routes' => ['orders' => ['type' => 'Segment', 'options' => ['route' => '/api/orders[/:id]', 'defaults' => ['controller' => \\Shop\\Controller\\OrderController::class]]]]]];"
+      ],
+      "module/Shop/src/Controller/OrderController.php": [
+        "<?php",
+        "namespace Shop\\Controller;",
+        "use Laminas\\Mvc\\Controller\\AbstractRestfulController;",
+        "class OrderController extends AbstractRestfulController",
+        "{",
+        "    public function getList() { return new JsonModel($this->orders->all()); }",
+        "    public function delete($id) { $this->orders->delete($id); return new JsonModel([]); }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} unprotected",
+      "GET /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "mezzio: no check",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"mezzio/mezzio\":\"^3.0\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "use Mezzio\\MiddlewareFactory;",
+        "return static function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->delete('/orders/{id:\\d+}', \\App\\Handler\\DeleteOrder::class, 'orders.delete');",
+        "};"
+      ],
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "mezzio: authentication in front of the handler",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"mezzio/mezzio\":\"^3.0\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "use Mezzio\\MiddlewareFactory;",
+        "return static function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->delete('/orders/{id:\\d+}', [\\Mezzio\\Authentication\\AuthenticationMiddleware::class, \\App\\Handler\\DeleteOrder::class], 'orders.delete');",
+        "};"
+      ],
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "mezzio: $factory->pipeline",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"mezzio/mezzio\":\"^3.0\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "use Mezzio\\MiddlewareFactory;",
+        "return static function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->delete('/orders/{id}', $factory->pipeline([\\Mezzio\\Authentication\\AuthenticationMiddleware::class, \\App\\Handler\\DeleteOrder::class]));",
+        "};"
+      ],
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "mezzio: route() with methods",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"mezzio/mezzio\":\"^3.0\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "use Mezzio\\MiddlewareFactory;",
+        "return static function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->route('/orders/{id}', [\\Mezzio\\Authentication\\AuthenticationMiddleware::class, \\App\\Handler\\DeleteOrder::class], ['DELETE'], 'x');",
+        "};"
+      ],
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "mezzio: piped for all",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"mezzio/mezzio\":\"^3.0\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "use Mezzio\\MiddlewareFactory;",
+        "return static function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->delete('/orders/{id}', \\App\\Handler\\DeleteOrder::class);",
+        "};"
+      ],
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Authentication\\AuthenticationMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "mezzio: piped for another path",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"mezzio/mezzio\":\"^3.0\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "use Mezzio\\MiddlewareFactory;",
+        "return static function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->delete('/orders/{id}', \\App\\Handler\\DeleteOrder::class);",
+        "};"
+      ],
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe('/admin', \\Mezzio\\Authentication\\AuthenticationMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "mezzio: piped for the path",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"mezzio/mezzio\":\"^3.0\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "use Mezzio\\MiddlewareFactory;",
+        "return static function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->delete('/api/orders/{id}', \\App\\Handler\\DeleteOrder::class);",
+        "};"
+      ],
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe('/api', [\\Mezzio\\Authentication\\AuthenticationMiddleware::class]);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/orders/{id} protected"
+    ]
+  },
+  {
+    "name": "mezzio: a middleware compares with a key that may be empty",
+    "want": "unknown",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"mezzio/mezzio\":\"^3.0\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "use Mezzio\\MiddlewareFactory;",
+        "return static function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->delete('/orders/{id}', [\\App\\Middleware\\ApiKey::class, \\App\\Handler\\DeleteOrder::class]);",
+        "};"
+      ],
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ],
+      "src/App/Middleware/ApiKey.php": [
+        "<?php",
+        "namespace App\\Middleware;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "use Psr\\Http\\Server\\RequestHandlerInterface;",
+        "class ApiKey implements MiddlewareInterface",
+        "{",
+        "    public function __construct(private string $key) {}",
+        "    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface",
+        "    {",
+        "        if ($request->getHeaderLine('X-Api-Key') !== $this->key) {",
+        "            return new EmptyResponse(401);",
+        "        }",
+        "        return $handler->handle($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "mezzio: a middleware of the project lets by",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"mezzio/mezzio\":\"^3.0\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "use Mezzio\\MiddlewareFactory;",
+        "return static function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->delete('/orders/{id}', [\\App\\Middleware\\ApiKey::class, \\App\\Handler\\DeleteOrder::class]);",
+        "};"
+      ],
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ],
+      "src/App/Middleware/ApiKey.php": [
+        "<?php",
+        "namespace App\\Middleware;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "use Psr\\Http\\Server\\RequestHandlerInterface;",
+        "class ApiKey implements MiddlewareInterface",
+        "{",
+        "    public function __construct(private string $key) {}",
+        "    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface",
+        "    {",
+        "        $request = $request->withAttribute('locale', 'en');",
+        "        return $handler->handle($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "mezzio: the handler asks for the user",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"mezzio/mezzio\":\"^3.0\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "use Mezzio\\MiddlewareFactory;",
+        "return static function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->delete('/orders/{id}', \\App\\Handler\\DeleteOrder::class);",
+        "};"
+      ],
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        if (!$request->getAttribute(UserInterface::class)) {",
+        "            return new EmptyResponse(401);",
+        "        }",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "mezzio: routes in the configuration",
+    "want": "protected",
+    "files": {
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ],
+      "config/autoload/routes.global.php": [
+        "<?php",
+        "use Mezzio\\Authentication\\AuthenticationMiddleware;",
+        "return ['routes' => [['name' => 'orders', 'path' => '/orders/{id}', 'middleware' => [AuthenticationMiddleware::class, \\App\\Handler\\DeleteOrder::class], 'allowed_methods' => ['DELETE']]]];"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  },
+  {
+    "name": "mezzio: a middleware compares with a key that is set",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"mezzio/mezzio\":\"^3.0\"}}"
+      ],
+      "config/routes.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "use Mezzio\\MiddlewareFactory;",
+        "return static function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->delete('/orders/{id}', [\\App\\Middleware\\ApiKey::class, \\App\\Handler\\DeleteOrder::class]);",
+        "};"
+      ],
+      "config/pipeline.php": [
+        "<?php",
+        "use Mezzio\\Application;",
+        "return function (Application $app, MiddlewareFactory $factory, ContainerInterface $container): void {",
+        "    $app->pipe(\\Laminas\\Stratigility\\Middleware\\ErrorHandler::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\RouteMiddleware::class);",
+        "    $app->pipe(\\Mezzio\\Router\\Middleware\\DispatchMiddleware::class);",
+        "};"
+      ],
+      "src/App/Handler/DeleteOrder.php": [
+        "<?php",
+        "namespace App\\Handler;",
+        "use Mezzio\\Authentication\\UserInterface;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "class DeleteOrder implements RequestHandlerInterface",
+        "{",
+        "    public function handle(ServerRequestInterface $request): ResponseInterface",
+        "    {",
+        "        $this->orders->delete($request->getAttribute('id'));",
+        "        return new EmptyResponse(204);",
+        "    }",
+        "}"
+      ],
+      "src/App/Middleware/ApiKey.php": [
+        "<?php",
+        "namespace App\\Middleware;",
+        "use Psr\\Http\\Message\\ServerRequestInterface;",
+        "use Psr\\Http\\Server\\RequestHandlerInterface;",
+        "class ApiKey implements MiddlewareInterface",
+        "{",
+        "    public function __construct(private string $key) {}",
+        "    public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface",
+        "    {",
+        "        if ($this->key === '' || $request->getHeaderLine('X-Api-Key') !== $this->key) {",
+        "            return new EmptyResponse(401);",
+        "        }",
+        "        return $handler->handle($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /orders/{id} protected"
+    ]
+  }
+]

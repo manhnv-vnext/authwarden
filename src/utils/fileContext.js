@@ -19,16 +19,31 @@ const codeLinesCache = new WeakMap();
 const skeletonLinesCache = new WeakMap();
 
 /** Returns file content, or null when unreadable. Cached per file object. */
+/** UTF-8, or UTF-16 as Visual Studio may save it, which has a mark in front. */
+export function decode(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.toString('utf16le', 2);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return Buffer.from(bytes.subarray(2, bytes.length - bytes.length % 2)).swap16().toString('utf16le');
+  return bytes.toString('utf8');
+}
+
 export function readText(file) {
   if (textCache.has(file)) return textCache.get(file);
   let content = null;
   try {
-    content = fs.readFileSync(file.path, 'utf8');
+    content = decode(fs.readFileSync(file.path));
   } catch {
     content = null;
   }
   textCache.set(file, content);
   return content;
+}
+
+/** A file whose text is at hand and that is not on the disk (any more). */
+export function fileOfText(rel, text) {
+  const name = rel.split('/').pop();
+  const file = { path: rel, relative: rel, name, ext: (/\.[^.]*$/.exec(name) || [''])[0].toLowerCase() };
+  textCache.set(file, text);
+  return file;
 }
 
 export function getLines(file) {
@@ -42,9 +57,70 @@ export function getLines(file) {
 function getMasked(file) {
   if (maskCache.has(file)) return maskCache.get(file);
   const content = readText(file);
-  const masked = content === null ? { code: '', skeleton: '' } : maskSource(content, file.ext);
+  const masked = content === null ? { code: '', skeleton: '' } : denoEnv(maskSource(content, file.ext));
   maskCache.set(file, masked);
   return masked;
+}
+
+/** Deno.env.get('CRON_SECRET')! reads as process.env.CRON_SECRET, at the same length. */
+function denoEnv({ code, skeleton }) {
+  if (!code.includes('Deno.env.get(')) return { code, skeleton };
+  for (const m of [...code.matchAll(/(?<![\w$.])Deno\.env\.get\(\s*(['"`])(\w+)\1\s*\)!?/g)]) {
+    const said = `process.env.${m[2]}`.padEnd(m[0].length);
+    [code, skeleton] = [code, skeleton].map(t => t.slice(0, m.index) + said + t.slice(m.index + m[0].length));
+  }
+  return { code, skeleton };
+}
+
+const wordsIn = new WeakMap(); // file -> its words
+const wordsOf = new WeakMap(); // list of files -> Map(word -> [file])
+/** The files of a list whose code has a word in it, strings and comments left out; in the order of the list. */
+export function filesWithWord(files, word) {
+  if (!wordsOf.has(files)) {
+    const index = new Map();
+    for (const file of files) {
+      if (!wordsIn.has(file)) wordsIn.set(file, new Set((getSkeleton(file) || '').match(/[\w$]+/g)));
+      for (const w of wordsIn.get(file)) { const list = index.get(w); if (list) list.push(file); else index.set(w, [file]); }
+    }
+    wordsOf.set(files, index);
+  }
+  return wordsOf.get(files).get(word.replace(/^#/, '')) || [];
+}
+
+const compiled = new Map();
+/** new RegExp(source, flags), made once: V8 drops compiled expressions when thousands of new ones are made. */
+export function regexOf(source, flags = '') {
+  const key = `${flags}/${source}`;
+  let re = compiled.get(key);
+  if (!re) {
+    if (compiled.size > 5000) compiled.clear();
+    compiled.set(key, re = new RegExp(source, flags));
+  }
+  re.lastIndex = 0;
+  return re;
+}
+
+/** The same file with its code and skeleton changed by `edit(text)`, which must keep the length: to read a piece of it as something else. */
+export function withText(file, edit) {
+  const made = { ...file };
+  textCache.set(made, readText(file));
+  const { code, skeleton } = getMasked(file);
+  maskCache.set(made, { code: edit(code), skeleton: edit(skeleton) });
+  return made;
+}
+
+/**
+ * The same file with pieces replaced: [[from, to, text], ...], in any length, by their place in the skeleton.
+ * Code and skeleton stay in step, which withText() cannot promise for an edit that changes the length.
+ */
+export function withPieces(file, pieces) {
+  const sorted = [...pieces].sort((a, b) => a[0] - b[0]);
+  return withText(file, (t) => {
+    let out = '';
+    let at = 0;
+    for (const [from, to, text] of sorted) if (from >= at) { out += t.slice(at, from) + text; at = to; }
+    return out + t.slice(at);
+  });
 }
 
 /** Source with comments blanked. Same length as the raw content. */
@@ -90,11 +166,51 @@ export function isTestSource(relPath) {
   return isTestPath(p) || E2E_DIR.test(p) || TEST_FILE.test(p) || (/\.(?:spec|test)\.[cm]?[jt]sx?$/i.test(p) && !/(?:^|\/)pages\/api\//.test(p));
 }
 
-const HASH_COMMENT_EXTS = new Set(['.py', '.rb', '.sh', '.yml', '.yaml', '.tf', '.php']);
+const bundledMemo = new WeakMap();
+// webpack.config.js, vite.config.ts, setupProxy.js: a development server with made-up answers, on nobody's machine but the author's
+const BUILD_CONFIG = /^(?:(?:webpack|rspack|rsbuild|rollup|vite|vitest|craco|vue|snowpack)[\w.-]*\.(?:config|conf|dev|common|prod)(?:\.[\w-]+)*|gulpfile(?:\.babel)?|gruntfile|setupProxy)\.[cm]?[jt]s$/i;
+// A logo in base64, a licence in a comment, a table of numbers: long lines, but not the output of a bundler
+const LONG_DATA = /"[^"\\\n]{300,}"|'[^'\\\n]{300,}'|`[^`\\]{300,}`|^[ \t]*(?:\/\/|\/?\*)[^\n]{300,}|[-+\d.,eE[\] \t]{300,}/gm;
+const withoutData = (text) => /[^\n]{1000}/.test(text) ? text.replace(LONG_DATA, '') : text;
+/** swagger-ui.bundle.js, scalar.standalone.js: a library in one file, with lines nobody wrote by hand. */
+export function isBundled(file) {
+  if (BUILD_CONFIG.test(file.name || '')) return true;
+  if (!/^\.[cm]?js$/.test(file.ext || '')) return false;
+  if (!bundledMemo.has(file)) {
+    const own = readText(file) || '';
+    const text = own.length > 100000 ? withoutData(own) : '';
+    const lines = text.length > 100000 ? text.split('\n') : [];
+    // Some keep long templates and licences on lines of their own next to the packed code
+    const packed = lines.reduce((sum, line) => sum + (line.length > 1000 ? line.length : 0), 0);
+    bundledMemo.set(file, lines.length > 0 && (text.length / lines.length > 400 || packed > text.length / 10));
+  }
+  return bundledMemo.get(file);
+}
+
+const packedMemo = new WeakMap();
+/** The output of a bundler, also a small one: a library or a web page in it may well call something `app.get`. */
+export function isPacked(file) {
+  if (!JS_EXTS.has(file.ext)) return false;
+  if (isBundled(file) || /\.(?:min|bundle|chunk)\.[cm]?js$/.test(file.name || '')) return true;
+  if (!packedMemo.has(file)) {
+    const code = getCode(file) || '';
+    const text = code.length > 50_000 ? withoutData(code) : '';
+    packedMemo.set(file, text.length > 50_000 && text.length / text.split('\n').length > 500);
+  }
+  return packedMemo.get(file);
+}
+
+/** A file left out as the output of a bundler that has routes on lines somebody may have written. */
+export function hidesRoutes(file) {
+  if (BUILD_CONFIG.test(file.name || '') || !isPacked(file)) return false;
+  return (readText(file) || '').split('\n').some(l => l.length < 300 && /^\s*(?:app|router|server|fastify)\s*\.\s*(?:get|post|put|patch|delete|all)\s*\(\s*['"`]\//.test(l));
+}
+
+const HASH_COMMENT_EXTS = new Set(['.py', '.rb', '.sh', '.yml', '.yaml', '.tf', '.php', '.ex', '.exs']);
 const SLASH_COMMENT_EXTS = new Set([
-  '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.cs', '.java', '.go', '.php', '.dart', '.kt', '.swift', '.rs'
+  '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.cs', '.java', '.go', '.php', '.dart', '.kt', '.swift', '.rs'
 ]);
-const JS_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
+const JS_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts']);
 
 // A "/" after one of these starts a regex literal rather than a division
 // ('=>' is an arrow: `l => /re/.test(l)` returns a regex, it does not divide)
@@ -117,13 +233,16 @@ export function maskSource(content, ext = '.js') {
   const csharp = e === '.cs';
   const rawTriple = csharp || e === '.java' || e === '.kt';
   const go = e === '.go';
+  const rust = e === '.rs';
+  const elixir = e === '.ex' || e === '.exs';
 
   const n = content.length;
-  const code = content.split('');
-  const skel = content.split('');
-  const blank = (arr, from, to) => {
-    for (let k = from; k < to && k < n; k++) if (arr[k] !== '\n' && arr[k] !== '\r') arr[k] = ' ';
-  };
+  // Ranges to blank in each view, in the order of the text
+  const code = [];
+  const skel = [];
+  const blank = (ranges, from, to) => { if (to > from) ranges.push(from, Math.min(to, n)); };
+  // Outside of JS nothing between two of these matters
+  const special = jsLike ? null : rust ? /["'/r]/g : elixir ? /["'#?~]/g : /["'`/#]/g;
 
   // Context stack: 'code' frames track brace depth so a template's ${ } can be closed
   const stack = [{ type: 'code', depth: 0 }];
@@ -132,6 +251,12 @@ export function maskSource(content, ext = '.js') {
   let i = 0;
 
   while (i < n) {
+    if (special) {
+      special.lastIndex = i;
+      const found = special.exec(content);
+      if (!found) break;
+      i = found.index;
+    }
     const ctx = stack[stack.length - 1];
     const ch = content[i];
     const next = content[i + 1];
@@ -177,7 +302,47 @@ export function maskSource(content, ext = '.js') {
     }
 
     // ---- strings ----
-    if (python && (ch === '"' || ch === "'") && next === ch && content[i + 2] === ch) {
+    // Rust: 'a is a lifetime, 'x' a character; r#"..."# has no escapes; "..." may span lines
+    if (rust && ch === "'" && !/^'(?:[^'\\]|\\(?:u\{[^}]*\}|x[0-9a-fA-F]{2}|.))'/su.test(content.slice(i, i + 14))) { lastSig = ch; i++; continue; }
+    if (rust && ch === 'r' && /[#"]/.test(next || '') && !/\w/.test(content[i - 1] === 'b' ? content[i - 2] || '' : content[i - 1] || '')) {
+      const m = /^r(#*)"/.exec(content.slice(i, i + 20));
+      if (m) {
+        const close = content.indexOf('"' + m[1], i + m[0].length);
+        blank(skel, i + m[0].length, close === -1 ? n : close);
+        i = close === -1 ? n : close + 1 + m[1].length;
+        lastSig = '"';
+        continue;
+      }
+    }
+    // Elixir: ?" is a character, ~r/.../ and ~w(...) are sigils
+    if (elixir && ch === '?' && /["'#]/.test(next || '') && !/\w/.test(content[i - 1] || '')) { blank(skel, i + 1, i + 2); i += 2; continue; }
+    if (elixir && ch === '~' && /^~[a-zA-Z]+[/|([{<]/.test(content.slice(i, i + 12))) {
+      let j = i + 1;
+      while (/[a-zA-Z]/.test(content[j])) j++;
+      const end = { '(': ')', '[': ']', '{': '}', '<': '>' }[content[j]] || content[j];
+      const from = j + 1;
+      for (j = from; j < n && content[j] !== end; j++) if (content[j] === '\\') j++;
+      blank(skel, from, j);
+      i = j + 1;
+      lastSig = '"';
+      continue;
+    }
+    if ((rust && ch === '"') || (elixir && ch === '"' && !(next === '"' && content[i + 2] === '"'))) {
+      let j = i + 1;
+      while (j < n && content[j] !== '"') {
+        if (content[j] === '\\') j++;
+        else if (elixir && content[j] === '#' && content[j + 1] === '{') {
+          // "#{f("x")}" has quotes of its own
+          for (let depth = 0; j < n; j++) if (content[j] === '{') depth++; else if (content[j] === '}' && --depth === 0) break;
+        }
+        j++;
+      }
+      blank(skel, i + 1, j);
+      i = j + 1;
+      lastSig = ch;
+      continue;
+    }
+    if ((python || elixir) && (ch === '"' || ch === "'") && next === ch && content[i + 2] === ch) {
       const close = content.indexOf(ch.repeat(3), i + 3);
       const end = close === -1 ? n : close;
       blank(skel, i + 3, end);
@@ -262,6 +427,15 @@ export function maskSource(content, ext = '.js') {
     }
 
     // ---- plain code ----
+    if (special) { i++; continue; }
+    if (isWordCode(content.charCodeAt(i))) {
+      let j = i + 1;
+      while (j < n && isWordCode(content.charCodeAt(j))) j++;
+      lastWord = content.slice(i, j);
+      lastSig = content[j - 1];
+      i = j;
+      continue;
+    }
     if (ch === '{') ctx.depth++;
     else if (ch === '}') {
       if (ctx.depth === 0 && stack.length > 1) {
@@ -274,10 +448,6 @@ export function maskSource(content, ext = '.js') {
 
     if (/\s/.test(ch)) {
       // whitespace does not change what precedes a possible regex
-    } else if (/[A-Za-z0-9_$]/.test(ch)) {
-      const prev = content[i - 1];
-      lastWord = /[A-Za-z0-9_$]/.test(prev || '') ? lastWord + ch : ch;
-      lastSig = ch;
     } else {
       lastSig = ch === '>' && content[i - 1] === '=' ? '=>' : ch;
       lastWord = '';
@@ -285,7 +455,31 @@ export function maskSource(content, ext = '.js') {
     i++;
   }
 
-  return { code: code.join(''), skeleton: skel.join('') };
+  const views = { code: blanked(content, code), skeleton: blanked(content, skel) };
+  return python ? withoutTypeParams(views) : views;
+}
+
+const isWordCode = (c) => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95 || c === 36;
+
+/** The text with the ranges [from, to, from, to, ...] replaced by spaces; line breaks stay. */
+function blanked(content, ranges) {
+  let out = '';
+  let last = 0;
+  for (let k = 0; k < ranges.length; k += 2) {
+    out += content.slice(last, ranges[k]) + content.slice(ranges[k], ranges[k + 1]).replace(/[^\n\r]/g, ' ');
+    last = ranges[k + 1];
+  }
+  return out + content.slice(last);
+}
+
+/** Python 3.12: def guard[**P, R](view): reads like def guard(view). */
+function withoutTypeParams({ code, skeleton }) {
+  const ranges = [];
+  for (const m of skeleton.matchAll(/^[ \t]*(?:(?:async[ \t]+)?def|class)[ \t]+\w+(?=\[)/gm)) {
+    const [open, close] = balancedRange(skeleton, m.index + m[0].length);
+    ranges.push(open, close + 1);
+  }
+  return ranges.length ? { code: blanked(code, ranges), skeleton: blanked(skeleton, ranges) } : { code, skeleton };
 }
 
 /** [start, end] of the bracket pair opening at openIdx, on a skeleton string. end is the closing bracket. */

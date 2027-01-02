@@ -1,0 +1,471 @@
+[
+  {
+    "name": "fastify route options: onRequest is a list of another file",
+    "want": "protected",
+    "files": {
+      "src/auth.js": [
+        "export const requireAuth = async (req, reply) => {",
+        "  const user = await verify(req.headers.authorization);",
+        "  if (!user) return reply.code(401).send();",
+        "  req.user = user;",
+        "};",
+        "export const AUTH = [requireAuth];",
+        "export const NOTES = async (req) => { req.log.info(req.headers.authorization); };"
+      ],
+      "src/orders.js": [
+        "import { AUTH, NOTES } from './auth.js';",
+        "export const registerOrders = async (server) => {",
+        "  server.route({ method: 'POST', url: '/orders', onRequest: AUTH, handler: async (req) => create(req.body) });",
+        "};"
+      ],
+      "src/server.js": [
+        "import Fastify from 'fastify';",
+        "import { registerOrders } from './orders.js';",
+        "const app = Fastify();",
+        "await app.register(async (scope) => registerOrders(scope), { prefix: '/api' });",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "fastify route options: onRequest only writes a log",
+    "want": "not protected",
+    "files": {
+      "src/auth.js": [
+        "export const requireAuth = async (req, reply) => {",
+        "  const user = await verify(req.headers.authorization);",
+        "  if (!user) return reply.code(401).send();",
+        "  req.user = user;",
+        "};",
+        "export const AUTH = [requireAuth];",
+        "export const NOTES = async (req) => { req.log.info(req.headers.authorization); };"
+      ],
+      "src/orders.js": [
+        "import { AUTH, NOTES } from './auth.js';",
+        "export const registerOrders = async (server) => {",
+        "  server.route({ method: 'POST', url: '/orders', onRequest: NOTES, handler: async (req) => create(req.body) });",
+        "};"
+      ],
+      "src/server.js": [
+        "import Fastify from 'fastify';",
+        "import { registerOrders } from './orders.js';",
+        "const app = Fastify();",
+        "await app.register(async (scope) => registerOrders(scope), { prefix: '/api' });",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "fastify route options: the word auth in the schema",
+    "want": "not protected",
+    "files": {
+      "src/auth.js": [
+        "export const requireAuth = async (req, reply) => {",
+        "  const user = await verify(req.headers.authorization);",
+        "  if (!user) return reply.code(401).send();",
+        "  req.user = user;",
+        "};",
+        "export const AUTH = [requireAuth];",
+        "export const NOTES = async (req) => { req.log.info(req.headers.authorization); };"
+      ],
+      "src/orders.js": [
+        "import { AUTH, NOTES } from './auth.js';",
+        "export const registerOrders = async (server) => {",
+        "  server.route({ method: 'POST', url: '/orders', schema: { description: 'requireAuth', tags: ['auth'] }, handler: async (req) => create(req.body) });",
+        "};"
+      ],
+      "src/server.js": [
+        "import Fastify from 'fastify';",
+        "import { registerOrders } from './orders.js';",
+        "const app = Fastify();",
+        "await app.register(async (scope) => registerOrders(scope), { prefix: '/api' });",
+        "app.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "routes in classes: guard before they are mounted",
+    "want": "protected",
+    "files": {
+      "src/auth.ts": [
+        "export function requireAuth(req, res, next) {",
+        "  if (!req.user) return res.status(401).end();",
+        "  next();",
+        "}"
+      ],
+      "src/app.ts": [
+        "import express from 'express';",
+        "import { requireAuth } from './auth';",
+        "export class App {",
+        "  public app = express();",
+        "  constructor(routes, prefix = '/api/v1') {",
+        "    this.app.use(requireAuth);",
+        "    this.addRoutes(routes, prefix);",
+        "  }",
+        "  private addRoutes(routes, prefix: string) {",
+        "    routes.forEach((route) => {",
+        "      this.app.use(prefix + route.path, route.router);",
+        "    });",
+        "  }",
+        "}"
+      ],
+      "src/users.ts": [
+        "import { Router } from 'express';",
+        "export class UsersRoute {",
+        "  public path = '/users';",
+        "  public router = Router();",
+        "  constructor() {",
+        "    this.router.post('/', (req, res) => res.json(create(req.body)));",
+        "  }",
+        "}"
+      ],
+      "src/server.ts": [
+        "import { App } from './app';",
+        "import { UsersRoute } from './users';",
+        "new App([new UsersRoute()]);"
+      ]
+    },
+    "result": [
+      "POST /api/v1/users protected"
+    ]
+  },
+  {
+    "name": "routes in classes: no guard",
+    "want": "unprotected",
+    "files": {
+      "src/auth.ts": [
+        "export function requireAuth(req, res, next) {",
+        "  if (!req.user) return res.status(401).end();",
+        "  next();",
+        "}"
+      ],
+      "src/app.ts": [
+        "import express from 'express';",
+        "import { requireAuth } from './auth';",
+        "export class App {",
+        "  public app = express();",
+        "  constructor(routes, prefix = '/api/v1') {",
+        "    this.app.use(express.json());",
+        "    this.addRoutes(routes, prefix);",
+        "  }",
+        "  private addRoutes(routes, prefix: string) {",
+        "    routes.forEach((route) => {",
+        "      this.app.use(prefix + route.path, route.router);",
+        "    });",
+        "  }",
+        "}"
+      ],
+      "src/users.ts": [
+        "import { Router } from 'express';",
+        "export class UsersRoute {",
+        "  public path = '/users';",
+        "  public router = Router();",
+        "  constructor() {",
+        "    this.router.post('/', (req, res) => res.json(create(req.body)));",
+        "  }",
+        "}"
+      ],
+      "src/server.ts": [
+        "import { App } from './app';",
+        "import { UsersRoute } from './users';",
+        "new App([new UsersRoute()]);"
+      ]
+    },
+    "result": [
+      "POST /api/v1/users unprotected",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "routes in classes: guard on another path",
+    "want": "unprotected",
+    "files": {
+      "src/auth.ts": [
+        "export function requireAuth(req, res, next) {",
+        "  if (!req.user) return res.status(401).end();",
+        "  next();",
+        "}"
+      ],
+      "src/app.ts": [
+        "import express from 'express';",
+        "import { requireAuth } from './auth';",
+        "export class App {",
+        "  public app = express();",
+        "  constructor(routes, prefix = '/api/v1') {",
+        "    this.app.use('/admin', requireAuth);",
+        "    this.addRoutes(routes, prefix);",
+        "  }",
+        "  private addRoutes(routes, prefix: string) {",
+        "    routes.forEach((route) => {",
+        "      this.app.use(prefix + route.path, route.router);",
+        "    });",
+        "  }",
+        "}"
+      ],
+      "src/users.ts": [
+        "import { Router } from 'express';",
+        "export class UsersRoute {",
+        "  public path = '/users';",
+        "  public router = Router();",
+        "  constructor() {",
+        "    this.router.post('/', (req, res) => res.json(create(req.body)));",
+        "  }",
+        "}"
+      ],
+      "src/server.ts": [
+        "import { App } from './app';",
+        "import { UsersRoute } from './users';",
+        "new App([new UsersRoute()]);"
+      ]
+    },
+    "result": [
+      "POST /api/v1/users unprotected",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "route table: preHandler",
+    "want": "protected",
+    "files": {
+      "src/auth.js": [
+        "export const requireAuth = async (req, reply) => {",
+        "  const user = await verify(req.headers.authorization);",
+        "  if (!user) return reply.code(401).send();",
+        "  req.user = user;",
+        "};",
+        "export const AUTH = [requireAuth];",
+        "export const NOTES = async (req) => { req.log.info(req.headers.authorization); };"
+      ],
+      "src/routes/index.js": [
+        "const { AUTH, requireAuth, NOTES } = require('../auth');",
+        "const routes = [",
+        "  { method: 'POST', url: '/cars', preHandler: requireAuth, handler: async (req) => create(req.body) },",
+        "];",
+        "module.exports = routes;"
+      ],
+      "src/index.js": [
+        "const fastify = require('fastify')();",
+        "const routes = require('./routes');",
+        "routes.forEach((route) => {",
+        "  fastify.route(route);",
+        "});",
+        "fastify.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /cars protected"
+    ]
+  },
+  {
+    "name": "route table: preHandler only writes a log",
+    "want": "not protected",
+    "files": {
+      "src/auth.js": [
+        "export const requireAuth = async (req, reply) => {",
+        "  const user = await verify(req.headers.authorization);",
+        "  if (!user) return reply.code(401).send();",
+        "  req.user = user;",
+        "};",
+        "export const AUTH = [requireAuth];",
+        "export const NOTES = async (req) => { req.log.info(req.headers.authorization); };"
+      ],
+      "src/routes/index.js": [
+        "const { AUTH, requireAuth, NOTES } = require('../auth');",
+        "const routes = [",
+        "  { method: 'POST', url: '/cars', preHandler: NOTES, handler: async (req) => create(req.body) },",
+        "];",
+        "module.exports = routes;"
+      ],
+      "src/index.js": [
+        "const fastify = require('fastify')();",
+        "const routes = require('./routes');",
+        "routes.forEach((route) => {",
+        "  fastify.route(route);",
+        "});",
+        "fastify.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /cars unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "route table: no hook",
+    "want": "unprotected",
+    "files": {
+      "src/auth.js": [
+        "export const requireAuth = async (req, reply) => {",
+        "  const user = await verify(req.headers.authorization);",
+        "  if (!user) return reply.code(401).send();",
+        "  req.user = user;",
+        "};",
+        "export const AUTH = [requireAuth];",
+        "export const NOTES = async (req) => { req.log.info(req.headers.authorization); };"
+      ],
+      "src/routes/index.js": [
+        "const { AUTH, requireAuth, NOTES } = require('../auth');",
+        "const routes = [",
+        "  { method: 'POST', url: '/cars',  handler: async (req) => create(req.body) },",
+        "];",
+        "module.exports = routes;"
+      ],
+      "src/index.js": [
+        "const fastify = require('fastify')();",
+        "const routes = require('./routes');",
+        "routes.forEach((route) => {",
+        "  fastify.route(route);",
+        "});",
+        "fastify.listen({ port: 3000 });"
+      ]
+    },
+    "result": [
+      "POST /cars unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "route helper: guard before",
+    "want": "protected",
+    "files": {
+      "src/app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const guard = (req, res, next) => (req.user ? next() : res.sendStatus(401));",
+        "function resource(target, base, ctl) {",
+        "  target.route(base).post(ctl.create);",
+        "}",
+        "app.use(guard);",
+        "resource(app, '/books', books);",
+        "",
+        "app.listen(3000);"
+      ]
+    },
+    "result": [
+      "POST /books protected"
+    ]
+  },
+  {
+    "name": "route helper: guard after",
+    "want": "unprotected",
+    "files": {
+      "src/app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const guard = (req, res, next) => (req.user ? next() : res.sendStatus(401));",
+        "function resource(target, base, ctl) {",
+        "  target.route(base).post(ctl.create);",
+        "}",
+        "",
+        "resource(app, '/books', books);",
+        "app.use(guard);",
+        "app.listen(3000);"
+      ]
+    },
+    "result": [
+      "POST /books unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "route helper: guard on the path of another call",
+    "want": "unprotected",
+    "files": {
+      "src/app.js": [
+        "const express = require('express');",
+        "const app = express();",
+        "const guard = (req, res, next) => (req.user ? next() : res.sendStatus(401));",
+        "function resource(target, base, ctl) {",
+        "  target.route(base).post(ctl.create);",
+        "}",
+        "app.use('/authors', guard);",
+        "resource(app, '/books', books);",
+        "resource(app, '/authors', authors);",
+        "app.listen(3000);"
+      ]
+    },
+    "result": [
+      "POST /authors protected",
+      "POST /books unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "registered in a loop with a prefix: preHandler",
+    "want": "protected",
+    "files": {
+      "src/auth.js": [
+        "export const requireAuth = async (req, reply) => {",
+        "  const user = await verify(req.headers.authorization);",
+        "  if (!user) return reply.code(401).send();",
+        "  req.user = user;",
+        "};",
+        "export const AUTH = [requireAuth];",
+        "export const NOTES = async (req) => { req.log.info(req.headers.authorization); };"
+      ],
+      "src/a.js": [
+        "import { AUTH } from './auth.js';",
+        "export const registerA = async (server) => {",
+        "  server.post('/items', { preHandler: AUTH, schema: { summary: 'needs auth' } }, async (req) => create(req.body));",
+        "};"
+      ],
+      "src/index.js": [
+        "import Fastify from 'fastify';",
+        "import { registerA } from './a.js';",
+        "const ROUTES = { a: registerA };",
+        "const app = Fastify();",
+        "for (const [name, register] of Object.entries(ROUTES)) {",
+        "  await register(withRoutePrefix(app, `/${name}`));",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /a/items protected"
+    ]
+  },
+  {
+    "name": "registered in a loop with a prefix: no hook",
+    "want": "unprotected",
+    "files": {
+      "src/auth.js": [
+        "export const requireAuth = async (req, reply) => {",
+        "  const user = await verify(req.headers.authorization);",
+        "  if (!user) return reply.code(401).send();",
+        "  req.user = user;",
+        "};",
+        "export const AUTH = [requireAuth];",
+        "export const NOTES = async (req) => { req.log.info(req.headers.authorization); };"
+      ],
+      "src/a.js": [
+        "import { AUTH } from './auth.js';",
+        "export const registerA = async (server) => {",
+        "  server.post('/items', {  schema: { summary: 'needs auth' } }, async (req) => create(req.body));",
+        "};"
+      ],
+      "src/index.js": [
+        "import Fastify from 'fastify';",
+        "import { registerA } from './a.js';",
+        "const ROUTES = { a: registerA };",
+        "const app = Fastify();",
+        "for (const [name, register] of Object.entries(ROUTES)) {",
+        "  await register(withRoutePrefix(app, `/${name}`));",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /a/items unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

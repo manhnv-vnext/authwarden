@@ -1,0 +1,655 @@
+[
+  {
+    "name": "Elysia: a route with no check",
+    "want": "unprotected",
+    "files": {
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "new Elysia()",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))",
+        "  .listen(3000)"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Elysia: a macro of a plugin that turns strangers away",
+    "want": "protected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .macro({",
+        "    isSignedIn: {",
+        "      async resolve({ status, jwt, cookie: { session } }) {",
+        "        const user = await jwt.verify(session.value)",
+        "        if (!user) return status(401)",
+        "        return { user }",
+        "      }",
+        "    }",
+        "  })"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }), { isSignedIn: true })"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: the macro is there, the route does not ask for it",
+    "want": "unprotected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .macro({",
+        "    isSignedIn: {",
+        "      async resolve({ status, jwt, cookie: { session } }) {",
+        "        const user = await jwt.verify(session.value)",
+        "        if (!user) return status(401)",
+        "        return { user }",
+        "      }",
+        "    }",
+        "  })"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Elysia: the macro is switched off",
+    "want": "unprotected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .macro({",
+        "    isSignedIn: {",
+        "      async resolve({ status, jwt, cookie: { session } }) {",
+        "        const user = await jwt.verify(session.value)",
+        "        if (!user) return status(401)",
+        "        return { user }",
+        "      }",
+        "    }",
+        "  })"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }), { isSignedIn: false })"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Elysia: a macro that only reads the caller",
+    "want": "unprotected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .macro({ withUser: { async resolve({ jwt, cookie: { session } }) { return { user: await jwt.verify(session.value) } } } })"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }), { withUser: true })"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Elysia: a local hook of a plugin does not guard the app",
+    "want": "unprotected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .onBeforeHandle(async ({ jwt, cookie: { session }, status }) => { if (!(await jwt.verify(session.value))) return status(401) })"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Elysia: a scoped hook of a plugin does",
+    "want": "protected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .onBeforeHandle({ as: 'scoped' }, async ({ jwt, cookie: { session }, status }) => { if (!(await jwt.verify(session.value))) return status(401) })"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: a scoped hook stops at the instance that uses the plugin",
+    "want": "mixed",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .onBeforeHandle({ as: 'scoped' }, async ({ jwt, cookie: { session }, status }) => { if (!(await jwt.verify(session.value))) return status(401) })"
+      ],
+      "mine.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "export const mine = new Elysia().use(auth).get('/me', ({ user }) => user)"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { mine } from './mine'",
+        "new Elysia()",
+        "  .use(mine)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ]
+    },
+    "result": [
+      "GET /me protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Elysia: a global hook goes all the way up",
+    "want": "protected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .resolve({ as: 'global' }, async ({ jwt, cookie: { session }, status }) => { const user = await jwt.verify(session.value); if (!user) return status(401); return { user } })"
+      ],
+      "mine.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "export const mine = new Elysia().use(auth).get('/me', ({ user }) => user)"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { mine } from './mine'",
+        "new Elysia()",
+        "  .use(mine)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ]
+    },
+    "result": [
+      "GET /me protected",
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: as('scoped') lifts the hooks before it",
+    "want": "protected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .onBeforeHandle(async ({ jwt, cookie: { session }, status }) => { if (!(await jwt.verify(session.value))) return status(401) })",
+        "  .as('scoped')"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: a hook comes after the route",
+    "want": "mixed",
+    "files": {
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "new Elysia()",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))",
+        "  .onBeforeHandle(async ({ request, status }) => { if (!(await auth.api.getSession({ headers: request.headers }))) return status(401) })",
+        "  .get('/me', () => 'ok')"
+      ]
+    },
+    "result": [
+      "GET /me protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Elysia: a hook comes before the route",
+    "want": "protected",
+    "files": {
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "const app = new Elysia()",
+        "app.onBeforeHandle(async ({ request, status }) => { if (!(await auth.api.getSession({ headers: request.headers }))) return status(401) })",
+        "app.post('/orders', ({ body }) => db.order.create({ data: body }))",
+        "app.listen(3000)"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: the app guards the plugins it uses afterwards",
+    "want": "protected",
+    "files": {
+      "orders.ts": [
+        "import { Elysia } from 'elysia'",
+        "export const orders = new Elysia({ prefix: '/api' })",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { orders } from './orders'",
+        "new Elysia()",
+        "  .onBeforeHandle(async ({ request, set }) => { if (!(await auth.api.getSession({ headers: request.headers }))) { set.status = 401; return 'Unauthorized' } })",
+        "  .use(orders)"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: guard() with a callback covers what is inside",
+    "want": "protected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "export const requireUser = async ({ request, status }) => {",
+        "  const session = await auth.api.getSession({ headers: request.headers })",
+        "  if (!session) return status(401)",
+        "}"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { requireUser } from './auth'",
+        "new Elysia()",
+        "  .guard({ beforeHandle: requireUser }, (app) => app",
+        "    .post('/orders', ({ body }) => db.order.create({ data: body }))",
+        "  )"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: guard() with a callback does not cover what comes after",
+    "want": "mixed",
+    "files": {
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "new Elysia()",
+        "  .guard({ beforeHandle: async ({ request, status }) => { if (!(await auth.api.getSession({ headers: request.headers }))) return status(401) } }, (app) => app.get('/me', () => 'me'))",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ]
+    },
+    "result": [
+      "GET /me protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Elysia: guard() with a macro covers what comes after",
+    "want": "protected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .macro({",
+        "    isSignedIn: {",
+        "      async resolve({ status, jwt, cookie: { session } }) {",
+        "        const user = await jwt.verify(session.value)",
+        "        if (!user) return status(401)",
+        "        return { user }",
+        "      }",
+        "    }",
+        "  })"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .guard({ isSignedIn: true })",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: group() with hooks",
+    "want": "protected",
+    "files": {
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "new Elysia()",
+        "  .group('/api', { beforeHandle: [async ({ request, status }) => { if (!(await auth.api.getSession({ headers: request.headers }))) return status(401) }] }, (app) => app",
+        "    .post('/orders', ({ body }) => db.order.create({ data: body }))",
+        "  )"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: the route has the hook itself",
+    "want": "protected",
+    "files": {
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "new Elysia()",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }), {",
+        "    async beforeHandle({ request, status }) { const session = await auth.api.getSession({ headers: request.headers }); if (!session) return status(401) }",
+        "  })"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: a plugin written as a function works on the app itself",
+    "want": "protected",
+    "files": {
+      "auth.ts": [
+        "import type { Elysia } from 'elysia'",
+        "export const auth = (app: Elysia) => app",
+        "  .derive(async ({ jwt, cookie: { session } }) => ({ user: await jwt.verify(session.value) }))",
+        "  .onBeforeHandle(({ user, status }) => { if (!user) return status(401) })"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: a macro made by a function",
+    "want": "protected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .macro(({ onBeforeHandle }) => ({",
+        "    isSignedIn(enabled: boolean) {",
+        "      if (!enabled) return",
+        "      onBeforeHandle(async ({ jwt, cookie: { session }, error }) => {",
+        "        const user = await jwt.verify(session.value)",
+        "        if (!user) return error(401)",
+        "      })",
+        "    }",
+        "  }))"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }), { isSignedIn: true })"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: the handler asks",
+    "want": "protected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .derive({ as: 'scoped' }, async ({ jwt, cookie: { session } }) => ({ user: await jwt.verify(session.value) }))"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .post('/orders', ({ user, status, body }) => {",
+        "    if (!user) return status(401)",
+        "    return db.order.create({ data: body })",
+        "  })"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Elysia: derive() leaves the caller there, nobody asks",
+    "want": "unprotected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { jwt } from '@elysiajs/jwt'",
+        "export const auth = new Elysia({ name: 'auth' })",
+        "  .use(jwt({ secret: process.env.JWT_SECRET }))",
+        "  .derive({ as: 'scoped' }, async ({ jwt, cookie: { session } }) => { const user = await jwt.verify(session.value); return { user } })"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { auth } from './auth'",
+        "new Elysia()",
+        "  .use(auth)",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Elysia: a function that makes a plugin",
+    "want": "protected",
+    "files": {
+      "auth.ts": [
+        "import { Elysia } from 'elysia'",
+        "export const requireRole = (role: string) => new Elysia({ name: 'role', seed: role })",
+        "  .resolve({ as: 'scoped' }, async ({ request, status }) => {",
+        "    const session = await auth.api.getSession({ headers: request.headers })",
+        "    if (session?.user.role !== role) return status(403)",
+        "    return { session }",
+        "  })"
+      ],
+      "index.ts": [
+        "import { Elysia } from 'elysia'",
+        "import { requireRole } from './auth'",
+        "new Elysia()",
+        "  .use(requireRole('admin'))",
+        "  .post('/orders', ({ body }) => db.order.create({ data: body }))"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Bun: routes by method, none checks",
+    "want": "unprotected",
+    "files": {
+      "server.ts": [
+        "import home from './index.html'",
+        "Bun.serve({",
+        "  routes: {",
+        "    '/': home,",
+        "    '/health': new Response('OK'),",
+        "    '/orders': {",
+        "      GET: () => Response.json([]),",
+        "      async POST(req) { return Response.json(await db.order.create({ data: await req.json() })) },",
+        "    },",
+        "  },",
+        "})"
+      ]
+    },
+    "result": [
+      "GET /orders unprotected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Bun: the handler asks for a session",
+    "want": "protected",
+    "files": {
+      "server.ts": [
+        "import { serve } from 'bun'",
+        "import { requireSession } from './session'",
+        "serve({",
+        "  routes: {",
+        "    '/orders': {",
+        "      POST: async (req) => {",
+        "        await requireSession(req)",
+        "        return Response.json(await db.order.create({ data: await req.json() }))",
+        "      },",
+        "    },",
+        "  },",
+        "})"
+      ],
+      "session.ts": [
+        "import { auth } from './auth'",
+        "export async function requireSession(req: Request) {",
+        "  const session = await auth.api.getSession({ headers: req.headers })",
+        "  if (!session) throw new Response('Unauthorized', { status: 401 })",
+        "  return session",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Bun: handlers wrapped in a function of the project",
+    "want": "protected",
+    "files": {
+      "server.ts": [
+        "import { withAuth } from './session'",
+        "const orders = {",
+        "  POST: withAuth(async (req) => Response.json(await db.order.create({ data: await req.json() }))),",
+        "}",
+        "Bun.serve({ routes: { '/orders': orders } })"
+      ],
+      "session.ts": [
+        "import { auth } from './auth'",
+        "type Handler = (req: Request) => Promise<Response>",
+        "export const withAuth = (handler: Handler): Handler => async (req) => {",
+        "  const session = await auth.api.getSession({ headers: req.headers })",
+        "  if (!session) return new Response('Unauthorized', { status: 401 })",
+        "  return handler(req)",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Bun: one handler for the methods it names",
+    "want": "unprotected",
+    "files": {
+      "server.ts": [
+        "const routes = {",
+        "  '/orders/:id': async (req) => {",
+        "    if (req.method !== 'POST') return new Response(null, { status: 405 })",
+        "    return Response.json(await db.order.update({ where: { id: req.params.id }, data: await req.json() }))",
+        "  },",
+        "}",
+        "Bun.serve({ routes, fetch: () => new Response('Not found', { status: 404 }) })"
+      ]
+    },
+    "result": [
+      "POST /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-003 HIGH LOW"
+    ]
+  }
+]

@@ -104,6 +104,11 @@ export function walkDirectory(targetDir, options = {}) {
     throw new Error(`Target path does not exist: ${targetDir}`);
   }
 
+  // Files that were named one by one, wherever they are
+  if (options.exactly) {
+    return options.exactly.map(rel => ({ path: path.join(root, rel), relative: path.normalize(rel), name: path.basename(rel), ext: path.extname(rel).toLowerCase(), size: 1 }));
+  }
+
   const ignorePatterns = (options.ignorePaths || []).map(p => p.trim()).filter(Boolean);
   const isIgnored = (relPath) => ignorePatterns.some(p => matchesPathPattern(relPath, p));
 
@@ -127,7 +132,10 @@ export function walkDirectory(targetDir, options = {}) {
 
   const allowedFilter = options.onlyFiles ? new Set(options.onlyFiles.map(f => path.normalize(f))) : null;
   // In untrusted mode the repository does not get to choose what is skipped
-  const gitignoreRules = options.untrusted ? [] : loadGitignoreRules(root);
+  const gitignoreRules = options.untrusted ? [] : loadGitignoreRules(options.gitignoreFrom || root);
+
+  // Exact paths that are no part of what is compared: submodules, files that git ignores
+  const foreign = options.foreign || new Set();
 
   function recurse(currentPath) {
     let entries;
@@ -140,6 +148,7 @@ export function walkDirectory(targetDir, options = {}) {
     for (const entry of entries) {
       const fullPath = path.join(currentPath, entry.name);
       const relativePath = path.relative(root, fullPath);
+      if (foreign.has(relativePath.replace(/\\/g, '/'))) continue;
 
       if (entry.isDirectory()) {
         // "env" is skipped as a Python virtualenv only when it is one: config/env/ holds real settings

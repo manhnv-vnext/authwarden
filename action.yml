@@ -1,5 +1,5 @@
 name: 'AuthWarden Security Scanner'
-description: 'Find API routes with missing authorization (BOLA/IDOR) in Next.js, Express, NestJS, FastAPI, Django, Go, Laravel, Rails, ...'
+description: 'Find API routes with missing authorization (BOLA/IDOR) in Next.js, Express, NestJS, FastAPI, Django, Go, Laravel, Symfony, Rails, Phoenix, Axum, ...'
 author: 'AuthWarden Contributors'
 branding:
   icon: 'shield'
@@ -10,10 +10,14 @@ inputs:
     description: 'Path to scan'
     required: false
     default: '.'
-  fail-on:
-    description: 'Threshold severity to fail action (critical, high, medium, low)'
+  gate:
+    description: 'Only answer whether this change makes access worse: blocks when a route lost its check, a new route is open to anybody, or a live key was added. Needs no other input, only fetch-depth: 0 in actions/checkout'
     required: false
-    default: 'high'
+    default: 'false'
+  fail-on:
+    description: 'Threshold severity to fail action (critical, high, medium, low, none). Default: the one in .authwardenrc.json, otherwise high'
+    required: false
+    default: ''
   verify:
     description: 'Whether to safely verify detected secrets against live APIs'
     required: false
@@ -27,11 +31,15 @@ inputs:
     required: false
     default: 'false'
   format:
-    description: 'Output format (terminal, html, sarif, markdown, json)'
+    description: 'Output format (terminal, html, sarif, markdown, json). Default: the one in .authwardenrc.json, otherwise terminal'
     required: false
-    default: 'terminal'
+    default: ''
   output:
     description: 'File path to write report'
+    required: false
+    default: ''
+  diff:
+    description: 'Compare the routes with this git ref (e.g. origin/main) and fail when a check was removed or a route is open to more callers. Needs fetch-depth: 0. Then `fail-on` takes names of changes, such as auth-removed,added-open'
     required: false
     default: ''
   staged:

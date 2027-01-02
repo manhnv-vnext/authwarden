@@ -1,0 +1,1929 @@
+[
+  {
+    "name": "no check, by its own address",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "no check, on a route",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "route/app.php": [
+        "<?php",
+        "use think\\facade\\Route;",
+        "Route::delete('order/:id', 'Order/delete');"
+      ]
+    },
+    "result": [
+      "DELETE /order/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "middleware on the route",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "route/app.php": [
+        "<?php",
+        "use think\\facade\\Route;",
+        "Route::delete('order/:id', 'Order/delete')->middleware(\\app\\middleware\\Auth::class);"
+      ],
+      "app/middleware/Auth.php": [
+        "<?php",
+        "namespace app\\middleware;",
+        "class Auth",
+        "{",
+        "    public function handle($request, \\Closure $next, $force = true)",
+        "    {",
+        "        if (!session('user_id')) {",
+        "            return json(['code' => 401, 'msg' => 'Log in first']);",
+        "        }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /order/{id} protected"
+    ]
+  },
+  {
+    "name": "middleware on the group",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "route/app.php": [
+        "<?php",
+        "use think\\facade\\Route;",
+        "Route::group('api', function () {",
+        "    Route::delete('order/<id>', 'Order/delete');",
+        "})->middleware([\\app\\middleware\\Auth::class]);"
+      ],
+      "app/middleware/Auth.php": [
+        "<?php",
+        "namespace app\\middleware;",
+        "class Auth",
+        "{",
+        "    public function handle($request, \\Closure $next, $force = true)",
+        "    {",
+        "        if (!session('user_id')) {",
+        "            return json(['code' => 401, 'msg' => 'Log in first']);",
+        "        }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /api/order/{id} protected"
+    ]
+  },
+  {
+    "name": "middleware by an alias",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "route/app.php": [
+        "<?php",
+        "use think\\facade\\Route;",
+        "Route::delete('order/:id', 'Order/delete')->middleware('auth');"
+      ],
+      "app/middleware/Auth.php": [
+        "<?php",
+        "namespace app\\middleware;",
+        "class Auth",
+        "{",
+        "    public function handle($request, \\Closure $next, $force = true)",
+        "    {",
+        "        if (!session('user_id')) {",
+        "            return json(['code' => 401, 'msg' => 'Log in first']);",
+        "        }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ],
+      "config/middleware.php": [
+        "<?php",
+        "return ['alias' => ['auth' => app\\middleware\\Auth::class]];"
+      ]
+    },
+    "result": [
+      "DELETE /order/{id} protected"
+    ]
+  },
+  {
+    "name": "middleware that is told not to insist",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "route/app.php": [
+        "<?php",
+        "use think\\facade\\Route;",
+        "Route::delete('order/:id', 'Order/delete')->middleware(\\app\\middleware\\Auth::class, false);"
+      ],
+      "app/middleware/Auth.php": [
+        "<?php",
+        "namespace app\\middleware;",
+        "class Auth",
+        "{",
+        "    public function handle($request, \\Closure $next, $force = true)",
+        "    {",
+        "        if ($force && !session('user_id')) {",
+        "            return json(['code' => 401, 'msg' => 'Log in first']);",
+        "        }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /order/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "middleware that only notes who it is",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "route/app.php": [
+        "<?php",
+        "use think\\facade\\Route;",
+        "Route::delete('order/:id', 'Order/delete')->middleware(\\app\\middleware\\Auth::class);"
+      ],
+      "app/middleware/Auth.php": [
+        "<?php",
+        "namespace app\\middleware;",
+        "class Auth",
+        "{",
+        "    public function handle($request, \\Closure $next, $force = true)",
+        "    {",
+        "        $request->uid = session('user_id');",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "DELETE /order/{id} unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "global middleware",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "app/middleware.php": [
+        "<?php",
+        "return [",
+        "    \\think\\middleware\\SessionInit::class,",
+        "    \\app\\middleware\\Auth::class,",
+        "];"
+      ],
+      "app/middleware/Auth.php": [
+        "<?php",
+        "namespace app\\middleware;",
+        "class Auth",
+        "{",
+        "    public function handle($request, \\Closure $next, $force = true)",
+        "    {",
+        "        if (!session('user_id')) {",
+        "            return json(['code' => 401, 'msg' => 'Log in first']);",
+        "        }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete protected"
+    ]
+  },
+  {
+    "name": "global middleware of the framework only",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "app/middleware.php": [
+        "<?php",
+        "return [",
+        "    \\think\\middleware\\SessionInit::class,",
+        "    \\think\\middleware\\LoadLangPack::class,",
+        "];"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "middleware of the controller",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    protected $middleware = [\\app\\middleware\\Auth::class];",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "app/middleware/Auth.php": [
+        "<?php",
+        "namespace app\\middleware;",
+        "class Auth",
+        "{",
+        "    public function handle($request, \\Closure $next, $force = true)",
+        "    {",
+        "        if (!session('user_id')) {",
+        "            return json(['code' => 401, 'msg' => 'Log in first']);",
+        "        }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete protected"
+    ]
+  },
+  {
+    "name": "middleware of the controller, not for this action",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    protected $middleware = [\\app\\middleware\\Auth::class => ['except' => ['delete']]];",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "app/middleware/Auth.php": [
+        "<?php",
+        "namespace app\\middleware;",
+        "class Auth",
+        "{",
+        "    public function handle($request, \\Closure $next, $force = true)",
+        "    {",
+        "        if (!session('user_id')) {",
+        "            return json(['code' => 401, 'msg' => 'Log in first']);",
+        "        }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "middleware of the controller, only for another action",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    protected $middleware = [\\app\\middleware\\Auth::class => ['only' => ['save']]];",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "app/middleware/Auth.php": [
+        "<?php",
+        "namespace app\\middleware;",
+        "class Auth",
+        "{",
+        "    public function handle($request, \\Closure $next, $force = true)",
+        "    {",
+        "        if (!session('user_id')) {",
+        "            return json(['code' => 401, 'msg' => 'Log in first']);",
+        "        }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "initialize() throws",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    protected function initialize()",
+        "    {",
+        "        if (!Session::get('admin_id')) {",
+        "            throw new \\think\\exception\\HttpException(401);",
+        "        }",
+        "    }",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete protected"
+    ]
+  },
+  {
+    "name": "initialize() returns an answer nobody sends",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    protected function initialize()",
+        "    {",
+        "        if (!Session::get('admin_id')) {",
+        "            return json(['code' => 401, 'msg' => 'Log in first']);",
+        "        }",
+        "    }",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "initialize() redirects and exits",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    protected function initialize()",
+        "    {",
+        "        if (!session('?admin')) {",
+        "            redirect('/login')->send();",
+        "            exit;",
+        "        }",
+        "    }",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete protected"
+    ]
+  },
+  {
+    "name": "the action answers with an error",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        if (!session('user_id')) {",
+        "            return json(['code' => 0, 'msg' => 'Log in first']);",
+        "        }",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete protected"
+    ]
+  },
+  {
+    "name": "the action gives visitors a list",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        if (!session('user_id')) {",
+        "            return json(['code' => 1, 'msg' => 'ok', 'data' => Db::name('order')->select()]);",
+        "        }",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected"
+    ]
+  },
+  {
+    "name": "the action checks after it deletes",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        if (!session('user_id')) {",
+        "            return json(['code' => 0, 'msg' => 'Log in first']);",
+        "        }",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "a user is looked up by the token",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        $token = $this->request->header('token');",
+        "        $user = Db::name('user')->where('token', $token)->find();",
+        "        if (!$user) {",
+        "            return json(['code' => 0, 'msg' => 'Log in first']);",
+        "        }",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete protected"
+    ]
+  },
+  {
+    "name": "a record is looked up by its id",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        $order = Db::name('order')->where('id', $id)->find();",
+        "        if (!$order) {",
+        "            return json(['code' => 0, 'msg' => 'No such order']);",
+        "        }",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /order/delete unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "url_route_must hides the address",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/controller/Order.php": [
+        "<?php",
+        "namespace app\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "route/app.php": [
+        "<?php",
+        "use think\\facade\\Route;",
+        "Route::delete('order/:id', 'Order/delete')->middleware(\\app\\middleware\\Auth::class);"
+      ],
+      "app/middleware/Auth.php": [
+        "<?php",
+        "namespace app\\middleware;",
+        "class Auth",
+        "{",
+        "    public function handle($request, \\Closure $next, $force = true)",
+        "    {",
+        "        if (!session('user_id')) {",
+        "            return json(['code' => 401, 'msg' => 'Log in first']);",
+        "        }",
+        "        return $next($request);",
+        "    }",
+        "}"
+      ],
+      "config/route.php": [
+        "<?php",
+        "return ['url_route_must' => true];"
+      ]
+    },
+    "result": [
+      "DELETE /order/{id} protected"
+    ]
+  },
+  {
+    "name": "several applications",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"^8.0\"}}"
+      ],
+      "app/BaseController.php": [
+        "<?php",
+        "namespace app;",
+        "use think\\App;",
+        "abstract class BaseController",
+        "{",
+        "    protected $request;",
+        "    protected $middleware = [];",
+        "    public function __construct(App $app)",
+        "    {",
+        "        $this->app = $app;",
+        "        $this->request = $this->app->request;",
+        "        $this->initialize();",
+        "    }",
+        "    protected function initialize() {}",
+        "}"
+      ],
+      "app/admin/controller/Order.php": [
+        "<?php",
+        "namespace app\\admin\\controller;",
+        "use app\\BaseController;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends BaseController",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "app/admin/route/app.php": [
+        "<?php",
+        "use think\\facade\\Route;",
+        "Route::post('orders/:id/remove', 'Order/delete');"
+      ]
+    },
+    "result": [
+      "POST /admin/orders/{id}/remove unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "5: the base controller asks (FastAdmin)",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"5.1.*\"}}"
+      ],
+      "application/admin/controller/Order.php": [
+        "<?php",
+        "namespace app\\admin\\controller;",
+        "use app\\common\\controller\\Backend;",
+        "use think\\Controller;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends Backend",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "application/common/controller/Backend.php": [
+        "<?php",
+        "namespace app\\common\\controller;",
+        "use app\\admin\\library\\Auth;",
+        "use think\\Controller;",
+        "class Backend extends Controller",
+        "{",
+        "    protected $noNeedLogin = [];",
+        "    protected $auth = null;",
+        "    public function _initialize()",
+        "    {",
+        "        $this->auth = Auth::instance();",
+        "        if (!$this->auth->match($this->noNeedLogin)) {",
+        "            if (!$this->auth->isLogin()) {",
+        "                $this->error('Please login first', 'index/login');",
+        "            }",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "application/admin/library/Auth.php": [
+        "<?php",
+        "namespace app\\admin\\library;",
+        "use think\\Request;",
+        "use think\\Session;",
+        "class Auth",
+        "{",
+        "    protected static $instance;",
+        "    public static function instance()",
+        "    {",
+        "        if (is_null(self::$instance)) {",
+        "            self::$instance = new static();",
+        "        }",
+        "        return self::$instance;",
+        "    }",
+        "    public function match($arr = [])",
+        "    {",
+        "        $request = Request::instance();",
+        "        $arr = is_array($arr) ? $arr : explode(',', $arr);",
+        "        if (!$arr) {",
+        "            return false;",
+        "        }",
+        "        $arr = array_map('strtolower', $arr);",
+        "        return in_array(strtolower($request->action()), $arr) || in_array('*', $arr);",
+        "    }",
+        "    public function isLogin()",
+        "    {",
+        "        $admin = Session::get('admin');",
+        "        if (!$admin) {",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order/delete protected"
+    ]
+  },
+  {
+    "name": "5: the action needs no login",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"5.1.*\"}}"
+      ],
+      "application/admin/controller/Order.php": [
+        "<?php",
+        "namespace app\\admin\\controller;",
+        "use app\\common\\controller\\Backend;",
+        "use think\\Controller;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends Backend",
+        "{",
+        "    protected $noNeedLogin = ['Delete'];",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "application/common/controller/Backend.php": [
+        "<?php",
+        "namespace app\\common\\controller;",
+        "use app\\admin\\library\\Auth;",
+        "use think\\Controller;",
+        "class Backend extends Controller",
+        "{",
+        "    protected $noNeedLogin = [];",
+        "    protected $auth = null;",
+        "    public function _initialize()",
+        "    {",
+        "        $this->auth = Auth::instance();",
+        "        if (!$this->auth->match($this->noNeedLogin)) {",
+        "            if (!$this->auth->isLogin()) {",
+        "                $this->error('Please login first', 'index/login');",
+        "            }",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "application/admin/library/Auth.php": [
+        "<?php",
+        "namespace app\\admin\\library;",
+        "use think\\Request;",
+        "use think\\Session;",
+        "class Auth",
+        "{",
+        "    protected static $instance;",
+        "    public static function instance()",
+        "    {",
+        "        if (is_null(self::$instance)) {",
+        "            self::$instance = new static();",
+        "        }",
+        "        return self::$instance;",
+        "    }",
+        "    public function match($arr = [])",
+        "    {",
+        "        $request = Request::instance();",
+        "        $arr = is_array($arr) ? $arr : explode(',', $arr);",
+        "        if (!$arr) {",
+        "            return false;",
+        "        }",
+        "        $arr = array_map('strtolower', $arr);",
+        "        return in_array(strtolower($request->action()), $arr) || in_array('*', $arr);",
+        "    }",
+        "    public function isLogin()",
+        "    {",
+        "        $admin = Session::get('admin');",
+        "        if (!$admin) {",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order/delete unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "5: no action needs a login",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"5.1.*\"}}"
+      ],
+      "application/admin/controller/Order.php": [
+        "<?php",
+        "namespace app\\admin\\controller;",
+        "use app\\common\\controller\\Backend;",
+        "use think\\Controller;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends Backend",
+        "{",
+        "    protected $noNeedLogin = ['*'];",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "application/common/controller/Backend.php": [
+        "<?php",
+        "namespace app\\common\\controller;",
+        "use app\\admin\\library\\Auth;",
+        "use think\\Controller;",
+        "class Backend extends Controller",
+        "{",
+        "    protected $noNeedLogin = [];",
+        "    protected $auth = null;",
+        "    public function _initialize()",
+        "    {",
+        "        $this->auth = Auth::instance();",
+        "        if (!$this->auth->match($this->noNeedLogin)) {",
+        "            if (!$this->auth->isLogin()) {",
+        "                $this->error('Please login first', 'index/login');",
+        "            }",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "application/admin/library/Auth.php": [
+        "<?php",
+        "namespace app\\admin\\library;",
+        "use think\\Request;",
+        "use think\\Session;",
+        "class Auth",
+        "{",
+        "    protected static $instance;",
+        "    public static function instance()",
+        "    {",
+        "        if (is_null(self::$instance)) {",
+        "            self::$instance = new static();",
+        "        }",
+        "        return self::$instance;",
+        "    }",
+        "    public function match($arr = [])",
+        "    {",
+        "        $request = Request::instance();",
+        "        $arr = is_array($arr) ? $arr : explode(',', $arr);",
+        "        if (!$arr) {",
+        "            return false;",
+        "        }",
+        "        $arr = array_map('strtolower', $arr);",
+        "        return in_array(strtolower($request->action()), $arr) || in_array('*', $arr);",
+        "    }",
+        "    public function isLogin()",
+        "    {",
+        "        $admin = Session::get('admin');",
+        "        if (!$admin) {",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order/delete unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "5: another action needs no login",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"5.1.*\"}}"
+      ],
+      "application/admin/controller/Order.php": [
+        "<?php",
+        "namespace app\\admin\\controller;",
+        "use app\\common\\controller\\Backend;",
+        "use think\\Controller;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends Backend",
+        "{",
+        "    protected $noNeedLogin = 'login,index';",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "application/common/controller/Backend.php": [
+        "<?php",
+        "namespace app\\common\\controller;",
+        "use app\\admin\\library\\Auth;",
+        "use think\\Controller;",
+        "class Backend extends Controller",
+        "{",
+        "    protected $noNeedLogin = [];",
+        "    protected $auth = null;",
+        "    public function _initialize()",
+        "    {",
+        "        $this->auth = Auth::instance();",
+        "        if (!$this->auth->match($this->noNeedLogin)) {",
+        "            if (!$this->auth->isLogin()) {",
+        "                $this->error('Please login first', 'index/login');",
+        "            }",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "application/admin/library/Auth.php": [
+        "<?php",
+        "namespace app\\admin\\library;",
+        "use think\\Request;",
+        "use think\\Session;",
+        "class Auth",
+        "{",
+        "    protected static $instance;",
+        "    public static function instance()",
+        "    {",
+        "        if (is_null(self::$instance)) {",
+        "            self::$instance = new static();",
+        "        }",
+        "        return self::$instance;",
+        "    }",
+        "    public function match($arr = [])",
+        "    {",
+        "        $request = Request::instance();",
+        "        $arr = is_array($arr) ? $arr : explode(',', $arr);",
+        "        if (!$arr) {",
+        "            return false;",
+        "        }",
+        "        $arr = array_map('strtolower', $arr);",
+        "        return in_array(strtolower($request->action()), $arr) || in_array('*', $arr);",
+        "    }",
+        "    public function isLogin()",
+        "    {",
+        "        $admin = Session::get('admin');",
+        "        if (!$admin) {",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order/delete protected"
+    ]
+  },
+  {
+    "name": "5: _initialize() of its own forgets the parent",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"5.1.*\"}}"
+      ],
+      "application/admin/controller/Order.php": [
+        "<?php",
+        "namespace app\\admin\\controller;",
+        "use app\\common\\controller\\Backend;",
+        "use think\\Controller;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends Backend",
+        "{",
+        "    public function _initialize()",
+        "    {",
+        "        $this->title = 'Orders';",
+        "    }",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "application/common/controller/Backend.php": [
+        "<?php",
+        "namespace app\\common\\controller;",
+        "use app\\admin\\library\\Auth;",
+        "use think\\Controller;",
+        "class Backend extends Controller",
+        "{",
+        "    protected $noNeedLogin = [];",
+        "    protected $auth = null;",
+        "    public function _initialize()",
+        "    {",
+        "        $this->auth = Auth::instance();",
+        "        if (!$this->auth->match($this->noNeedLogin)) {",
+        "            if (!$this->auth->isLogin()) {",
+        "                $this->error('Please login first', 'index/login');",
+        "            }",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "application/admin/library/Auth.php": [
+        "<?php",
+        "namespace app\\admin\\library;",
+        "use think\\Request;",
+        "use think\\Session;",
+        "class Auth",
+        "{",
+        "    protected static $instance;",
+        "    public static function instance()",
+        "    {",
+        "        if (is_null(self::$instance)) {",
+        "            self::$instance = new static();",
+        "        }",
+        "        return self::$instance;",
+        "    }",
+        "    public function match($arr = [])",
+        "    {",
+        "        $request = Request::instance();",
+        "        $arr = is_array($arr) ? $arr : explode(',', $arr);",
+        "        if (!$arr) {",
+        "            return false;",
+        "        }",
+        "        $arr = array_map('strtolower', $arr);",
+        "        return in_array(strtolower($request->action()), $arr) || in_array('*', $arr);",
+        "    }",
+        "    public function isLogin()",
+        "    {",
+        "        $admin = Session::get('admin');",
+        "        if (!$admin) {",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order/delete unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "5: beforeActionList",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"5.1.*\"}}"
+      ],
+      "application/admin/controller/Order.php": [
+        "<?php",
+        "namespace app\\admin\\controller;",
+        "use app\\common\\controller\\Backend;",
+        "use think\\Controller;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends Controller",
+        "{",
+        "    protected $beforeActionList = ['check'];",
+        "    protected function check()",
+        "    {",
+        "        if (!session('admin')) {",
+        "            $this->redirect('index/login');",
+        "        }",
+        "    }",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "application/common/controller/Backend.php": [
+        "<?php",
+        "namespace app\\common\\controller;",
+        "use app\\admin\\library\\Auth;",
+        "use think\\Controller;",
+        "class Backend extends Controller",
+        "{",
+        "    protected $noNeedLogin = [];",
+        "    protected $auth = null;",
+        "    public function _initialize()",
+        "    {",
+        "        $this->auth = Auth::instance();",
+        "        if (!$this->auth->match($this->noNeedLogin)) {",
+        "            if (!$this->auth->isLogin()) {",
+        "                $this->error('Please login first', 'index/login');",
+        "            }",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "application/admin/library/Auth.php": [
+        "<?php",
+        "namespace app\\admin\\library;",
+        "use think\\Request;",
+        "use think\\Session;",
+        "class Auth",
+        "{",
+        "    protected static $instance;",
+        "    public static function instance()",
+        "    {",
+        "        if (is_null(self::$instance)) {",
+        "            self::$instance = new static();",
+        "        }",
+        "        return self::$instance;",
+        "    }",
+        "    public function match($arr = [])",
+        "    {",
+        "        $request = Request::instance();",
+        "        $arr = is_array($arr) ? $arr : explode(',', $arr);",
+        "        if (!$arr) {",
+        "            return false;",
+        "        }",
+        "        $arr = array_map('strtolower', $arr);",
+        "        return in_array(strtolower($request->action()), $arr) || in_array('*', $arr);",
+        "    }",
+        "    public function isLogin()",
+        "    {",
+        "        $admin = Session::get('admin');",
+        "        if (!$admin) {",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order/delete protected"
+    ]
+  },
+  {
+    "name": "5: beforeActionList leaves this one out",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"5.1.*\"}}"
+      ],
+      "application/admin/controller/Order.php": [
+        "<?php",
+        "namespace app\\admin\\controller;",
+        "use app\\common\\controller\\Backend;",
+        "use think\\Controller;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends Controller",
+        "{",
+        "    protected $beforeActionList = ['check' => ['except' => 'delete,index']];",
+        "    protected function check()",
+        "    {",
+        "        if (!session('admin')) {",
+        "            $this->redirect('index/login');",
+        "        }",
+        "    }",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "application/common/controller/Backend.php": [
+        "<?php",
+        "namespace app\\common\\controller;",
+        "use app\\admin\\library\\Auth;",
+        "use think\\Controller;",
+        "class Backend extends Controller",
+        "{",
+        "    protected $noNeedLogin = [];",
+        "    protected $auth = null;",
+        "    public function _initialize()",
+        "    {",
+        "        $this->auth = Auth::instance();",
+        "        if (!$this->auth->match($this->noNeedLogin)) {",
+        "            if (!$this->auth->isLogin()) {",
+        "                $this->error('Please login first', 'index/login');",
+        "            }",
+        "        }",
+        "    }",
+        "}"
+      ],
+      "application/admin/library/Auth.php": [
+        "<?php",
+        "namespace app\\admin\\library;",
+        "use think\\Request;",
+        "use think\\Session;",
+        "class Auth",
+        "{",
+        "    protected static $instance;",
+        "    public static function instance()",
+        "    {",
+        "        if (is_null(self::$instance)) {",
+        "            self::$instance = new static();",
+        "        }",
+        "        return self::$instance;",
+        "    }",
+        "    public function match($arr = [])",
+        "    {",
+        "        $request = Request::instance();",
+        "        $arr = is_array($arr) ? $arr : explode(',', $arr);",
+        "        if (!$arr) {",
+        "            return false;",
+        "        }",
+        "        $arr = array_map('strtolower', $arr);",
+        "        return in_array(strtolower($request->action()), $arr) || in_array('*', $arr);",
+        "    }",
+        "    public function isLogin()",
+        "    {",
+        "        $admin = Session::get('admin');",
+        "        if (!$admin) {",
+        "            return false;",
+        "        }",
+        "        return true;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order/delete unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  },
+  {
+    "name": "5: routes in an array",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"5.1.*\"}}"
+      ],
+      "application/admin/controller/Order.php": [
+        "<?php",
+        "namespace app\\admin\\controller;",
+        "use app\\common\\controller\\Backend;",
+        "use think\\Controller;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends Controller",
+        "{",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ],
+      "application/route.php": [
+        "<?php",
+        "return [",
+        "    '[orders]' => [",
+        "        ':id/remove' => ['admin/Order/delete', ['method' => 'post']],",
+        "    ],",
+        "];"
+      ]
+    },
+    "result": [
+      "POST /orders/{id}/remove unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "ThinkAdmin: @auth true",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"5.1.*\"}}"
+      ],
+      "app/admin/controller/Order.php": [
+        "<?php",
+        "namespace app\\admin\\controller;",
+        "use think\\admin\\Controller;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends Controller",
+        "{",
+        "    /**",
+        "     * Delete an order",
+        "     * @auth true",
+        "     */",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order/delete protected"
+    ]
+  },
+  {
+    "name": "ThinkAdmin: no @auth",
+    "want": "unprotected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"topthink/framework\":\"5.1.*\"}}"
+      ],
+      "app/admin/controller/Order.php": [
+        "<?php",
+        "namespace app\\admin\\controller;",
+        "use think\\admin\\Controller;",
+        "use think\\facade\\Session;",
+        "use think\\facade\\Db;",
+        "class Order extends Controller",
+        "{",
+        "    /**",
+        "     * Delete an order",
+        "     */",
+        "    public function delete($id)",
+        "    {",
+        "        Db::name('order')->where('id', $id)->delete();",
+        "        return json(['code' => 1, 'msg' => 'ok']);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "ANY /admin/order/delete unprotected",
+      "AUTH-001 CRITICAL MEDIUM"
+    ]
+  }
+]

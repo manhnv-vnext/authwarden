@@ -12,15 +12,16 @@ import { scanApiSpecs } from './engines/apiSpecScanner.js';
 import { verifySecret } from './verifier/secretVerifier.js';
 import { enrichFinding } from './rules/catalog.js';
 import { loadCustomRules, runCustomRules } from './utils/customRules.js';
-import { getLines, getCodeLines, readText } from './utils/fileContext.js';
+import { getLines, getCodeLines, isBundled, isPacked, hidesRoutes, readText } from './utils/fileContext.js';
 import { buildProjectAuthContext } from './engines/authContext.js';
 import { scanOsv } from './engines/osvScanner.js';
 import { scanConnexion } from './engines/connexionScanner.js';
+import { attachRequirements } from './routes/requirements.js';
 import { scanDjango } from './engines/djangoScanner.js';
 import { scanFrameworks } from './engines/frameworks/index.js';
 import { DEPENDENCY_FILES } from './engines/dependencies.js';
 
-const JS_SOURCE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
+const JS_SOURCE_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts']);
 
 // Frameworks whose routing AuthWarden does not model. A project built on one gets a LIMITED row
 // in the coverage scorecard, so "no findings" is not read as "no unprotected routes".
@@ -166,17 +167,20 @@ export async function runScan(targetPath = '.', options = {}) {
 
   for (const file of files) {
     // 1. API & Auth Scanner
-    if (['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.py', '.cs', '.java'].includes(file.ext)) {
+    if (!isBundled(file) && ['.js', '.ts', '.jsx', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.py', '.cs', '.java'].includes(file.ext)) {
       const apiFindings = scanApiAuth(file, authCtx);
       allFindings.push(...apiFindings);
     }
+
+    // `authwarden gate` compares two states: a file that is the same in both has the same findings
+    if (options.lookInto && !options.lookInto.has(file.relative.replace(/\\/g, '/'))) continue;
 
     // 2. Secret Scanner (all text files)
     const secretFindings = scanSecrets(file, options);
     allFindings.push(...secretFindings);
 
     // 3. SAST & Intra-file Taint-Lite Scanner
-    if (['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.py', '.php', '.go', '.java', '.cs', '.dart'].includes(file.ext)) {
+    if (['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.py', '.php', '.go', '.java', '.cs', '.dart'].includes(file.ext)) {
       const sastFindings = scanSAST(file);
       allFindings.push(...sastFindings);
     }
@@ -238,9 +242,10 @@ export async function runScan(targetPath = '.', options = {}) {
   // They live in the scanned repository, so they are validated, run in a worker with a
   // time limit, and skipped entirely in untrusted mode unless a rules directory was given.
   const warnings = (authCtx.failed || []).map(f => `The routes of ${f.engine} could not be read (${f.message}); they are missing from this report. Please open an issue.`);
+  for (const f of files) if (hidesRoutes(f)) warnings.push(`${f.relative} looks like the output of a bundler and its routes were not read.`);
   if (!options.untrusted || options.rulesDir) {
     const rulesDir = path.resolve(rootDir, options.rulesDir || 'rules');
-    const loaded = loadCustomRules(rulesDir);
+    const loaded = loadCustomRules(rulesDir, options.rulesWithin ?? (options.rulesDir ? null : rootDir));
     warnings.push(...loaded.warnings);
     const custom = await runCustomRules(loaded.rules, files, options.customRuleTimeoutMs);
     warnings.push(...custom.warnings);
@@ -368,7 +373,7 @@ export async function runScan(targetPath = '.', options = {}) {
     coverageScorecard.push({
       target: 'PHP',
       status: 'ACTIVE',
-      detail: 'Auth (Laravel, Lumen) & SAST rules'
+      detail: 'Auth (Laravel, Lumen, Symfony, WordPress, Slim, CodeIgniter) & SAST rules'
     });
   }
   if (detectedExts.has('.dart') || files.some(f => f.name === 'pubspec.yaml')) {
@@ -382,24 +387,45 @@ export async function runScan(targetPath = '.', options = {}) {
     coverageScorecard.push({
       target: 'Rust',
       status: 'LIMITED',
-      detail: 'Secrets & IaC only (SAST in roadmap)'
+      detail: 'Auth (Axum, Actix Web, Rocket, Poem, Salvo, Warp, Tide, Loco, Leptos, Dioxus), secrets & IaC (SAST in roadmap)'
+    });
+  }
+  if (detectedExts.has('.ex')) {
+    coverageScorecard.push({
+      target: 'Elixir',
+      status: 'LIMITED',
+      detail: 'Auth (Phoenix), secrets & IaC (SAST in roadmap)'
+    });
+  }
+  if (detectedExts.has('.kt')) {
+    coverageScorecard.push({
+      target: 'Kotlin',
+      status: 'LIMITED',
+      detail: 'Auth (Spring, JAX-RS, Quarkus, Micronaut, Javalin, Spark, Vert.x, http4k, servlets, Ktor), secrets & IaC (SAST in roadmap)'
     });
   }
   if (detectedExts.has('.rb') || files.some(f => f.name === 'Gemfile')) {
     coverageScorecard.push({
       target: 'Ruby',
       status: 'LIMITED',
-      detail: 'Auth (Rails), secrets & IaC (SAST in roadmap)'
+      detail: 'Auth (Rails, Sinatra, Grape, Roda, Hanami), secrets & IaC (SAST in roadmap)'
     });
   }
 
   const routes = authCtx.routes;
+  // For `authwarden gate`, in no report: routes whose line has a comment that accepts them
+  if (!options.untrusted) for (const r of routes) {
+    const file = filesByRel.get(r.file);
+    const i = (r.line || 1) - 1;
+    if (file && (markerInComment(file, i, 'authwarden-ignore') || markerInComment(file, i, 'authwarden-disable-line') || (i > 0 && markerInComment(file, i - 1, 'authwarden-disable-next-line')))) Object.defineProperty(r, 'accepted', { value: true });
+  }
+  attachRequirements(routes, filesByRel);
   const protectedRoutes = routes.filter(r => r.auth === 'protected').length;
   const unknownRoutes = routes.filter(r => r.auth === 'unknown').length;
 
   const durationMs = Date.now() - startTime;
 
-  return {
+  return Object.defineProperties({
     targetDir: rootDir,
     findings: activeFindings,
     routes,
@@ -413,5 +439,9 @@ export async function runScan(targetPath = '.', options = {}) {
       ...(osvStatus ? { osv: osvStatus } : {}),
       durationMs
     }
-  };
+  }, {
+    // For comparisons, in no report: engines that failed, and the files whose routes were looked for
+    unread: { value: (authCtx.failed || []).map(f => f.engine) },
+    seen: { value: new Set(files.filter(f => !isPacked(f) && !readText(f)?.includes('\0')).map(f => f.relative.replace(/\\/g, '/'))) }
+  });
 }

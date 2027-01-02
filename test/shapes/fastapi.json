@@ -1774,7 +1774,7 @@
   },
   {
     "name": "router included by a guarded and by an open router",
-    "want": "unprotected",
+    "want": "mixed",
     "files": {
       "app/__init__.py": [
         ""
@@ -1796,6 +1796,7 @@
       ]
     },
     "result": [
+      "POST /orders protected",
       "POST /orders unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
@@ -2803,8 +2804,8 @@
       ]
     },
     "result": [
-      "POST /orders unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -2828,8 +2829,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -2851,8 +2852,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -2935,8 +2936,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -2981,8 +2982,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -3064,7 +3065,7 @@
       "webapi/app.py": [
         "from fastapi import FastAPI, Depends",
         "from webapi import orders",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def make_app(open_conn, options):",
         "    app = FastAPI()",
         "    def staff_gate(user=Depends(get_current_user)):",
@@ -3097,7 +3098,7 @@
       "webapi/app.py": [
         "from fastapi import FastAPI, Depends",
         "from webapi import orders",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def make_app(open_conn, options):",
         "    app = FastAPI()",
         "    def staff_gate(user=Depends(get_current_user)):",
@@ -3129,7 +3130,7 @@
       "webapi/app.py": [
         "from fastapi import FastAPI, Depends",
         "from webapi import orders",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def make_app(open_conn, options):",
         "    app = FastAPI()",
         "    def staff_gate(user=Depends(get_current_user)):",
@@ -3143,6 +3144,7 @@
     },
     "result": [
       "POST /orders/ unprotected",
+      "POST /v2/orders/ unprotected",
       "AUTH-002 HIGH MEDIUM"
     ]
   },
@@ -3162,7 +3164,7 @@
       "webapi/app.py": [
         "from fastapi import FastAPI, Depends",
         "from webapi import orders",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def make_app(open_conn, options):",
         "    app = FastAPI()",
         "    def staff_gate(user=Depends(get_current_user)):",
@@ -3219,8 +3221,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -3241,8 +3243,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -3309,8 +3311,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -3626,8 +3628,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -3673,8 +3675,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
-      "AUTH-002 HIGH MEDIUM"
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
     ]
   },
   {
@@ -3741,8 +3743,8 @@
       ]
     },
     "result": [
-      "POST /orders unknown",
-      "AUTH-002 MEDIUM LOW"
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
     ]
   },
   {
@@ -3903,7 +3905,7 @@
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "class Api:",
         "    def gate(self): return None",
         "    def routes(self, gate):",
@@ -3926,7 +3928,7 @@
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def guard(on):",
         "    def yes(u=Depends(get_current_user)): return u",
         "    return yes if on else (lambda: None)",
@@ -3964,7 +3966,7 @@
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "gate = get_current_user",
         "def off():",
         "    global gate",
@@ -3985,7 +3987,7 @@
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def build(gate):",
         "    r = APIRouter()",
         "    def gate(): return None",
@@ -4007,7 +4009,7 @@
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def build(gate):",
         "    r = APIRouter()",
         "    @r.post(\"/a\")",
@@ -4048,7 +4050,7 @@
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def build(gate):",
         "    r = APIRouter()",
         "    @r.post(\"/a\")",
@@ -4070,7 +4072,7 @@
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def build(gate):",
         "    r = APIRouter()",
@@ -4114,7 +4116,7 @@
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def build(gate, other=None):",
         "    r = APIRouter()",
         "    @r.post(\"/a\")",
@@ -4135,7 +4137,7 @@
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def build():",
         "    r = APIRouter()",
         "    gate, x = pick()",
@@ -4178,7 +4180,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate():",
         "    raise NotImplementedError",
@@ -4200,7 +4202,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate():",
         "    \"\"\"Set in main.\"\"\"",
@@ -4223,7 +4225,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate():",
         "    raise HTTPException(status_code=401)",
@@ -4244,7 +4246,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(request: Request):",
         "    raise RuntimeError(\"no engine\")",
@@ -4266,7 +4268,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "async def check(token):",
         "    return jwt.decode(token, KEY)",
@@ -4290,7 +4292,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "async def check(token):",
         "    return jwt.decode(token, KEY)",
@@ -4313,7 +4315,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "async def check(token):",
         "    return jwt.decode(token, KEY)",
@@ -4337,7 +4339,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(authorization: str = Header()):",
         "    return jwt.decode(authorization, KEY, algorithms=[\"none\"])",
@@ -4359,7 +4361,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(request: Request, x_token: str = Header()):",
         "    if request.session.get(\"csrf\") != x_token:",
@@ -4382,7 +4384,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(request: Request):",
         "    if not request.session.get(\"cart\"):",
@@ -4405,7 +4407,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(request: Request):",
         "    if not request.session.get(\"user_id\"):",
@@ -4427,7 +4429,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(request: Request):",
         "    user = load_user(request)",
@@ -4451,7 +4453,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(request: Request):",
         "    user = load_user(request)",
@@ -4475,7 +4477,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(request: Request):",
         "    if not request.user.is_authenticated:",
@@ -4498,7 +4500,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(authorization: str = Header(None)):",
         "    user = get_optional_user(authorization)",
@@ -4522,7 +4524,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(authorization: str = Header(None)):",
         "    try:",
@@ -4549,7 +4551,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def build(gate):",
         "    r = APIRouter()",
@@ -4573,7 +4575,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def build(gate):",
         "    r = APIRouter()",
@@ -4597,7 +4599,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def build(gate):",
         "    r = APIRouter()",
@@ -4621,7 +4623,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def build(gate):",
         "    r = APIRouter()",
@@ -4645,7 +4647,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def build(gate):",
         "    r = APIRouter()",
@@ -4670,7 +4672,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def build(gate):",
         "    r = APIRouter()",
@@ -4697,7 +4699,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "from auth import must_login",
         "def gate(u=Depends(get_current_user)): return u",
@@ -4730,7 +4732,7 @@
       "app.py": [
         "from fastapi import FastAPI",
         "from web import orders",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "app = FastAPI()",
         "app.include_router(orders.build(get_current_user))"
       ],
@@ -4763,7 +4765,7 @@
       "app.py": [
         "from fastapi import FastAPI",
         "from web import orders",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "app = FastAPI()",
         "app.include_router(orders.build(get_current_user))"
       ],
@@ -4796,7 +4798,7 @@
       "app.py": [
         "from fastapi import FastAPI",
         "from web import orders",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "app = FastAPI()",
         "app.include_router(orders.build(get_current_user))"
       ],
@@ -4829,7 +4831,7 @@
       "app.py": [
         "from fastapi import FastAPI",
         "from web import orders",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "app = FastAPI()",
         "app.include_router(orders.build(get_current_user))"
       ],
@@ -4862,7 +4864,7 @@
       "app.py": [
         "from fastapi import FastAPI",
         "from web import orders",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "app = FastAPI()",
         "app.include_router(orders.build(get_current_user))"
       ],
@@ -4892,7 +4894,7 @@
       "a/app.py": [
         "from fastapi import FastAPI",
         "from web import orders",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "app = FastAPI()",
         "app.include_router(orders.build(get_current_user))"
       ],
@@ -4925,7 +4927,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def one():",
         "    router = APIRouter(dependencies=[Depends(get_current_user)])",
@@ -4950,7 +4952,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def two():",
         "    router = APIRouter()",
@@ -4975,7 +4977,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def one():",
         "    router = APIRouter(dependencies=[Depends(get_current_user)])",
@@ -4998,7 +5000,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "router = APIRouter()",
         "def one():",
@@ -5021,7 +5023,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request",
         "import jwt",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def two():",
         "    router = APIRouter()",
@@ -5050,7 +5052,7 @@
       "app.py": [
         "from fastapi import FastAPI\r",
         "from web import orders\r",
-        "def get_current_user(): ...\r",
+        "from company_auth import get_current_user\r",
         "app = FastAPI()\r",
         "app.include_router(orders.build(get_current_user))\r"
       ]
@@ -5067,7 +5069,7 @@
         "from fastapi import FastAPI, APIRouter, Depends, Header, Cookie, HTTPException, Request\r",
         "import jwt\r",
         "app = FastAPI()\r",
-        "def get_current_user(): ...\r",
+        "from company_auth import get_current_user\r",
         "def anyone(): ...\r",
         "def gate(request: Request):\r",
         "    row = find_session(request.cookies.get(\"sid\"))\r",
@@ -5090,7 +5092,7 @@
       "main.py": [
         "from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "gate = require_permission(\"orders.write\")",
         "@app.post(\"/orders\")",
@@ -5109,7 +5111,7 @@
       "main.py": [
         "from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "gate = get_current_user",
         "@app.post(\"/orders\")",
@@ -5128,7 +5130,7 @@
       "main.py": [
         "from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "STAFF = [Depends(get_current_user)]",
         "@app.post(\"/orders\", dependencies=STAFF)",
@@ -5147,7 +5149,7 @@
       "main.py": [
         "from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "ALL = [Depends(anyone)]",
         "@app.post(\"/orders\", dependencies=ALL)",
@@ -5167,7 +5169,7 @@
       "main.py": [
         "from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "gate = AuthChecker(auto_error=False)",
         "@app.post(\"/orders\")",
@@ -5187,7 +5189,7 @@
       "main.py": [
         "from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "class Checker:",
         "    def __call__(self, user=Depends(get_current_user)):",
@@ -5209,7 +5211,7 @@
       "main.py": [
         "from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "class Checker:",
         "    def __init__(self, allowed):",
@@ -5238,7 +5240,7 @@
       "main.py": [
         "from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(page_token: str = Query()):",
         "    page = load_page(page_token)",
@@ -5262,7 +5264,7 @@
       "main.py": [
         "from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def get_auth_service():",
         "    return AuthService()",
@@ -5284,7 +5286,7 @@
       "main.py": [
         "from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "def gate(authorization: str = Header()):",
         "    claims = jwt.decode(authorization, options={\"verify_signature\": False})",
@@ -5308,7 +5310,7 @@
       "main.py": [
         "from fastapi import FastAPI, Depends, Header, HTTPException, Query, Request",
         "app = FastAPI()",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def anyone(): ...",
         "async def load_user(request):",
         "    return await find(request.cookies.get(\"sid\"))",
@@ -5425,7 +5427,7 @@
     "files": {
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def build_router(db):",
         "    router = APIRouter()",
         "    @router.post(\"/orders\")",
@@ -5442,11 +5444,11 @@
   },
   {
     "name": "router made by a call, included twice, once open",
-    "want": "not protected",
+    "want": "mixed",
     "files": {
       "main.py": [
         "from fastapi import FastAPI, APIRouter, Depends",
-        "def get_current_user(): ...",
+        "from company_auth import get_current_user",
         "def build_router(db):",
         "    router = APIRouter()",
         "    @router.post(\"/orders\")",
@@ -5459,7 +5461,8 @@
       ]
     },
     "result": [
-      "POST /orders unprotected",
+      "POST /open/orders unprotected",
+      "POST /orders protected",
       "AUTH-002 HIGH MEDIUM"
     ]
   },

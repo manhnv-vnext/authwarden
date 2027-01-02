@@ -1,5 +1,120 @@
 # Changelog
 
+## 1.23.0
+
+Projects in the new frameworks had no route inventory until now, and guards are judged more closely, so the first scan after the update can show new findings.
+
+### Added
+- ThinkPHP 5, 6 and 8 (also FastAdmin, CRMEB and ThinkAdmin): `Route::` with groups, resources and options, annotations, routes in arrays, and `/module/controller/action` unless `url_route_must` is on. Judged by middleware (global, of the application, group, route or controller), `initialize()`, `$beforeActionList` and the action; `$this->error()` ends a request, a value returned from `initialize()` does not.
+- Mezzio (Zend Expressive): `$app->get()`, `route()`, routes in the configuration, and the middleware of a route, a path or the whole pipeline.
+- Laminas MVC and Zend Framework 2 and 3: the route tree of the module configuration, `:controller` and `:action` filled in with what there is, REST controllers. Judged by listeners on route and dispatch (one that runs after the action does not count), LmcRbac, ZfcRbac and BjyAuthorize guards, `onDispatch()` and the action.
+- API Platform 2 to 4 (Symfony): the operations of `#[ApiResource]`, `#[Get]`, `#[Post]`, ... and of YAML resources are routes now. `security`, `securityPostDenormalize`, access_control, voters, processors and providers are read; `object.owner == user` counts when the owner cannot be null.
+- Laravel: route files loaded with `glob()`, `File::allFiles()` or from a list keep the middleware around the loop, and `Auth::routes()`, `Broadcast::routes()`, `Mcp::web()` and the health route are listed.
+- Symfony: routes in PHP files (configurators and arrays), nested imports with their prefixes, bundles, parameters and requirements, `@Route` annotations, FOSRest attributes, `enabled_locales`, Sylius resources, security rules in PHP (`App::config`, `->extension()`, `SecurityConfig`), `new Expression()` in `#[IsGranted]` and voters whose permissions come from a table. Routes that only exist in the environments dev and test are left out.
+- `requires` for Flask-RESTful resources and class-based views: the roles and permissions of each method's own decorators.
+- `authwarden gate`: passes or blocks a change without any settings. It blocks when a route lost its check, a new route is open to anybody, or a grave and exact finding is new. Also `gate: true` in the GitHub Action. All reports stay as they are.
+- Egg, Feathers and Moleculer: routes, middlewares by file name, service hooks, and the gateway's authorize() judged for each action.
+- Sails: routes, policies, controllers, standalone actions and blueprint routes.
+- CakePHP 2 to 5: scopes, prefixes, plugins, resources and fallbacks, judged by the Auth and Authentication components.
+- Yii 2 controllers and REST rules, and the access rules of HumHub and Craft CMS.
+- Convex functions and HTTP actions, Firebase Functions (both generations) and Supabase Edge Functions.
+- oRPC procedures, those of a contract included, and the routes that only serve the router.
+- AdonisJS (versions 5 and 6), routing-controllers, Ts.ED, LoopBack 4, tsoa and inversify-express-utils.
+- Astro (endpoints, actions, middleware), SolidStart, Qwik City and Cloudflare Pages Functions.
+- Elysia and Bun: routes of Elysia instances with their plugins, groups, guards, macros and the scope of hooks, and the `routes` of `Bun.serve()`.
+- Connexion: the base path of the document or of `add_api`, JSON documents, `RestyResolver`, methods of classes, decorators on handlers and handlers that only call another one; a document that `add_api` does not load is left out.
+- Flask-AppBuilder (Apache Superset, Airflow 2): `@expose` methods with `@protect` and `@has_access`, and the routes that `ModelRestApi` and `ModelView` bring.
+- Pyramid (`add_route`, `@view_config`, `@view_defaults`, permissions with the ACLs that give them to Everyone, default permissions, included modules) and Cornice.
+- Spring: Actuator endpoints that the settings expose (`AUTH-001` when nobody guards them), WebSocket and STOMP endpoints, Spring for GraphQL and Netflix DGS. Spring Security without a filter chain of its own asks for a login on every path, so those routes are `protected`.
+- `authwarden routes --diff <ref>` compares who may call which route with a git ref or a saved inventory. It exits with 1 when a check was removed or a route is open to more callers; `--fail-on` chooses other changes. The GitHub Action has a `diff` input.
+- `requires`: the roles, permissions, scopes and policies named where a route is declared.
+- `routes --format openapi` (OpenAPI 3.1) and `routes --format markdown`.
+- `authwarden mcp`, an MCP server for coding agents.
+- Route inventory and missing-auth findings for **Symfony**, **Phoenix**, **Axum**, **Actix Web**, **Rocket** and **Ktor**.
+- Express and Fastify: routes made in loops, in classes (`new App([new UsersRoute()])`), by helper functions (`resource(app, '/books', ctl)`), from route tables (`routes.forEach(r => fastify.route(r))`), in plugins (`register(plugin, { prefix })`) and by `@fastify/autoload`.
+- Express: functions and class methods that register routes for their callers, routers of a base class, functions that add a check to the app, `withAuth(router)`, modules loaded by `__dirname`, and middleware handed to a module as a parameter. Fastify: hooks shared through `fastify-plugin`.
+- `.mts` and `.cts` files.
+- **JAX-RS** (Jersey, RESTEasy, Dropwizard), **Quarkus**, **Micronaut** and **servlets** in Java and Kotlin: sub-resources, inherited annotations, application and servlet paths, filters, dynamic features, interceptors, `web.xml` constraints and the HTTP permissions of Quarkus.
+- **Javalin**, **Spark** and **Vert.x Web** in Java and Kotlin: groups and sub-routers followed through the project, `before` handlers, access managers and handler chains.
+- **http4k**: `routes(...)`, contracts and filters are read as expressions, through functions and values of other files.
+- **Ktor**: paths and provider names from constants, templates and arguments; wrappers such as `fun Route.staffOnly(build: Route.() -> Unit)` are followed instead of being `unknown`.
+- **WordPress** plugins and themes: REST routes with what their `permission_callback` says to visitors, through base classes, helpers and filters, and the `wp_ajax_*`, `wc_ajax_*` and `admin_post_*` actions.
+- Django: URL lists that are added up, imported, looped over or built by a comprehension or a function are read, and so is middleware of the project (netbox went from 32 to 1838 routes shown to be protected, pretix from 34 to 821). A `urlpatterns` that only `import *` fills no longer stops the scan.
+- **Slim** 3 and 4 and **CodeIgniter 4**: groups, resources, auto-routing, middleware and filters, which are judged by what they do with a request without a credential.
+- **Poem** (with poem-openapi), **Salvo**, **Warp**, **Tide**, **Loco**, **ntex**, and the server functions of **Leptos** and **Dioxus**: routers followed through variables and functions, middlewares, hoops, rejecting filters, security schemes.
+- **Actix**, **Axum**, **Rocket**: constants and `concat!`/`format!` in paths, `use ... as`, crates of a workspace, `web::resource(..).get(..)`, configure closures, tables of `#[routes::routes]`, functions that give a `MethodRouter`, utoipa `routes!`, route lists in variables, `#[route(...)]`. Handlers that are not seen to be added to the application are `unknown`.
+- **Spring in Kotlin**: controllers, `router { }` and `coRouter { }`, and the Kotlin DSL of Spring Security.
+- **ASP.NET over the whole project**: conventional routes, areas, inherited controllers and actions, constants in templates, route attributes of the project, Minimal API groups followed through extension methods, `MapMethods`, SignalR hubs, ASP.NET MVC 5 and Web API.
+- ASP.NET: filters, endpoint filters and attributes derived from `[Authorize]` are judged by what they do. Controllers of a library are judged by the applications that host them.
+- Go: routes set up behind a `main` that does not import the framework, `Resource{}.Routes()`, tables of routes, `fmt.Sprintf` and `path.Join` paths, and routers of the project's own around chi (Gitea's, with groups, `Combo` and guards on a context type of its own).
+- Go: **Hertz**, **httprouter**, **Iris**, **GoFrame** (bound controllers with `g.Meta` too) and **Huma**. Security that a Huma operation only documents gives `unknown`.
+- Go: **Beego** (`web.Router`, namespaces, `@router` comments, filters by path, and `Prepare()` of the controller or its base) and **go-zero** (`WithJwt`, `WithPrefix`, middleware out of the service context).
+- Go: applications mounted in Fiber, groups with a type of their own, routers that accessors give back, registrars that `init()` adds to a list, tables with a `switch` over the method, and paths that a function builds.
+- Python: the code that sets a Flask, Quart, FastAPI or Starlette application up is followed step by step: factories, loops and tables of routes, routers and blueprints that are mounted twice, sub-applications, prefixes out of settings and `app.config`, class-based views with inherited `decorators`, **Flask-RESTful**, **Flask-RESTX**, helpers that register views, WebSocket routes, and hooks of the application.
+- Ruby: **Sinatra**, **Padrino**, **Grape**, **Roda** and **Hanami**, on their own, in `config.ru` or mounted in Rails. Filters, namespaces, extensions, middleware and the order of the routing tree are followed.
+- **aiohttp, Sanic, Litestar, Tornado, Falcon, Bottle and Robyn**: applications in one another with their prefixes and versions, class views, controllers, handler tables, middlewares, hooks, guards, `@web.authenticated`, `prepare()`, `JWTAuth` and `falcon.before()`.
+- Python middlewares and hooks that look at the path first (`if request.url.path in OPEN: return await call_next(request)`) are decided for each route: FastAPI, Starlette, Flask and Quart too.
+- **hapi**: `server.route()` with lists, tables and route files, plugins with their prefixes, strategies and `server.auth.default()`, the modes `try` and `optional`, schemes of the project, extensions and `pre`.
+- Next.js: handlers that a route file re-exports or imports are read where they stand; `basePath`; handlers made by a call are listed as `unknown`.
+- NestJS: `RouterModule`, several versions of one controller, versions and prefixes from constants, `exclude` with a method.
+- Spring: functional routers, mappings inherited from interfaces and base classes, composed annotations, `configurePathMatch` prefixes, `${...}` of `application.yml`, the context path, WebFlux security, `HandlerInterceptor`s that refuse, Shiro and Sa-Token annotations, and the API that Spring Data REST makes from repositories.
+- The routes of Django REST Framework routers, one by one, with permission classes of the project and `get_permissions()`.
+
+### Changed
+- A guard protects a route only when the code shows that its result decides. A check that only logs, forgets to `return`, is caught and ignored, runs after the change, looks only at the form or presence of a token, or is added under a switch gives `unknown` or `unprotected`. This holds in every framework, so some routes that were `protected` before are not any more.
+- A guard of the project is judged by its body. Its name counts only when the function cannot be found.
+- JavaScript: middleware added in a function that is never called, under a condition (also without braces), after the route or below another path no longer protects it. Next.js middleware, Fastify hooks and Nest guards are followed statement by statement.
+- Flask: the project's own `login_required` and `before_request` hooks are read. Django: a check after the view has run, and overrides that switch a check off, are seen. FastAPI: `check_...` and `verify_...` helpers are read.
+- Go: any raw header or session key is no longer a check, and callbacks of library guards are read. Rust: a verification counts only when its failure refuses the request.
+- PHP and Ruby: a database lookup counts only when nothing but the signed-in user or a secret finds the record; public uuids, `OR` and `NOT` do not. `catch` and `rescue` follow the class hierarchy.
+- Laravel: the options of `$this->middleware()` (`except`, `only`), policies that allow guests and `withoutMiddleware` are read. Symfony: production settings and paths without a firewall are respected.
+- Spring: filter chains are read one by one with order, conditions and methods, `@PreAuthorize` expressions are read, and interceptors count only when they check the caller. ASP.NET: policies that let everybody in no longer count.
+- `gate` also blocks when a guard no longer refuses anybody or a HIGH or CRITICAL custom rule finds something new. It stops with exit code 2 when a file with routes is hidden from the scanner or the right commit to compare with is not there.
+- `gate` compares the pushed commits also when an earlier CI step left files behind, follows a role that moves between a route and the router it is mounted on (Express, FastAPI, Laravel) and blocks when it is dropped there. New routes in files the scanner leaves out are named, and a clone of a single branch says how to go on.
+- `gate` and `requires`: Django views name what `@permission_required`, `@staff_member_required`, `@user_passes_test` and `PermissionRequiredMixin` ask for, so losing it blocks.
+- Action: `failOn` and `format` of the configuration count when the input is not set, `fail-on: none` is allowed, and boolean inputs that are neither true nor false are refused.
+- `routes --diff` and `gate` take settings, `.gitignore` and custom rules from the base. A guarded route that becomes an open route for all methods counts as `auth-removed`.
+- `--diff` together with `--staged`, a misspelled `fail-on` in the action and a `gate` input that is neither true nor false are refused. `authwarden gate` and `authwarden mcp` are commands now: scan a directory of that name with `scan`.
+- JavaScript: checks of CSRF tokens, origin, host or tenant alone, session helpers that always return an object, and session calls without `await` are no check of the caller. express-jwt under any name, `next(new AppError(..., 401))`, destructured users, promisified `jwt.verify`, `res.locals.user` and checks inside `asyncHandler` are recognised.
+- JavaScript: a login kept under any session key (`req.session.customerId`) is recognised when the guard sends strangers to sign in; carts, pending codes and the like are not. Headers compared with a parameter of the guard are no proof, and `requireRole([])` that lets everybody pass is none either. Guards in exported instances, static methods and objects that a function returns are read.
+- FastAPI: a dependency of the project is judged by what it does, also when it is called `get_current_user`. HTTP Basic needs the password compared, and a login form is no check.
+- Spring: filters that only log a wrong token, and beans in `@PreAuthorize` that always say yes, no longer count. ASP.NET: setting a status code without ending the request is no refusal.
+- Checks at the start of a handler (Spring, ASP.NET, Symfony), role, group and API key guards in Flask and Django, and Go middleware that goes on only inside a successful check are read.
+- Python: a router that is included twice is listed once for each place, each with the guards in front of that place. Decorators of the project that lead to a 401 or 403 give `unknown` instead of `unprotected`.
+- Faster: comments and strings are blanked five times as fast.
+- Express and Fastify: the paths of routers are followed through every file they are mounted in. A router that is mounted twice is listed once for each place, each with the guards in front of that place.
+- Spring: an application without a `SecurityFilterChain` of its own is judged by the one of a module it depends on. Permitted paths that come from `application.yml` are read.
+- Go: a function that makes a router gives another one each time, so prefixes no longer get lost; looking users up is not taken for a check of the caller.
+- Scans no longer take minutes on projects that carry a bundled JavaScript library or large generated files.
+- JavaScript: a constant is not mixed up with a local variable of the same name in another function.
+- Next.js: an application in a folder called `app`, and Nuxt in a folder below `server/api`, get the right paths.
+- ASP.NET: `[AllowAnonymous]` on a group wins over `.RequireAuthorization()` on the endpoint, as in the framework. Endpoints of an extension method are listed once for each place that maps it.
+- ASP.NET: `new AuthorizeFilter()` protects all controllers only where it is added to the global filters.
+- Spring: a mapping with several methods is listed once for each method.
+- Fastify: of a route's options, only the hooks (`onRequest`, `preHandler` ...) count as a check. The word `auth` in a schema or a description no longer does.
+- Go: middleware that leaves an error in the context, or asks another service about the token, is followed.
+- Next.js: `export const POST = wrapper(handler)` reads the named handler.
+- NestJS and FastAPI: global prefixes, and routers re-exported by `__init__.py`, are resolved in more places.
+- An auth check that tests the promise of an async function (`if (!verify(token))` without `await`) no longer makes a route `protected` in JavaScript and TypeScript.
+- Express: a middleware that skips its check when the URL *contains* a public path makes the route `unknown`, because the query string can contain it too.
+- FastAPI: a dependency that returns `None` or an `HTTPException` instead of raising no longer counts, whatever its name is.
+- Flask: `before_request` hooks that verify a token themselves are recognised. Hono: `(c, next) => jwt({ ... })(c, next)` is.
+- Django REST Framework: `CreateAPIView` and the other generic views are listed with the methods they answer.
+- `routes` refuses `--format html` and `--format sarif`, which it used to ignore.
+
+### Fixed
+- `gate --staged` passed a change that only deletes files.
+- A long line of data in a JavaScript file, such as an image in base64, hid all routes of the file.
+- Source files saved as UTF-16 are read, and annotations of the gate use paths from the root of the repository.
+- YAML anchors, aliases and merge keys are read.
+- Patterns, router graphs and nesting in a scanned project can no longer make the scan hang, and long Go, Rust and Python route files are read much faster.
+- FastAPI and Starlette: `middleware=[Middleware(...)]` is read.
+
+### Security
+- Files in a repository that look like a git repository themselves could make `scan --staged` (also in 1.22.0 and before), `routes --diff`, `gate` and `mcp` run a program when a subdirectory was scanned, also with `--untrusted`. Git now runs only where a real `.git` is.
+- Settings of a repository can no longer name rules or configuration outside of it, and error messages do not quote such files.
+- File names and paths cannot start GitHub workflow commands or terminal sequences in the output.
+
 ## 1.22.0
 
 Projects in these frameworks had no route inventory until now, so the first scan after the update can show new findings and fail a build that uses `--fail-on`.
@@ -29,6 +144,36 @@ Projects in these frameworks had no route inventory until now, so the first scan
 - The README is shorter and starts with the routes. How each framework is read moved to `docs/how-routes-are-judged.md`. The comparison now has OWASP Noir in it, and no longer says that no other tool checks MCP configuration.
 
 ### Fixed
+- Fastify: a route with both `handler` and `wsHandler` is `protected` only when both check the caller. A check in only one of them is `unknown`, and the report says which one.
+- Express and Fastify: no `AUTH-002` for a route that only answers 404, 405, 410 or 501.
+- Flask: decorators that are methods of an object of the project (`@router.guard(...)`), and wrappers that hand the view on with `partial()`, are followed.
+- Fastify: hooks that only set cookies or headers no longer make every route `unknown`. Handlers written as `async (req) => finish(tokenOf(req))` and WebSocket handlers are read. A handler that asks for a token which another service verifies is `unknown` and says so.
+- CakePHP, Yii, CodeIgniter and Slim: an open route for any method is reported when its action changes data; before, only its label in `routes` said so.
+- Rust: guards written by `macro_rules!`, and a token that the handler itself decodes. Ktor: an `intercept` that checks an API key. PHP: `validateAuthenticatedRequest()` of league/oauth2-server.
+- Next.js: helpers in an exported object or a static method (`authService.requireUser()`), `let user; user = await me()`, a mutation inside `if (user) { ... }` and an action wrapped in one `try` are followed.
+- Fewer false AUTH-003 in Django: `if order.owner == request.user: return ...` followed by `raise` counts as an ownership check.
+- Next.js: a parameter with the name of an imported helper is no longer taken for that helper.
+- Django: what replaces an earlier check is read: a later `def` of the same name, `View.permission_classes = [...]` after the class or under an `if`, `[...] if settings.X else []`, a `test_func` or `user_passes_test` that visitors pass, a `handle_no_permission()` that serves the page, a project function that is called `login_required`, and a write after `super().dispatch()`. These read as `protected` before.
+- Comparing with a git ref works in a clone made with `--filter=blob:none`: the missing files are fetched together.
+- Routes of a development server in `webpack.config.js`, `vite.config.ts` and the like are no longer listed.
+- Switched-off TLS checks that only a setting of the environment turns on (`if (process.env.DB_ANY_CERT === 'true')`) are `MEDIUM` instead of `HIGH`. `NODE_ENV === 'production'` does not count as such a setting.
+- JavaScript: `if (req.user && req.user.blocked) return 403` is no check on guests; `if (req.user && req.user.isAdmin) return data; return 401` is one.
+- JavaScript: a refusal inside of `if (req.user) { ... }` only meets callers who have signed in, and no longer makes the route `protected`.
+- PHP: a property declared as `= null` is no longer taken to be null when the action runs, which made code after `if ($this->space === null) throw ...` look unreachable.
+- A library packed into one file next to longer readable lines is recognised as such. A scan of Vikunja took 7 minutes and takes 3 seconds.
+- JavaScript: a check that stands in one branch only (`if (path === 'grants') { await requireUser(req); return ... }`, `if (req.headers.has('authorization')) await requireUser(req)`) no longer makes the whole route `protected`; it is `unknown` while callers who take another way are served.
+- A JavaScript middleware that lets a request on early after it has turned away those without a user counts as a check.
+- FastAPI and Flask: a name that is bound to a call with itself (`view = wrap(view)`) could end the scan of the Python routes.
+- Flask: decorators that are put together from others (`admitted = login_required(admitted)`, `return key_only(view)`), kept in a variable, or used with and without brackets are read; so are functions without arguments that read the global request and raise. In Dify 1038 routes without a verdict became 223, and 1065 more are shown to be protected.
+- Flask: a decorator that hands the view to another function of the project (`return _has_access(is_authorized=..., func=view)`, Apache Airflow) is followed into that function; such routes were listed as unprotected.
+- Large projects scan up to 40% faster: names are looked up in an index of words, and expressions are compiled once.
+- Spring functional routers: a router in a method, a variable or another class gets the prefixes put around it where it is used, parameters and loops over written lists give their values, and `POST(handler)` has the path of its group. Halo's `CustomEndpoint` routes are listed under `/apis/<group>/<version>`. Classes with a controller annotation out of a library are read.
+- Rails: `delete :destroy` in a `collection` or `member` block has the path of the resource, not `/destroy`. Paths from local variables, constants, ranges, `Rails.configuration` and `ENV` with a default are read; `draw` takes a list and works inside drawn files; an engine mounted twice is listed twice; engines and Rack applications out of gems, Doorkeeper's endpoints and Devise's `path_names` are listed.
+- Next.js pages: the methods served under `if (req.method !== 'GET') { ... }` were missing, so a write in there without a check was not reported. They are listed as `ANY`.
+- NestJS: paths from constants inside nested objects (`routes.user.root`).
+- Koa and Hono: in code without semicolons, the routes of a router made after one with a `prefix` were missing.
+- Koa: routers behind `export { default } from './orders'`, and files that export `router.routes()`, keep their prefix and guards.
+- Rails: the routes of a whole project were missing when a class had a prepended module.
 - JavaScript and TypeScript: false alarms.
   - A key that is looked up by the credential of the request and refused when there is none (`if (!key) throw new HttpError(401)`) is a check.
   - Helpers are found through the package names of a monorepo, SvelteKit's `$lib`, Nuxt's `~~`, `#server` and `#shared`, and `await import('./auth.server')`.

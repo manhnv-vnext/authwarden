@@ -8,6 +8,7 @@
  *   want    the right answer:
  *             "protected" | "not protected" | "unprotected" | "unknown"
  *                                the label of its route (the POST route, if there are several)
+ *             "mixed"            its routes have different labels, as when a router is mounted twice
  *             "AUTH-003"         the rule must report it with HIGH or CRITICAL severity
  *             "no AUTH-003"      the rule must stay quiet
  *   files   path -> lines
@@ -62,6 +63,8 @@ function isRight(want, routes, auth) {
     const hits = auth.filter(f => f.ruleId === rule[2]);
     return rule[1] ? hits.length === 0 : hits.some(f => /^(?:HIGH|CRITICAL)$/.test(f.severity));
   }
+  // A router that is mounted twice, once behind a check
+  if (want === 'mixed') return new Set(routes.map(r => r.auth)).size > 1;
   const label = (routes.find(r => r.method === 'POST') || routes[0])?.auth;
   return want === 'not protected' ? Boolean(label) && label !== 'protected' : label === want;
 }

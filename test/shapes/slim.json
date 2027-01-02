@@ -1,0 +1,455 @@
+[
+  {
+    "name": "Slim: a route nobody checks",
+    "want": "unprotected",
+    "files": {
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "$app->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Slim: middleware on the route that looks at the session",
+    "want": "protected",
+    "files": {
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "$app->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "})->add(\\App\\Auth::class);",
+        ""
+      ],
+      "src/Auth.php": [
+        "<?php",
+        "namespace App;",
+        "use Psr\\Http\\Server\\MiddlewareInterface;",
+        "use Psr\\Http\\Server\\RequestHandlerInterface as Handler;",
+        "use Psr\\Http\\Message\\ServerRequestInterface as Request;",
+        "class Auth implements MiddlewareInterface {",
+        "    public function process(Request $request, Handler $handler): ResponseInterface {",
+        "        if (empty($_SESSION['user_id'])) {",
+        "            return (new \\Slim\\Psr7\\Response())->withStatus(401);",
+        "        }",
+        "        return $handler->handle($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Slim: middleware added to the application after the routes",
+    "want": "protected",
+    "files": {
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "$app->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        "$app->add(new \\App\\Auth());",
+        ""
+      ],
+      "src/Auth.php": [
+        "<?php",
+        "namespace App;",
+        "use Psr\\Http\\Server\\MiddlewareInterface;",
+        "use Psr\\Http\\Server\\RequestHandlerInterface as Handler;",
+        "use Psr\\Http\\Message\\ServerRequestInterface as Request;",
+        "class Auth implements MiddlewareInterface {",
+        "    public function process(Request $request, Handler $handler): ResponseInterface {",
+        "        if (empty($_SESSION['user_id'])) {",
+        "            return (new \\Slim\\Psr7\\Response())->withStatus(401);",
+        "        }",
+        "        return $handler->handle($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Slim: middleware that only logs",
+    "want": "unprotected",
+    "files": {
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "$app->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "})->add(function ($request, $handler) {",
+        "    error_log($request->getUri());",
+        "    return $handler->handle($request);",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Slim: one group is checked, the other is not",
+    "want": "mixed",
+    "files": {
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "$app->group('/staff', function ($group) {",
+        "    $group->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        "})->add(\\App\\Auth::class);",
+        "$app->group('/shop', function ($group) {",
+        "    $group->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        "});",
+        ""
+      ],
+      "src/Auth.php": [
+        "<?php",
+        "namespace App;",
+        "use Psr\\Http\\Server\\MiddlewareInterface;",
+        "use Psr\\Http\\Server\\RequestHandlerInterface as Handler;",
+        "use Psr\\Http\\Message\\ServerRequestInterface as Request;",
+        "class Auth implements MiddlewareInterface {",
+        "    public function process(Request $request, Handler $handler): ResponseInterface {",
+        "        if (empty($_SESSION['user_id'])) {",
+        "            return (new \\Slim\\Psr7\\Response())->withStatus(401);",
+        "        }",
+        "        return $handler->handle($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /shop/orders unprotected",
+      "POST /staff/orders protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Slim: routes and middleware in files that return functions",
+    "want": "protected",
+    "files": {
+      "public/index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "$middleware = require __DIR__ . '/../app/middleware.php';",
+        "$middleware($app);",
+        "$routes = require __DIR__ . '/../app/routes.php';",
+        "$routes($app);",
+        "$app->run();",
+        ""
+      ],
+      "app/middleware.php": [
+        "<?php",
+        "use Slim\\App;",
+        "return function (App $app) {",
+        "    $app->add(\\App\\Auth::class);",
+        "};",
+        ""
+      ],
+      "app/routes.php": [
+        "<?php",
+        "use Slim\\App;",
+        "return function (App $app) {",
+        "    $app->group('/orders', function ($group) {",
+        "        $group->post('', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        "    });",
+        "};",
+        ""
+      ],
+      "src/Auth.php": [
+        "<?php",
+        "namespace App;",
+        "use Psr\\Http\\Server\\MiddlewareInterface;",
+        "use Psr\\Http\\Server\\RequestHandlerInterface as Handler;",
+        "use Psr\\Http\\Message\\ServerRequestInterface as Request;",
+        "class Auth implements MiddlewareInterface {",
+        "    public function process(Request $request, Handler $handler): ResponseInterface {",
+        "        if (empty($_SESSION['user_id'])) {",
+        "            return (new \\Slim\\Psr7\\Response())->withStatus(401);",
+        "        }",
+        "        return $handler->handle($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Slim: the same routes in two applications, one without the check",
+    "want": "unprotected",
+    "files": {
+      "web/index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "$app->add(new \\App\\Auth());",
+        "require __DIR__ . '/../lib/routes.php';",
+        ""
+      ],
+      "api/index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "require __DIR__ . '/../lib/routes.php';",
+        ""
+      ],
+      "lib/routes.php": [
+        "<?php",
+        "$app->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        ""
+      ],
+      "src/Auth.php": [
+        "<?php",
+        "namespace App;",
+        "use Psr\\Http\\Server\\MiddlewareInterface;",
+        "use Psr\\Http\\Server\\RequestHandlerInterface as Handler;",
+        "use Psr\\Http\\Message\\ServerRequestInterface as Request;",
+        "class Auth implements MiddlewareInterface {",
+        "    public function process(Request $request, Handler $handler): ResponseInterface {",
+        "        if (empty($_SESSION['user_id'])) {",
+        "            return (new \\Slim\\Psr7\\Response())->withStatus(401);",
+        "        }",
+        "        return $handler->handle($request);",
+        "    }",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Slim: routes that no application is seen to load",
+    "want": "unknown",
+    "files": {
+      "web/index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "foreach (glob('../lib/*.php') as $file) { require $file; }",
+        ""
+      ],
+      "lib/routes.php": [
+        "<?php",
+        "$app->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Slim: JwtAuthentication with a path and an exception",
+    "want": "mixed",
+    "files": {
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "$app->add(new Tuupola\\Middleware\\JwtAuthentication(['secret' => getenv('JWT'), 'path' => '/api', 'ignore' => ['/api/hooks']]));",
+        "$app->post('/api/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        "$app->post('/api/hooks/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/hooks/orders unprotected",
+      "POST /api/orders protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Slim: the handler refuses",
+    "want": "protected",
+    "files": {
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "$app->post('/orders', function ($request, $response) {",
+        "    if (!isset($_SESSION['user'])) {",
+        "        return $response->withStatus(401);",
+        "    }",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Slim: the handler says 401 and goes on",
+    "want": "not protected",
+    "files": {
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "$app = AppFactory::create();",
+        "$app->post('/orders', function ($request, $response) {",
+        "    if (!isset($_SESSION['user'])) {",
+        "        $response = $response->withStatus(401);",
+        "    }",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Slim: Slim 3 middleware with $next",
+    "want": "protected",
+    "files": {
+      "index.php": [
+        "<?php",
+        "$app = new \\Slim\\App();",
+        "$app->group('/api', function () {",
+        "    $this->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "});",
+        "})->add(function ($request, $response, $next) {",
+        "    if (empty($_SESSION['user'])) {",
+        "        return $response->withStatus(401);",
+        "    }",
+        "    return $next($request, $response);",
+        "});",
+        ""
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "Slim: league/oauth2-server checks the token",
+    "want": "protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"slim/slim\":\"^4.0\",\"league/oauth2-server\":\"^9.0\"}}"
+      ],
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "use League\\OAuth2\\Server\\ResourceServer;",
+        "$app = AppFactory::create();",
+        "$app->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "})->add(new ApiAuth($server));",
+        "class ApiAuth",
+        "{",
+        "    public function __construct(private ResourceServer $server) {}",
+        "    public function __invoke($request, $handler)",
+        "    {",
+        "        $request = $this->server->validateAuthenticatedRequest($request);",
+        "        return $handler->handle($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Slim: league/oauth2-server, the refusal is only logged",
+    "want": "not protected",
+    "files": {
+      "composer.json": [
+        "{\"require\":{\"slim/slim\":\"^4.0\",\"league/oauth2-server\":\"^9.0\"}}"
+      ],
+      "index.php": [
+        "<?php",
+        "use Slim\\Factory\\AppFactory;",
+        "use League\\OAuth2\\Server\\ResourceServer;",
+        "$app = AppFactory::create();",
+        "$app->post('/orders', function ($request, $response) {",
+        "    Orders::insert($request->getParsedBody());",
+        "    return $response;",
+        "})->add(new ApiAuth($server));",
+        "class ApiAuth",
+        "{",
+        "    public function __construct(private ResourceServer $server) {}",
+        "    public function __invoke($request, $handler)",
+        "    {",
+        "        try {",
+        "            $request = $this->server->validateAuthenticatedRequest($request);",
+        "        } catch (\\Exception $e) {",
+        "            error_log($e->getMessage());",
+        "        }",
+        "        return $handler->handle($request);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

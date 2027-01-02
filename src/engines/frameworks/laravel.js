@@ -1,4 +1,5 @@
 import { getCode, isTestSource, lineAt } from '../../utils/fileContext.js';
+import { safeRegex } from '../../utils/safeRegex.js';
 import { AUTH_WORD, HARMLESS_NAME } from './jsGuards.js';
 import { relOf } from './jsSource.js';
 import { createPhpCaller } from './phpCaller.js';
@@ -12,11 +13,12 @@ import { createReporter, joinUrl } from './report.js';
  */
 
 const FIX = "Put the route into a group with the auth middleware, e.g. Route::middleware('auth:sanctum')->group(...), or check the user in the controller.";
-const VERB = /^(?:get|post|put|patch|delete|options|any|match)$/i;
+const VERB = /^(?:get|post|put|patch|delete|options|query|any|match)$/i;
 const RESOURCE = /^(?:api)?(?:resources?|singletons?)$/i;
 const ACTIONS = { index: ['GET', ''], create: ['GET', '/create'], store: ['POST', ''], show: ['GET', '/{}'], edit: ['GET', '/{}/edit'], update: ['PUT', '/{}'], destroy: ['DELETE', '/{}'] };
+const ABILITY = { index: 'viewAny', create: 'create', store: 'create', show: 'view', edit: 'update', update: 'update', destroy: 'delete' }; // of authorizeResource()
 const SIGN_IN = /^(?:Log(?:in|out|OutOther)|SignIn|SignUp|Regist(?:er|ration)|ForgotPassword|ResetPassword|TwoFactor|Passkey|MagicLink|SendMagicLink|Saml|Sso|Oidc|Webhook|Locale|Language)|(?:Login|Logout|Webhook)Controller$/; // controllers for somebody who has not signed in
-const LARAVEL = /\bRoute::|Illuminate\\Routing|\bLaravel\\Lumen\b|\$router->(?:group|get|post|put|patch|delete)\s*\(/;
+const LARAVEL = /\bRoute::|Illuminate\\Routing|Facades\\Route\b|\bLaravel\\Lumen\b|\$router->(?:group|get|post|put|patch|delete)\s*\(/;
 
 /** Middleware that comes with Laravel and its best-known packages, by class name */
 const KNOWN = [
@@ -103,13 +105,75 @@ export function scanLaravel(files, ctx) {
       if (name === 'base_path') return first ?? '';
       if (name === 'app_path') return `app/${first ?? ''}`;
       if (name === 'module_path') return text(e.args[1]?.e, scope) ?? '';
-      if (/^(?:trim|ltrim|rtrim|strtolower)$/.test(name)) return first;
+      if (/^(?:trim|ltrim|rtrim|strtolower|realpath)$/.test(name)) return first;
+      if (name === 'env') return e.args[1] ? text(e.args[1].e, scope) : null;
+      if (name === 'config') return first === null ? null : text(configured(first, scope.file)?.e, scope);
+      if (first !== null && name === 'basename') { const last = first.split('/').pop(); const end = text(e.args[1]?.e, scope); return end && last.endsWith(end) ? last.slice(0, -end.length) : last; }
+      if (first !== null && name === 'pathinfo') { const last = first.split('/').pop(); return { PATHINFO_FILENAME: last.replace(/\.[^.]*$/, ''), PATHINFO_BASENAME: last, PATHINFO_DIRNAME: first.replace(/\/?[^/]*$/, '') }[e.args[1]?.e?.v] ?? null; }
+    }
+    // $file->getPathname() of one of File::files('routes')
+    if (e.k === 'mcall' && /^(?:getPathname|getRealPath|__toString)$/.test(e.name)) return text(e.obj, scope);
+    if (e.k === 'mcall' && /^(?:getFilename|getBasename|getFilenameWithoutExtension)$/.test(e.name)) {
+      const last = text(e.obj, scope)?.split('/').pop();
+      const end = e.name === 'getFilenameWithoutExtension' ? '.php' : text(e.args[0]?.e, scope);
+      return last === undefined ? null : end && last.endsWith(end) ? last.slice(0, -end.length) : last;
     }
     if (e.k === 'mcall' && /^(?:basePath|path)$/.test(e.name)) return text(e.args[0]?.e, scope) ?? '';
     if (e.k === 'tern') return e.a ? text(e.a, scope) ?? text(e.b, scope) : null;
     if (e.k === 'un' && e.op === 'cast') return text(e.e, scope);
     return null;
   };
+  /** What config('api.prefix') was set to in config/api.php */
+  const configured = (key, near) => {
+    const [name, ...rest] = key.split('.');
+    const file = byRel.find(x => /(?:^|\/)config\//.test(x.rel) && x.rel.endsWith(`config/${name}.php`) && appOf(x.file) === appOf(near))?.file;
+    let e = file && php.statements(file).find(s => s.s === 'return')?.e;
+    for (const part of rest) e = e?.k === 'arr' ? e.items.find(i => i.key?.v === part)?.value : null;
+    return e ? { e, file } : null;
+  };
+  /** What a loop goes over, [{ key, value }]: glob(), File::files(), a list as written; null when it cannot be told */
+  const itemsOf = (e, scope, depth = 0) => {
+    if (!e || depth > 5) return null;
+    const matching = (path, deep) => {
+      if (path === null || path.includes('{…}')) return null;
+      const parts = [];
+      for (const p of path.split('/')) { if (p === '..') parts.pop(); else if (p && p !== '.') parts.push(p); }
+      const re = parts.map(p => p.replace(/[.+^$()|\\]/g, '\\$&').replace(/\{([^}]*)\}/g, (all, one) => `(?:${one.replace(/,/g, '|')})`).replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]')).join('/') + (deep === undefined ? '' : deep ? '/.+' : '/[^/]+');
+      const root = path.startsWith('./') ? '' : appOf(scope.file);
+      const exact = safeRegex(`^${root ? `${root}/` : ''}${re}$`, 'i');
+      const found = byRel.filter(x => exact.test(x.rel)).slice(0, 300).map(x => ({ value: `./${x.rel}` }));
+      return found.length ? found.sort((a, b) => (a.value < b.value ? -1 : 1)) : null;
+    };
+    if (e.k === 'arr') { const out = e.items.map(i => ({ key: text(i.key, scope), value: text(i.value, scope) })); return out.length && out.some(i => i.value !== null) ? out : null; }
+    if (e.k === 'var') { const v = scope.vars.get(e.name); return v?.e ? itemsOf(v.e, { ...scope, file: v.file }, depth + 1) : null; }
+    const name = (e.k === 'call' && e.fn.k === 'name' ? e.fn.v.split('\\').pop() : e.name || '').toLowerCase();
+    const first = e.args?.[0]?.e;
+    if (e.k === 'call' && name === 'glob') return matching(text(first, scope));
+    if (e.k === 'call' && name === 'config') { const c = configured(text(first, scope) || '', scope.file); return c ? itemsOf(c.e, { ...scope, file: c.file }, depth + 1) : null; }
+    if (e.k === 'call' && /^(?:collect|array_filter|array_unique|array_values|array_reverse)$/.test(name)) return itemsOf(first, scope, depth + 1);
+    if (e.k === 'call' && name === 'array_merge') { const all = e.args.map(a => itemsOf(a.e, scope, depth + 1)); return all.every(Boolean) ? all.flat() : null; }
+    if ((e.k === 'mcall' || e.k === 'scall') && name === 'glob') return matching(text(first, scope));
+    if ((e.k === 'mcall' || e.k === 'scall') && /^(?:all)?files$/.test(name)) return matching(text(first, scope), name === 'allfiles');
+    return null;
+  };
+  /** True or false where the condition is about the text of a file's name, null otherwise */
+  const holds = (e, scope) => {
+    if (e?.k === 'un' && e.op === '!') { const v = holds(e.e, scope); return v === null ? null : !v; }
+    if (e?.k === 'bin' && /^[!=]==?$/.test(e.op)) { const a = text(e.l, scope); const b = text(e.r, scope); return a === null || b === null || (a + b).includes('{…}') ? null : (a === b) === (e.op[0] === '='); }
+    if (e?.k === 'bin' && /^(?:&&|and|\|\||or)$/i.test(e.op)) {
+      const both = /^(?:&&|and)$/i.test(e.op);
+      const [a, b] = [holds(e.l, scope), holds(e.r, scope)];
+      return a === !both || b === !both ? !both : a === null || b === null ? null : both;
+    }
+    if (e?.k !== 'call' || e.fn.k !== 'name') return null;
+    const [a, b] = e.args.map(x => text(x.e, scope));
+    const name = e.fn.v.replace(/^\\/, '').toLowerCase();
+    if (a === null || a === undefined || a.includes('{…}')) return null;
+    if (name === 'in_array') { const list = itemsOf(e.args[1]?.e, scope); return list?.every(i => i.value !== null) ? list.some(i => i.value === a) : null; }
+    if (typeof b !== 'string') return null;
+    return name === 'str_contains' ? a.includes(b) : name === 'str_starts_with' ? a.startsWith(b) : name === 'str_ends_with' ? a.endsWith(b) : null;
+  };
+
   /** The project file a path such as base_path('routes/api.php') or __DIR__.'/../routes/api.php' stands for */
   const fileFor = (path, near) => {
     if (!path || path.includes('{…}') || !/\.php$/i.test(path)) return null;
@@ -128,10 +192,22 @@ export function scanLaravel(files, ctx) {
   const seen = new Set();
   const BARE = { prefix: '', uses: [], without: [], controller: null, namespace: null, known: true };
 
+  /** Runs statements; true when `continue` ended them for this turn of a loop */
   const statements = (list, scope) => {
     for (const s of list || []) {
-      if (s.s === 'expr' || s.s === 'return') { if (s.e) expression(s.e, scope); } else if (s.s === 'if') { statements(s.then, scope); statements(s.other, scope); } else if (s.s === 'try') { statements(s.body, scope); statements(s.last, scope); } else if (s.s === 'loop') {
-        // foreach (['a', 'b'] as $x): the name stands for whichever it is
+      if (s.s === 'continue' && scope.turn) return true;
+      if (s.s === 'expr' || s.s === 'return') { if (s.e) expression(s.e, scope); } else if (s.s === 'if') {
+        const is = scope.turn ? holds(s.cond, scope) : null;
+        const ended = is === false ? false : statements(s.then, scope);
+        if (is !== true && statements(s.other, scope) && is === false) return true;
+        if (ended && is === true) return true;
+      } else if (s.s === 'try') { statements(s.body, scope); statements(s.last, scope); } else if (s.s === 'loop') {
+        const items = s.as?.k === 'var' ? itemsOf(s.head[0], scope) : null;
+        if (items) {
+          for (const i of items) statements(s.body, { ...scope, turn: true, vars: new Map(scope.vars).set(s.as.name, i.value).set(s.key?.name || '', i.key ?? null) });
+          continue;
+        }
+        // foreach ($this->names() as $x): the name stands for whichever it is
         statements(s.body, s.as?.k === 'var' ? { ...scope, vars: new Map(scope.vars).set(s.as.name, null) } : scope);
       } else if (s.s === 'block') statements(s.body, scope);
       else if (s.s === 'switch') for (const c of s.cases) statements(c.body, scope);
@@ -201,9 +277,11 @@ export function scanLaravel(files, ctx) {
     if (e.k === 'assign') { if (e.l.k === 'var') scope.vars.set(e.l.name, text(e.r, scope) ?? { e: e.r, file: scope.file }); expression(e.r, scope); return; }
     const calls = routeCalls(e, scope);
     if (calls) { routing(calls, scope); return; }
+    if (packaged(e, scope)) return;
     if (e.k === 'mcall' || e.k === 'scall' || e.k === 'call') {
       if (e.k === 'mcall') expression(e.obj, scope);
       if (e.name === 'withRouting') return withRouting(e, scope);
+      if (e.name === 'withBroadcasting') { broadcast(e, e.args[1]?.e, { ...scope, group: BARE }); return; }
       if (e.name === 'withMiddleware') { const f = e.args[0]?.e; if (f?.k === 'fn') for (const s of f.body) if (s.e?.k === 'mcall') configure(scope.file, s.e); return; }
       if (e.name === 'withExceptions' || e.name === 'macro') return;
       if (/^(?:routeMiddleware|aliasMiddleware|middlewareGroup|pushMiddlewareToGroup|prependMiddlewareToGroup)$/.test(e.name || '')) { register(e, scope); return; }
@@ -213,6 +291,14 @@ export function scanLaravel(files, ctx) {
       const cls = e.k === 'mcall' && e.obj.k === 'var' && e.obj.name === 'this' ? scope.cls : e.k === 'scall' && e.cls.k === 'name' ? (/^(?:self|static)$/i.test(e.cls.v) ? scope.cls : php.classOf(php.resolve(scope.file, e.cls.v), scope.file)) : null;
       const found = cls && e.name ? php.methodOf(cls, e.name) : null;
       if (found?.method && /Route|require|include|router/.test(php.open(found.cls.file).text)) method(found, e.args, { ...scope, group: scope.group || BARE });
+      // collect(File::files($dir))->each(fn ($file) => require $file)
+      if (e.name === 'each' && e.args[0]?.e.k === 'fn') {
+        let from = e.obj;
+        while (from?.k === 'mcall' && /^(?:reject|filter|sort\w*|values|unique)$/.test(from.name)) from = from.obj;
+        const items = itemsOf(from, scope);
+        const fn = e.args[0].e;
+        if (items) { for (const i of items) statements(fn.body, { ...scope, turn: true, vars: new Map(scope.vars).set(fn.params[0]?.name || '', i.value).set(fn.params[1]?.name || '', i.key ?? null) }); return; }
+      }
       for (const a of e.args) if (a.e.k === 'fn') statements(a.e.body, { ...scope, vars: new Map(scope.vars) });
     }
   };
@@ -223,6 +309,49 @@ export function scanLaravel(files, ctx) {
     if (!name) return;
     if (e.name === 'aliasMiddleware') { if (e.args[1]) kernel.aliases.set(name, entry(scope.file, e.args[1].e)); } else kernel.groups.set(name, [...(e.name === 'middlewareGroup' ? [] : kernel.groups.get(name) || []), ...entries(scope.file, e.args[1]?.e)]);
   };
+  /** The routes that Broadcast::routes(['prefix' => 'ws']) adds. Broadcast::auth() itself refuses callers without a user. */
+  const broadcast = (e, options, scope, path = '/broadcasting/auth') => {
+    const a = attributesOf(options, scope);
+    const outer = scope.group || BARE;
+    const group = { ...outer, prefix: joinUrl(outer.prefix, a.path || ''), uses: [...outer.uses, ...a.mws] };
+    for (const verb of ['GET', 'POST']) add(e, scope, group, verb, path, { k: 'checked', by: 'Broadcast::auth() refuses callers without a user' });
+  };
+  const add = (e, scope, group, verb, path, action) => routes.push({ file: scope.file, line: lineOf(scope.file, e.on || e.at), method: verb, path: joinUrl(group.prefix, path), group, action, name: null });
+  /** Routes that a package adds with one call: Auth::routes(), Broadcast::routes(), Mcp::web(). True when it was one of them. */
+  const packaged = (e, scope) => {
+    const after = [];
+    let x = e;
+    while (x?.k === 'mcall') { after.unshift(x); x = x.obj; }
+    if (x?.k !== 'scall' || x.cls.k !== 'name') return false;
+    const facade = /^(?:Illuminate\\Support\\Facades\\|Laravel\\Mcp\\(?:Server\\)?Facades\\)?(Auth|Broadcast|Mcp)$/.exec(php.resolve(scope.file, x.cls.v))?.[1];
+    if (facade === 'Broadcast' && /^(?:routes|channelRoutes|userRoutes)$/.test(x.name)) {
+      if (x.name !== 'userRoutes') broadcast(x, x.args[0]?.e, scope);
+      if (x.name === 'userRoutes') broadcast(x, x.args[0]?.e, scope, '/broadcasting/user-auth');
+      return true;
+    }
+    if (facade === 'Mcp' && x.name === 'web') {
+      let group = scope.group || BARE;
+      for (const c of after) group = apply(group, c, scope);
+      add(x, scope, group, 'POST', text(x.args[0]?.e, scope) ?? '{…}', { k: 'page' });
+      return true;
+    }
+    if (facade !== 'Auth' || x.name !== 'routes') return false;
+    const given = attributesOf(x.args[0]?.e, scope);
+    const wants = (name, otherwise) => given[name] ? !/^(?:false|null|0)$/i.test(String(given[name].v)) : otherwise;
+    const base = 'App\\Http\\Controllers\\Auth\\';
+    const made = (name) => Boolean(php.classOf(base + name, scope.file));
+    const each = (controller, page, list) => { for (const [verb, path, name] of list) add(x, scope, scope.group || BARE, verb, path, { k: 'action', controller: { k: 'str', v: `\\${base}${controller}` }, name, page }); };
+    if (wants('login', true)) each('LoginController', true, [['GET', '/login', 'showLoginForm'], ['POST', '/login', 'login']]);
+    if (wants('logout', true)) each('LoginController', true, [['POST', '/logout', 'logout']]);
+    if (wants('register', true)) each('RegisterController', true, [['GET', '/register', 'showRegistrationForm'], ['POST', '/register', 'register']]);
+    if (wants('reset', true)) {
+      each('ForgotPasswordController', true, [['GET', '/password/reset', 'showLinkRequestForm'], ['POST', '/password/email', 'sendResetLinkEmail']]);
+      each('ResetPasswordController', true, [['GET', '/password/reset/{token}', 'showResetForm'], ['POST', '/password/reset', 'reset']]);
+    }
+    if (wants('confirm', made('ConfirmPasswordController'))) each('ConfirmPasswordController', false, [['GET', '/password/confirm', 'showConfirmForm'], ['POST', '/password/confirm', 'confirm']]);
+    if (wants('verify', false)) each('VerificationController', false, [['GET', '/email/verify', 'show'], ['GET', '/email/verify/{id}/{hash}', 'verify'], ['POST', '/email/resend', 'resend']]);
+    return true;
+  };
   const withRouting = (e, scope) => {
     const each = (x) => x?.k === 'arr' ? x.items.map(i => i.value) : x ? [x] : [];
     const given = (n, name) => argAt(e.args, n, name);
@@ -230,6 +359,9 @@ export function scanLaravel(files, ctx) {
     if (given(0, 'using')?.k === 'fn') return statements(given(0, 'using').body, { ...scope, group: BARE });
     for (const f of each(given(1, 'web'))) runBody(f, scope, inGroup('web'));
     for (const f of each(given(2, 'api'))) runBody(f, scope, inGroup('api', text(e.args.find(a => a.name === 'apiPrefix')?.e, scope) ?? 'api'));
+    const health = text(e.args.find(a => a.name === 'health')?.e, scope);
+    if (health) add(e, scope, BARE, 'GET', health, { k: 'page', away: true });
+    if (e.args.find(a => a.name === 'channels')) broadcast(e, null, { ...scope, group: BARE });
     const then = e.args.find(a => a.name === 'then')?.e;
     if (then) runBody(then, scope, BARE);
     return undefined;
@@ -244,6 +376,11 @@ export function scanLaravel(files, ctx) {
     }
     if (at === -1) return undefined;
     const c = calls[at];
+    // Route::prefix('v2')->get('/x') in a group with the prefix 'api' is /v2/api/x: the prefix is put before the whole
+    if (VERB.test(c.name) && at > 0 && scope.group?.prefix && scope.group.prefix !== '/') {
+      const own = calls.slice(0, at).reduce((g, x) => (x.name === 'prefix' ? apply(g, x, scope) : g), { ...BARE }).prefix;
+      if (own) group = { ...group, prefix: joinUrl(own, scope.group.prefix) };
+    }
     const after = calls.slice(at + 1);
     if (c.name === 'group') {
       const [first, second] = c.args.map(a => a.e);
@@ -304,7 +441,8 @@ export function scanLaravel(files, ctx) {
   const usable = byRel.filter(x => !isTestSource(x.rel));
   for (const { file, rel } of usable) if (/(?:^|\/)bootstrap\/app\.php$/.test(rel)) statements(php.statements(file), { file, cls: null, vars: new Map(), group: null });
   for (const { file, rel } of usable) {
-    if (!/Provider\.php$/.test(rel) || !/\bRoute::|loadRoutesFrom|->routes\(|aliasMiddleware|MiddlewareToGroup/.test(getCode(file) || '')) continue;
+    const code = getCode(file) || '';
+    if (!(/Provider\.php$/.test(rel) || /\bclass\s+\w+\s+extends\s+[\w\\]*Provider\b/.test(code)) || !/\bRoute::|Facades\\Route\b|\b(?:Broadcast|Auth)::(?:routes|userRoutes)|\bMcp::web|loadRoutesFrom|->routes\(|aliasMiddleware|MiddlewareToGroup/.test(code)) continue;
     for (const list of php.classes.values()) for (const c of list) {
       if (c.file !== file) continue;
       const cls = php.classOf(c.full, file);
@@ -337,9 +475,9 @@ export function scanLaravel(files, ctx) {
     if (e.k === 'str') return named(e.raw.replace(/\{?\$.*$/, ''));
     if (e.k === 'fn') return [{ closure: e, file, label: 'closure' }];
     if (e.k === 'arr') return e.items.flatMap(i => expand({ ...m, e: i.value }, kernel, depth + 1));
-    if (e.k === 'bin' && e.op === '.') return expand({ ...m, e: e.l, label }, kernel, depth + 1);
+    if (e.k === 'bin' && e.op === '.') return expand({ ...m, e: e.l, label }, kernel, depth + 1).map(x => (e.r.k === 'str' && e.r.v?.[0] === ':' ? { ...x, params: e.r.v.slice(1).split(',') } : x));
     const cls = classNameIn(php, file, e) || (e.k === 'scall' && e.cls.k === 'name' ? php.resolve(file, e.cls.v) : e.k === 'new' && e.cls?.k === 'name' ? php.resolve(file, e.cls.v) : null);
-    if (cls) return [{ full: cls, params: [], label, near: file }];
+    if (cls) return [{ full: cls, params: e.k === 'scall' && e.name === 'using' ? e.args.map(a => a.e.v ?? '') : [], label, near: file }];
     // $middleware of the surrounding code
     const known = e.k === 'var' && m.env?.vars.get(e.name);
     if (typeof known === 'string') return named(known);
@@ -351,6 +489,7 @@ export function scanLaravel(files, ctx) {
   const judge = (x, r) => {
     if (x.unread) return { state: 'partly', why: 'which middleware this is depends on code that could not be read' };
     if (x.closure) return caller.middleware(x.file, null, x.closure.params, x.closure.body, r);
+    if (/^Illuminate\\Auth\\Middleware\\Authorize$/.test(x.full || '') && x.params?.[0] && caller.allowsGuests(x.params[0])) return { state: 'partly', why: `the policy or gate for '${x.params[0]}' answers for guests as well` };
     const cls = x.full ? php.classOf(x.full, x.near || r.file) : null;
     if (!cls) {
       const known = x.full && KNOWN.find(([re]) => re.test(x.full));
@@ -359,7 +498,7 @@ export function scanLaravel(files, ctx) {
       return AUTH_WORD.test(name) && !HARMLESS_NAME.test(name) && !/guest/i.test(name) ? { state: 'partly', why: 'its code is not in this project' } : { state: 'open' };
     }
     const found = php.methodOf(cls, 'handle');
-    if (!found.method) { const known = found.outside && KNOWN.find(([re]) => re.test(found.outside)); return known ? inherited(cls, known[1]) : { state: AUTH_WORD.test(cls.name) ? 'partly' : 'open', why: 'its code is not in this project' }; }
+    if (!found.method) { const known = found.outside && KNOWN.find(([re]) => re.test(found.outside)); return known ? inherited(cls, known[1], r) : { state: AUTH_WORD.test(cls.name) ? 'partly' : 'open', why: 'its code is not in this project' }; }
     const body = php.bodyOf(found.cls.file, found.method);
     const src = php.open(found.cls.file).text;
     const key = `${cls.full}|${relOf(cls.file)}|${x.params}${/path|->is\(|routeIs|ethod\(/i.test(src) ? `|${r.method}|${r.path}` : ''}${/getName|->named\(|currentRouteName/.test(src) ? `|${r.name}` : ''}`;
@@ -367,11 +506,13 @@ export function scanLaravel(files, ctx) {
     return memo.get(key);
   };
   /** class Authenticate extends Middleware: the framework's check, unless the project has rewritten its parts */
-  const inherited = (cls, state) => {
-    const own = ['authenticate', 'unauthenticated', 'shouldpassthrough'].map(n => cls.methods.get(n)).find(Boolean);
+  const inherited = (cls, state, r) => {
+    const own = ['unauthenticated', 'shouldpassthrough'].map(n => cls.methods.get(n)).find(Boolean);
+    const check = cls.methods.get('authenticate');
+    if (state === 'checked' && check) { const v = caller.before(cls.file, cls, check.params, php.bodyOf(cls.file, check), r, caller.request); if (v.state !== 'checked') return v; }
     if (state !== 'checked' || !own) return { state };
     const text = php.open(cls.file).text;
-    return /parent::(?:authenticate|unauthenticated)|\bthrow\b|abort\(/.test(text) ? { state } : { state: 'partly', why: 'it replaces a part of the check that comes with Laravel' };
+    return /parent::unauthenticated|\bthrow\b|abort\(/.test(text) ? { state } : { state: 'partly', why: 'it replaces a part of the check that comes with Laravel' };
   };
 
   /** What a controller adds: attributes, middleware() and $this->middleware() in its constructor */
@@ -379,14 +520,27 @@ export function scanLaravel(files, ctx) {
     if (!cls || depth > 6) return [];
     const out = [];
     const { file } = cls;
-    const applies = (calls) => { let ok = true; for (const c of calls) { if (c.name === 'only') ok = ok && listed(c.args).some(n => n.toLowerCase() === action.toLowerCase()); if (c.name === 'except') ok = ok && !listed(c.args).some(n => n.toLowerCase() === action.toLowerCase()); } return ok; };
+    const literal = (e) => (e.k === 'arr' ? e.items.every(i => literal(i.value)) : e.k === 'str' && e.v !== null);
+    /** Whether only() and except() leave the action in: null when their lists could not be read */
+    const applies = (calls) => {
+      let ok = true;
+      for (const c of calls) {
+        if (c.name !== 'only' && c.name !== 'except') continue;
+        const there = listed(c.args).some(n => n.toLowerCase() === action.toLowerCase());
+        if (there ? c.name === 'except' : c.name === 'only' && c.args.every(a => literal(a.e))) return false;
+        if (!c.args.every(a => literal(a.e))) ok = null;
+      }
+      return ok;
+    };
+    const perhaps = (list, maybe) => (maybe ? list.map(m => ({ ...m, maybe })) : list);
+    const UNREAD = 'the actions it is for could not be told';
     const attribute = (a) => {
       const short = a.name.split('\\').pop();
       const only = names(a.args.find(x => x.name === 'only')?.e);
       const except = names(a.args.find(x => x.name === 'except')?.e);
       if ((only.length && !only.includes(action)) || except.includes(action)) return;
       if (short === 'Middleware') out.push(...entries(file, argAt(a.args, 0, 'middleware')));
-      else if (short === 'Authorize') out.push({ file, e: { k: 'str', v: 'can:', at: a.at }, label: '#[Authorize]' });
+      else if (short === 'Authorize') out.push({ file, e: { k: 'str', v: `can:${argAt(a.args, 0, 'ability')?.v || ''}`, at: a.at }, label: '#[Authorize]' });
     };
     cls.attributes.forEach(attribute);
     cls.methods.get(action.toLowerCase())?.attributes.forEach(attribute);
@@ -396,18 +550,27 @@ export function scanLaravel(files, ctx) {
       let x = i.value;
       while (x.k === 'mcall') { chain.unshift(x); x = x.obj; }
       if (x.k === 'new' && x.cls?.v?.split('\\').pop() === 'Middleware') {
-        if (applies([...chain, ...['only', 'except'].map(n => ({ name: n, args: x.args.filter(a => a.name === n) })).filter(c => c.args.length)])) out.push(...entries(file, argAt(x.args, 0, 'middleware')));
+        const on = applies([...chain, ...['only', 'except'].map(n => ({ name: n, args: x.args.filter(a => a.name === n) })).filter(c => c.args.length)]);
+        if (on !== false) out.push(...perhaps(entries(file, argAt(x.args, 0, 'middleware')), on === null && UNREAD));
       } else out.push(...entries(file, x));
     }
     const made = cls.methods.get('__construct');
-    if (made) for (const s of php.bodyOf(file, made)) {
+    const adds = (body, maybe) => { for (const s of body || []) {
+      const inside = [s.then, s.other, s.s === 'if' ? null : s.body, ...(s.cases || []).map(c => c.body)].filter(Boolean);
+      if (inside.length) { for (const b of inside) adds([b].flat(), s.s === 'block' ? maybe : 'it is only added under a condition'); continue; }
       const chain = [];
       let x = s.e;
       while (x?.k === 'mcall') { chain.unshift(x); x = x.obj; }
-      if (x?.k !== 'var' || x.name !== 'this' || !applies(chain)) continue;
-      if (chain[0]?.name === 'middleware') out.push(...chain[0].args.slice(0, 1).flatMap(a => entries(file, a.e)));
-      if (chain[0]?.name === 'authorizeResource' && ACTIONS[action]) out.push({ file, e: { k: 'str', v: 'can:', at: s.at }, label: 'authorizeResource()' });
-    }
+      if (x?.k !== 'var' || x.name !== 'this' || !/^(?:middleware|authorizeResource)$/.test(chain[0]?.name || '')) continue;
+      // $this->middleware('auth', ['except' => ['index']])
+      const options = chain[0].args[chain[0].name === 'middleware' ? 1 : 2]?.e;
+      const on = applies([...chain, ...(options?.k === 'arr' ? options.items : []).map(i => ({ name: i.key?.v, args: [{ e: i.value }] }))]);
+      if (on === false) continue;
+      const doubt = maybe || ((on === null || (options && options.k !== 'arr')) && UNREAD);
+      if (chain[0].name === 'middleware') out.push(...perhaps(chain[0].args.slice(0, 1).flatMap(a => entries(file, a.e)), doubt));
+      else if (ABILITY[action]) out.push(...perhaps([{ file, e: { k: 'str', v: `can:${ABILITY[action]}`, at: s.at }, label: 'authorizeResource()' }], doubt));
+    } };
+    if (made) adds(php.bodyOf(file, made), false);
     for (const t of cls.traits) out.push(...ofController(php.classOf(t, file), action, depth + 1));
     if (cls.parent && (!made || /parent::__construct/.test(php.open(file).text))) out.push(...ofController(php.classOf(cls.parent, file), action, depth + 1));
     return out;
@@ -417,8 +580,9 @@ export function scanLaravel(files, ctx) {
   const target = (r) => {
     const { action, file, group } = r;
     const byName = (name) => { const full = name.includes('\\') && !group.namespace ? name.replace(/^\\/, '') : name[0] === '\\' ? name.slice(1) : group.namespace ? `${group.namespace}\\${name}` : name; return php.classOf(full, file) || php.classOf(name.replace(/^\\/, ''), file) || ((php.classes.get(name.split('\\').pop().toLowerCase()) || []).length === 1 ? php.classOf(php.classes.get(name.split('\\').pop().toLowerCase())[0].full, file) : null); };
-    const make = (cls, name, label) => ({ cls, name, label, found: cls ? php.methodOf(cls, name) : {} });
+    const make = (cls, name, label) => ({ page: Boolean(action?.page), cls, name, label, found: cls ? php.methodOf(cls, name) : {} });
     if (!action) return {};
+    if (action.k === 'checked') return { page: true, checked: action.by };
     if (action.k === 'page') return { page: true, away: action.away };
     if (action.k === 'fn') return { closure: action };
     if (action.k === 'str' && action.v) {
@@ -435,7 +599,10 @@ export function scanLaravel(files, ctx) {
   for (const r of routes) {
     const kernel = kernelOf(r.file);
     const run = target(r);
-    const without = r.group.without.flatMap(m => expand(m, kernel)).map(x => x.full || x.name);
+    // Without 'auth' the check of 'auth:api' stays; without a class the classes that extend it go as well
+    const without = r.group.without.flatMap(m => expand(m, kernel));
+    const said = (x) => `${x.full || x.name}:${x.params || ''}`;
+    const taken = (x) => !x.unread && !x.closure && without.some(w => !w.unread && (said(w) === said(x) || (w.full && x.full && !w.params?.length && !x.params?.length && php.isA(php.classOf(x.full, x.near || r.file), { test: (full) => full === w.full }))));
     const all = [...kernel.all, ...r.group.uses, ...(run.cls ? ofController(run.cls, run.name) : [])];
     let state = null;
     let other = null;
@@ -443,9 +610,11 @@ export function scanLaravel(files, ctx) {
     let harmless = Boolean(run.away);
     for (const m of all) {
       for (const x of expand(m, kernel)) {
-        if (without.includes(x.full || x.name)) continue;
+        if (taken(x)) continue;
         if (/throttle|limit/i.test(`${x.alias || ''}${x.full || ''}`)) limited = true;
-        const v = judge(x, r);
+        let v = judge(x, r);
+        const doubt = m.maybe || (without.some(w => w.unread) && 'which middleware the route is without could not be told');
+        if (v.state === 'checked' && doubt) v = { state: 'partly', why: doubt };
         if (v.state === 'checked') { state = { auth: 'protected', evidence: `middleware ${x.label}` }; break; }
         if (v.state === 'partly') other = other || { auth: 'unknown', evidence: `middleware ${x.label}: ${v.why || 'it could not be shown to turn callers away'}` };
       }
@@ -457,7 +626,8 @@ export function scanLaravel(files, ctx) {
       else if (run.found?.method) v = caller.handler(run.found.cls.file, run.cls, run.found.method.params, php.bodyOf(run.found.cls.file, run.found.method), r);
       else if (!run.page) v = { state: 'unread' };
       if (v.away && r.method === 'GET') harmless = true;
-      if (v.state === 'stop') state = { auth: 'protected', evidence: 'auth check in the controller' };
+      if (run.checked) state = { auth: 'protected', evidence: run.checked };
+      else if (v.state === 'stop') state = { auth: 'protected', evidence: 'auth check in the controller' };
       else if (v.state === 'late') state = { auth: 'unknown', evidence: `the check in the controller comes after the change on line ${v.line}` };
       else if (v.state === 'maybe') other = other || { auth: 'unknown', evidence: `the controller asks about the caller, but ${v.why}` };
       else if (v.state === 'unread') other = other || { auth: 'unknown', evidence: `the code of ${run.label || 'the controller'} is not in this project` };

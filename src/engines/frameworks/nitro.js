@@ -17,9 +17,15 @@ const METHOD = /\.(get|post|put|patch|delete|head|options)$/i;
 const FIX = 'Check the session at the start of the handler (const { user } = await requireUserSession(event)), or refuse the path in server/middleware.';
 
 /** server/api/orders/[id].delete.ts -> { path: '/api/orders/:id', method: 'DELETE' } */
-export function nitroRoute(rel) {
-  const m = rel.match(/^(.*?(?:^|\/))server\/(api|routes)\/(.+)\.[cm]?[jt]s$/);
+export function nitroRoute(rel, projects = null) {
+  let m = rel.match(/^(.*?(?:^|\/))server\/(api|routes)\/(.+)\.[cm]?[jt]s$/);
   if (!m) return null;
+  // apps/server/api/site/server/api/users.get.ts: the application is where nuxt.config.ts is
+  const home = projects?.filter(p => p && rel.startsWith(p)).sort((a, b) => b.length - a.length)[0];
+  if (home && !m[1].startsWith(home)) {
+    const inside = rel.slice(home.length).match(/^(.*?(?:^|\/))server\/(api|routes)\/(.+)\.[cm]?[jt]s$/);
+    if (inside) m = [rel, home + inside[1], inside[2], inside[3]];
+  }
   let name = m[3].replace(/\.(?:dev|prod|prerender)$/, '');
   const method = name.match(METHOD);
   if (method) name = name.slice(0, -method[0].length);
@@ -29,13 +35,15 @@ export function nitroRoute(rel) {
 }
 
 export function scanNitro(files, ctx) {
-  const served = files.filter(f => JS_EXTS.has(f.ext) && nitroRoute(relOf(f)) && !isTestSource(f.relative) && /\bexport\s+default\b/.test(getSkeleton(f) || '') && HANDLER.test(getSkeleton(f)));
+  const projects = files.map(relOf).filter(r => /(?:^|\/)(?:nuxt|nitro)\.config\.[cm]?[jt]s$/.test(r)).map(r => r.slice(0, r.lastIndexOf('/') + 1));
+  const routeOf = (rel) => nitroRoute(rel, projects);
+  const served = files.filter(f => JS_EXTS.has(f.ext) && routeOf(relOf(f)) && !isTestSource(f.relative) && /\bexport\s+default\b/.test(getSkeleton(f) || '') && HANDLER.test(getSkeleton(f)));
   // Any server may keep its handlers in server/routes: something in the project has to be of Nitro or Nuxt
-  const roots = new Set(served.map(f => nitroRoute(relOf(f)).root));
+  const roots = new Set(served.map(f => routeOf(relOf(f)).root));
   const isNitro = new Set([...roots].filter(root => files.some(f => new RegExp(`^${escapeRe(root)}(?:nuxt|nitro)\\.config\\.[cm]?[jt]s$`).test(relOf(f))) ||
     files.some(f => relOf(f) === `${root}package.json` && /"(?:nuxt|nitropack|nitro|h3)"\s*:/.test(readText(f) || '')) ||
-    served.some(f => nitroRoute(relOf(f)).root === root && (/[eE]ventHandler\w*\s*[<(]/.test(getSkeleton(f)) || SIGNAL.test(getCode(f))))));
-  const routes = served.filter(f => isNitro.has(nitroRoute(relOf(f)).root));
+    served.some(f => routeOf(relOf(f)).root === root && (/[eE]ventHandler\w*\s*[<(]/.test(getSkeleton(f)) || SIGNAL.test(getCode(f))))));
+  const routes = served.filter(f => isNitro.has(routeOf(relOf(f)).root));
   if (!routes.length) return [];
   const guards = createJsGuards(ctx.project || null);
   const { route, findings } = createReporter(ctx);
@@ -91,7 +99,7 @@ export function scanNitro(files, ctx) {
   }
 
   for (const file of routes) {
-    const { root, path, method } = nitroRoute(relOf(file));
+    const { root, path, method } = routeOf(relOf(file));
     const at = handlerOf(file);
     if (!at) continue;
     ctx.routedFiles?.add(file);

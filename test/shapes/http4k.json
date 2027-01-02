@@ -1,0 +1,306 @@
+[
+  {
+    "name": "http4k: nothing asks who is calling",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import org.http4k.core.*",
+        "import org.http4k.core.Method.*",
+        "import org.http4k.core.Status.Companion.OK",
+        "import org.http4k.core.Status.Companion.UNAUTHORIZED",
+        "import org.http4k.filter.ServerFilters",
+        "import org.http4k.routing.*",
+        "import org.http4k.server.*",
+        "",
+        "val app = routes(",
+        "    \"/orders\" bind POST to { req: Request -> orders.insert(req.bodyString()); Response(OK) }",
+        ")",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "http4k: BearerAuth in front of the routes",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import org.http4k.core.*",
+        "import org.http4k.core.Method.*",
+        "import org.http4k.core.Status.Companion.OK",
+        "import org.http4k.core.Status.Companion.UNAUTHORIZED",
+        "import org.http4k.filter.ServerFilters",
+        "import org.http4k.routing.*",
+        "import org.http4k.server.*",
+        "",
+        "val app = ServerFilters.CatchAll()",
+        "    .then(ServerFilters.BearerAuth { tokens.isValid(it) })",
+        "    .then(routes(",
+        "        \"/orders\" bind POST to { req: Request -> orders.insert(req.bodyString()); Response(OK) }",
+        "    ))",
+        "",
+        "fun main() { app.asServer(Undertow(9000)).start() }",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "http4k: BasicAuth on one part",
+    "want": "mixed",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import org.http4k.core.*",
+        "import org.http4k.core.Method.*",
+        "import org.http4k.core.Status.Companion.OK",
+        "import org.http4k.core.Status.Companion.UNAUTHORIZED",
+        "import org.http4k.filter.ServerFilters",
+        "import org.http4k.routing.*",
+        "import org.http4k.server.*",
+        "",
+        "fun main() {",
+        "    routes(",
+        "        \"/staff\" bind ServerFilters.BasicAuth(\"staff\", credentials).then(routes(\"/orders/{id}\" bind DELETE to { req: Request -> orders.delete(req.path(\"id\")); Response(OK) })),",
+        "        \"/orders\" bind POST to { req: Request -> orders.insert(req.bodyString()); Response(OK) }",
+        "    ).asServer(Undertow(9000)).start()",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "DELETE /staff/orders/{id} protected",
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "http4k: a filter of the project that refuses",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import org.http4k.core.*",
+        "import org.http4k.core.Method.*",
+        "import org.http4k.core.Status.Companion.OK",
+        "import org.http4k.core.Status.Companion.UNAUTHORIZED",
+        "import org.http4k.filter.ServerFilters",
+        "import org.http4k.routing.*",
+        "import org.http4k.server.*",
+        "",
+        "val checkCaller = Filter { next ->",
+        "    { request ->",
+        "        val user = users.findByToken(request.header(\"Authorization\"))",
+        "        if (user == null) {",
+        "            Response(UNAUTHORIZED).body(\"who are you\")",
+        "        } else {",
+        "            next(request.with(userKey of user))",
+        "        }",
+        "    }",
+        "}",
+        "val app = checkCaller.then(routes(",
+        "    \"/orders\" bind POST to { req: Request -> orders.insert(req.bodyString()); Response(OK) }",
+        "))",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "http4k: the same, passing on in both cases",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import org.http4k.core.*",
+        "import org.http4k.core.Method.*",
+        "import org.http4k.core.Status.Companion.OK",
+        "import org.http4k.core.Status.Companion.UNAUTHORIZED",
+        "import org.http4k.filter.ServerFilters",
+        "import org.http4k.routing.*",
+        "import org.http4k.server.*",
+        "",
+        "val checkCaller = Filter { next ->",
+        "    { request ->",
+        "        val user = users.findByToken(request.header(\"Authorization\"))",
+        "        if (user == null) {",
+        "            next(request)",
+        "        } else {",
+        "            next(request.with(userKey of user))",
+        "        }",
+        "    }",
+        "}",
+        "val app = checkCaller.then(routes(",
+        "    \"/orders\" bind POST to { req: Request -> orders.insert(req.bodyString()); Response(OK) }",
+        "))",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "http4k: a filter that logs",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import org.http4k.core.*",
+        "import org.http4k.core.Method.*",
+        "import org.http4k.core.Status.Companion.OK",
+        "import org.http4k.core.Status.Companion.UNAUTHORIZED",
+        "import org.http4k.filter.ServerFilters",
+        "import org.http4k.routing.*",
+        "import org.http4k.server.*",
+        "",
+        "val log = Filter { next -> { request -> println(request.uri); next(request) } }",
+        "val app = log.then(routes(",
+        "    \"/orders\" bind POST to { req: Request -> orders.insert(req.bodyString()); Response(OK) }",
+        "))",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "http4k: routes of another file behind a filter",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import org.http4k.core.*",
+        "import org.http4k.core.Method.*",
+        "import org.http4k.core.Status.Companion.OK",
+        "import org.http4k.core.Status.Companion.UNAUTHORIZED",
+        "import org.http4k.filter.ServerFilters",
+        "import org.http4k.routing.*",
+        "import org.http4k.server.*",
+        "",
+        "class Api(private val tokens: Tokens) {",
+        "    fun handler(): HttpHandler = ServerFilters.BearerAuth { tokens.isValid(it) }.then(routes(\"/shop\" bind orderRoutes(tokens)))",
+        "}",
+        ""
+      ],
+      "src/main/kotlin/app/Orders.kt": [
+        "package app",
+        "import org.http4k.core.*",
+        "import org.http4k.core.Method.*",
+        "import org.http4k.core.Status.Companion.OK",
+        "import org.http4k.routing.*",
+        "fun orderRoutes(tokens: Tokens): RoutingHttpHandler {",
+        "    val save: HttpHandler = { Response(OK) }",
+        "    return routes(",
+        "        \"/orders\" bind POST to save",
+        "    )",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /shop/orders protected"
+    ]
+  },
+  {
+    "name": "http4k: a contract with a security",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import org.http4k.core.*",
+        "import org.http4k.core.Method.*",
+        "import org.http4k.core.Status.Companion.OK",
+        "import org.http4k.core.Status.Companion.UNAUTHORIZED",
+        "import org.http4k.filter.ServerFilters",
+        "import org.http4k.routing.*",
+        "import org.http4k.server.*",
+        "import org.http4k.contract.*",
+        "import org.http4k.security.*",
+        "val api = contract {",
+        "    renderer = OpenApi3(ApiInfo(\"shop\", \"1\"))",
+        "    security = ApiKeySecurity(Header.required(\"api_key\"), { tokens.isValid(it) })",
+        "    routes += \"/orders\" meta {",
+        "        summary = \"Order something\"",
+        "    } bindContract POST to { req: Request -> orders.insert(req.bodyString()); Response(OK) }",
+        "}",
+        "val app = routes(\"/v1\" bind api)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /v1/orders protected"
+    ]
+  },
+  {
+    "name": "http4k: a contract whose route turns the security off",
+    "want": "unprotected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import org.http4k.core.*",
+        "import org.http4k.core.Method.*",
+        "import org.http4k.core.Status.Companion.OK",
+        "import org.http4k.core.Status.Companion.UNAUTHORIZED",
+        "import org.http4k.filter.ServerFilters",
+        "import org.http4k.routing.*",
+        "import org.http4k.server.*",
+        "import org.http4k.contract.*",
+        "import org.http4k.security.*",
+        "val api = contract {",
+        "    security = BearerAuthSecurity({ tokens.isValid(it) })",
+        "    routes += \"/orders\" meta {",
+        "        security = NoSecurity",
+        "    } bindContract POST to { req: Request -> orders.insert(req.bodyString()); Response(OK) }",
+        "}",
+        "val app = routes(\"/v1\" bind api)",
+        ""
+      ]
+    },
+    "result": [
+      "POST /v1/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "http4k: the handler refuses",
+    "want": "protected",
+    "files": {
+      "src/main/kotlin/app/App.kt": [
+        "package app",
+        "import org.http4k.core.*",
+        "import org.http4k.core.Method.*",
+        "import org.http4k.core.Status.Companion.OK",
+        "import org.http4k.core.Status.Companion.UNAUTHORIZED",
+        "import org.http4k.filter.ServerFilters",
+        "import org.http4k.routing.*",
+        "import org.http4k.server.*",
+        "",
+        "val app = routes(",
+        "    \"/orders\" bind POST to ::create",
+        ")",
+        "fun create(request: Request): Response {",
+        "    val user = users.findByToken(request.header(\"Authorization\")) ?: return Response(UNAUTHORIZED)",
+        "    orders.insert(user, request.bodyString())",
+        "    return Response(OK)",
+        "}",
+        ""
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  }
+]

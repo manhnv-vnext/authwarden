@@ -66,8 +66,10 @@ const ASSIGNS = new Set(['=', '+=', '-=', '*=', '/=', '.=', '%=', '&=', '|=', '^
 const CASTS = /^(?:int|integer|bool|boolean|float|double|string|array|object)$/i;
 const MODIFIERS = /^(?:public|protected|private|static|final|abstract|readonly|var)$/i;
 
+const DEEPEST = 300;
+
 class Reader {
-  constructor(tokens) { this.toks = tokens; this.i = 0; }
+  constructor(tokens) { this.toks = tokens; this.i = 0; this.nested = 0; }
   get tok() { return this.toks[this.i]; }
   is(v, k = 0) { const t = this.toks[this.i + k]; return Boolean(t) && t.t !== 'str' && t.t !== 'var' && (t.t === 'name' ? t.v.toLowerCase() === v : t.v === v); }
   eat(v) { if (!this.is(v)) return false; this.i++; return true; }
@@ -89,8 +91,15 @@ class Reader {
 
   // ── expressions ──
   expr(min = 0) {
+    // Whoever follows the tree goes as deep as it is: what nobody writes by hand counts as not readable
+    if (this.nested > DEEPEST) throw new SyntaxError('nested too deeply');
+    this.nested++;
+    try { return this.operators(min); } finally { this.nested--; }
+  }
+  operators(min) {
     let left = this.unary();
-    for (;;) {
+    for (let links = 0; ; links++) {
+      if (links > DEEPEST) throw new SyntaxError('too long');
       const t = this.tok;
       if (!t || t.t === 'str' || t.t === 'var' || t.t === 'num') return left;
       const op = t.t === 'name' ? t.v.toLowerCase() : t.v;
@@ -308,12 +317,13 @@ class Reader {
     if (!this.tok) return { s: 'other', at: this.toks[this.toks.length - 1]?.at ?? 0, unread: true }; // the file ends here
     const start = this.i;
     const at = this.tok.at;
-    try { return { ...this.reading(), at }; } catch (err) {
+    this.nested++;
+    try { if (this.nested > DEEPEST) throw new SyntaxError('nested too deeply'); return { ...this.reading(), at }; } catch (err) {
       if (!(err instanceof SyntaxError)) throw err;
       if (this.i === start) this.i++;
       this.recover();
       return { s: 'other', at, unread: true };
-    }
+    } finally { this.nested--; }
   }
 
   reading() {
@@ -330,10 +340,11 @@ class Reader {
       this.i++;
       let over = null;
       let as = null;
-      if (word === 'foreach') { this.need('('); over = this.expr(); this.need('as'); this.eat('&'); as = this.expr(); if (this.eat('=>')) { this.eat('&'); as = this.expr(); } this.need(')'); } else this.skipPair();
+      let key = null;
+      if (word === 'foreach') { this.need('('); over = this.expr(); this.need('as'); this.eat('&'); as = this.expr(); if (this.eat('=>')) { this.eat('&'); key = as; as = this.expr(); } this.need(')'); } else this.skipPair();
       const body = this.body(`end${word}`);
       this.eat(`end${word}`);
-      return { s: 'loop', body, head: over ? [over] : [], as };
+      return { s: 'loop', body, head: over ? [over] : [], as, key };
     }
     if (word === 'do') { this.i++; const body = this.body(); this.eat('while'); this.skipPair(); this.eat(';'); return { s: 'block', body }; }
     if (word === 'switch' && this.is('(', 1)) {
@@ -362,6 +373,7 @@ class Reader {
     }
     if (word === 'return') { this.i++; const e = this.is(';') || !this.tok ? null : this.expr(); this.eat(';'); return { s: 'return', e }; }
     if (word === 'break' || word === 'continue') { this.i++; if (this.tok?.t === 'num') this.i++; this.eat(';'); return { s: word }; }
+    if (word === 'unset' && this.is('(', 1)) { this.i++; const args = this.args(); this.eat(';'); return { s: 'unset', args }; }
     if (/^(?:echo|global|unset|const|goto|use|namespace|declare)$/.test(word || '') || (word === 'static' && this.toks[this.i + 1]?.t === 'var')) {
       this.i++;
       while (this.tok && !this.is(';') && !this.is('{')) { if (this.is('(') || this.is('[')) this.skipPair(); else this.i++; }
@@ -479,7 +491,9 @@ export function phpProject(files) {
       const { namespace } = open(file);
       classes.get(key).push({ file, kind: m[1], name: m[2], at: m.index + m[0].length - m[2].length, full: namespace ? `${namespace}\\${m[2]}` : m[2] });
     }
-    if (!/^[ \t]*(?:abstract |final )?(?:class|trait|interface|enum) /m.test(text)) for (const m of text.matchAll(/^[ \t]*function[ \t]+&?(\w+)[ \t]*\(/gm)) {
+    // beside a class only what stands at the very left is a function of its own
+    const mixed = /^[ \t]*(?:abstract |final )?(?:class|trait|interface|enum) /m.test(text);
+    for (const m of text.matchAll(mixed ? /^function[ \t]+&?(\w+)[ \t]*\(/gm : /^[ \t]*function[ \t]+&?(\w+)[ \t]*\(/gm)) {
       const key = m[1].toLowerCase();
       if (!functions.has(key)) functions.set(key, []);
       functions.get(key).push({ file, name: m[1], at: m.index });
@@ -598,7 +612,13 @@ export function phpProject(files) {
     }
     return info.statements;
   };
-  return { files: own, open, resolve, classOf, methodOf, propOf, isA, functionOf, bodyOf, statements, classes, functions };
+  /** The expression that starts at an offset, e.g. a call found by its text */
+  const expressionAt = (file, at) => {
+    const r = new Reader(tokensOf(file));
+    r.i = r.toks.findIndex(t => t.at >= at);
+    return r.tok ? quietly(() => r.expr(), null) : null;
+  };
+  return { files: own, expressionAt, open, resolve, classOf, methodOf, propOf, isA, functionOf, bodyOf, statements, classes, functions };
 }
 
 /** Name of the class in Foo::class, in full. */

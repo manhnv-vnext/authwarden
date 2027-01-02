@@ -1,7 +1,10 @@
 import { getCode, getSkeleton, lineAt, isTestSource } from '../../utils/fileContext.js';
 import { JS_EXTS, argsOf, classesOf, closeOf, escapeRe, expressionEnd, functionAt, propertiesOf, property, relOf, skipSpace } from './jsSource.js';
+import { trustedName } from '../bodyJudge.js';
 import { createJsGuards, letsPast, methodsLeftOut, topLevelIfs, HARMLESS_NAME, AUTH_WORD } from './jsGuards.js';
 import { createReporter, joinUrl } from './report.js';
+import { underCondition } from './jsRuns.js';
+import { wayAround } from '../jsFlow.js';
 import { honoCovers } from './honoKoa.js';
 import { stateOf } from './routerTree.js';
 
@@ -139,9 +142,15 @@ export function scanNest(files, ctx) {
       const passed = new RegExp('\\breturn\\s+(?:\\(?\\s*(?:await\\s+)?|!!\\s*\\(?\\s*(?:await\\s+)?)super\\s*\\.\\s*canActivate|!\\s*\\(?\\s*(?:await\\s+)?super\\s*\\.\\s*canActivate|(?:^|[;{}])\\s*await\\s+super\\s*\\.\\s*canActivate').test(body);
       const kept = /\b(?:const|let)\s+(\w+)\s*(?::[^=]+)?=\s*(?:\(?\s*await\s+)?\(?\s*(?:await\s+)?super\s*\.\s*canActivate/.exec(body);
       const used = kept && new RegExp(`\\breturn\\s+(?:\\(?\\s*)?${escapeRe(kept[1])}\\b|!\\s*${escapeRe(kept[1])}\\b`).test(body);
-      if ((passed || used) && !/\bcatch\s*(?:\([^)]*\)\s*)?\{[^{}]*\breturn\s+true\b/.test(body)) return plain('checked', rest);
+      if ((passed || used) && !/\bcatch\s*(?:\([^)]*\)\s*)?\{[^{}]*\breturn\s+true\b/.test(body)) {
+        const around = wayAround({ file, skel: body, code, base: from, goal: 'yes', project, given: metadata.names, callers: ['(?:request|req)\\.user'], trusted: new Set(['super.canActivate']) });
+        if (!around?.why) return plain('checked', rest);
+      }
       return plain('partly', { ...rest, why: `${cls.name} does not always pass on the answer of the guard it extends` });
     }
+    // const valid = this.auth.validate(token); if (!valid) throw ...: a promise is always there
+    const unawaited = refuses && promiseTested(body);
+    if (unawaited) return plain('partly', { ...rest, why: `${cls.name} tests the promise of ${unawaited}(), which is not awaited` });
     const judged = judgeMethod(file, cls, run, { more: ['request.user', 'req.user'].map(n => n.replace('.', '\\??\\.')) });
     // if (request.headers['x-debug']) return true: whoever writes that gets in
     const early = [...body.matchAll(/\bif\s*\(/g)].some(m => {
@@ -156,14 +165,41 @@ export function scanNest(files, ctx) {
       if (!compared) return plain('open');
       if (!/\.\s*(?:headers|cookies|header|get)\b/.test(body)) return plain('partly', { ...rest, why: `${cls.name} only looks at what the request says about itself` });
     }
-    if (judged.checked) return plain('checked', rest);
+    /** A check that counts, unless there is a way to `return true` for somebody unknown. */
+    const checkedUnless = () => {
+      const around = wayAround({ file, skel: body, code, base: from, goal: 'yes', project, given: metadata.names, callers: ['(?:request|req)\\.user'], trusted: trustedName(judged.helper) });
+      return around?.why ? plain('partly', { ...rest, why: `${cls.name} (${relOf(file)}:${lineAt(getCode(file), around.at)}) can answer yes without a caller being known` }) : plain('checked', rest);
+    };
+    if (judged.checked) return checkedUnless();
     // What it says about the caller; AuthException is only the name of an error
     const caller = CALLER.test(body.replace(/\b\w*(?:Exception|Error)\w*|\bmessages?\b/g, ' '));
     if (!refuses) return AUTHISH.test(cls.name) && /\breturn\b(?!\s+true)/.test(body) ? plain('partly', rest) : plain('open');
     // return Boolean(request.user), return this.auth.validate(request), if (!allowed) return false
-    if (caller && (AUTHISH.test(cls.name) || /\b(?:Unauthorized|Forbidden)\w*Exception\b/.test(code))) return plain('checked', rest);
+    if (caller && (AUTHISH.test(cls.name) || /\b(?:Unauthorized|Forbidden)\w*Exception\b/.test(code))) return checkedUnless();
+    // class SignedIn: return !!request.session.userId
+    if (caller && !judged.doubt && wayAround({ file, skel: body, code, base: from, goal: 'yes', project, given: metadata.names, prove: true })?.proven) return plain('checked', rest);
     if (caller || AUTHISH.test(cls.name)) return plain('partly', rest);
     return asksElsewhere(file, cls, from, to) ? plain('other', rest) : plain('open');
+  };
+
+  /** The name of an async method of the project whose promise is tested as if it were the answer, or null */
+  const promiseTested = (body) => {
+    const isAsync = (name) => {
+      let all = 0;
+      let waits = 0;
+      for (const f of files) {
+        const skel = getSkeleton(f);
+        if (!skel.includes(name)) continue;
+        for (const m of skel.matchAll(new RegExp(`(?:^|\\n)[ \\t]*((?:(?:public|private|protected|static|override|async)\\s+)*)${escapeRe(name)}\\s*\\([^()]*\\)\\s*(?::\\s*([^{;=]+))?\\{`, 'g'))) { all++; if (/\basync\b/.test(m[1]) || /^Promise\s*</.test(m[2] || '')) waits++; }
+      }
+      return all > 0 && all === waits;
+    };
+    for (const m of body.matchAll(/\b(?:const|let)\s+(\w+)\s*(?::[^=;]+)?=\s*this\s*\.\s*(?:\w+\s*\.\s*)*(\w+)\s*\(/g)) {
+      const v = escapeRe(m[1]);
+      if (new RegExp(`\\bif\\s*\\(\\s*!\\s*${v}\\s*\\)`).test(body) && !new RegExp(`\\bawait\\s+${v}\\b|\\b${v}\\s*\\.\\s*then\\b|\\breturn\\s+${v}\\b`).test(body) && isAsync(m[2])) return m[2];
+    }
+    for (const m of body.matchAll(/\bif\s*\(\s*!\s*this\s*\.\s*(?:\w+\s*\.\s*)*(\w+)\s*\(/g)) if (isAsync(m[1])) return m[1];
+    return null;
   };
 
   /**
@@ -209,7 +245,7 @@ export function scanNest(files, ctx) {
     const requires = [];
     const keyOf = (open) => { const args = argsOf(skel, open); return args.length ? metadataKey(file, ...args[0]) : null; };
     const reads = []; // { name, key }
-    for (const m of body.matchAll(/(?:\b(?:const|let)\s+(\w+|\{[^}]*\})\s*(?::[^=;]+)?=\s*)?(?:await\s+)?(?:this\s*\.\s*)?(\w*[rR]eflector\w*\s*\.\s*(?:get\w*)|get\w*(?:Options|Metadata|Roles|Permissions)|is\w*(?:Public|Anonymous)\w*)\s*(?:<(?:[^<>()]|<[^<>]*>)*>\s*)?\(/g)) {
+    for (const m of body.matchAll(/(?:\b(?:const|let)\s+(\w+|\{[^}]*\})\s*(?::[^=;]+)?=\s*)?(?:await\s+)?(?:this\s*\.\s*)?(\w*[rR]eflector\w*\s*\??\.\s*(?:get\w*)|get\w*(?:Options|Metadata|Roles|Permissions)|is\w*(?:Public|Anonymous)\w*)\s*(?:<(?:[^<>()]|<[^<>]*>)*>\s*)?\(/g)) {
       const open = from + m.index + m[0].length - 1;
       let key = null;
       if (/eflector/.test(m[2])) key = keyOf(open);
@@ -254,7 +290,7 @@ export function scanNest(files, ctx) {
 
   /** A guard as it is written: JwtAuthGuard, new RolesGuard(), AuthGuard('jwt'), AccessPolicyGuard(ADMIN). */
   const judgeExpression = (file, from, to, depth = 0) => {
-    const plain = (state) => ({ state, exempts: [], requires: [] });
+    const plain = (state, more = {}) => ({ state, exempts: [], requires: [], ...more });
     if (depth > 5) return plain('other');
     const skel = getSkeleton(file);
     const head = skel.slice(from, to).match(/^\s*(?:new\s+)?([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)/);
@@ -278,9 +314,11 @@ export function scanNest(files, ctx) {
     if (HARMLESS_NAME.test(name) || /^(?:Optional|Throttler|CacheInterceptor|ClassSerializer|File|Files|AnyFiles|NoFiles)/.test(name)) return plain('open');
     // import { PoliciesGuard } from '@shop/api/guards': a file of the project that could not be found
     if (packaged && names.isInstalled(packaged.spec, '@nestjs/common') === false) return plain('other');
-    if (packaged && AUTH_WORD.test(`${packaged.spec} ${name}`)) return plain('checked');
+    // AuthGuard(['jwt', 'anonymous']): passport takes the last one for everybody without a token
+    if (/['"`]anonymous['"`]/.test(text(file, from, to))) return plain('open');
+    if (packaged && AUTH_WORD.test(`${packaged.spec} ${name}`)) return plain('checked', { byName: true });
     if (packaged && /^@nestjs\/(?!passport)/.test(packaged.spec)) return plain('open');
-    return plain(guards.isAuthName(name) || AUTHISH.test(name) ? 'checked' : 'other');
+    return plain(guards.isAuthName(name) || AUTHISH.test(name) ? 'checked' : 'other', { byName: true });
   };
 
   const guardAt = (file, [from, to], where) => ({
@@ -302,6 +340,8 @@ export function scanNest(files, ctx) {
         for (const arg of args) {
           if (d.name === 'UseMiddleware') { out.guards.push(guards.argument(file, ...arg)); continue; }
           const guard = guardAt(file, arg);
+          // An interceptor by the name of AuthInterceptor may as well add a header
+          if (d.name === 'UseInterceptors' && guard.byName && guard.state === 'checked') { out.guards.push({ ...guard, state: 'partly', why: `what ${guard.label} does could not be read` }); continue; }
           if (d.name === 'UseGuards' || guard.state === 'checked') out.guards.push(guard);
         }
       } else if (d.name === 'SetMetadata' && args.length) out.metadata.set(metadataKey(file, ...args[0]), args[1] ? text(file, ...args[1]) : 'true');
@@ -365,6 +405,12 @@ export function scanNest(files, ctx) {
     const dirs = [...apps.keys()].filter(d => d === '' || rel.startsWith(d + '/')).sort((a, b) => b.length - a.length);
     return dirs.length ? apps.get(dirs[0]) : null;
   };
+  /** '1' | ['1', VERSION_NEUTRAL] | API_VERSION -> ['1', null]; null stands for a route without a version. */
+  const versionsAt = (file, { from, to }) => {
+    const skel = getSkeleton(file);
+    const items = skel.slice(from).match(/^\s*\[/) ? argsOf(skel, skel.indexOf('[', from)) : [[from, to]];
+    return items.map(([a, b]) => (/\bVERSION_NEUTRAL\s*$/.test(skel.slice(a, b).trim()) ? null : names.textOf(file, a, b) ?? `:${skel.slice(a, b).trim().split('.').pop().replace(/\W/g, '')}`));
+  };
   /** setGlobalPrefix(), enableVersioning(), useGlobalGuards() */
   const readSettings = (file, skel, code, app) => {
     const prefix = skel.match(/\.\s*setGlobalPrefix\s*\(/);
@@ -372,22 +418,42 @@ export function scanNest(files, ctx) {
       const args = argsOf(skel, prefix.index + prefix[0].length - 1);
       app.prefix = (args[0] && names.textOf(file, ...args[0])) || app.prefix;
       const exclude = args[1] && skel[args[1][0]] === '{' ? property(skel, code, args[1][0], 'exclude') : null;
-      if (exclude) app.excluded = [...code.slice(exclude.from, exclude.to).matchAll(/['"`]([^'"`]*)['"`]/g)].map(m => m[1]);
+      if (exclude) {
+        // exclude: ['health'], or a list that has a name: exclude: excludePaths
+        const id = skel.slice(exclude.from, exclude.to).match(/^\s*([A-Za-z_$][\w$]*(?:\.[\w$]+)?)\s*$/);
+        const list = (id && names.valueOf(file, id[1], exclude.from)) || { file, from: exclude.from, to: exclude.to };
+        const at = getSkeleton(list.file).indexOf('[', list.from);
+        // 'health', or { path: 'health', method: RequestMethod.GET }
+        app.excluded = (at === -1 || at >= list.to ? [] : argsOf(getSkeleton(list.file), at)).map(([a, b]) => {
+          const there = getSkeleton(list.file);
+          const p = there[a] === '{' ? property(there, getCode(list.file), a, 'path') : { from: a, to: b };
+          const verb = there[a] === '{' ? (there.slice(a, b).match(/\bRequestMethod\s*\.\s*(\w+)/) || [])[1] : null;
+          return { path: p && names.textOf(list.file, p.from, p.to), method: !verb || verb === 'ALL' ? null : verb };
+        }).filter(e => e.path !== null && e.path !== undefined && e.path !== false);
+      }
     }
     const versioning = skel.match(/\.\s*enableVersioning\s*\(/);
     if (versioning) {
       const options = argsOf(skel, versioning.index + versioning[0].length - 1)[0];
       const optionText = options ? code.slice(...options) : '';
       if (!options || /VersioningType\s*\.\s*URI/.test(optionText)) {
+        const option = (key) => (options && skel[options[0]] === '{' ? property(skel, code, options[0], key) : null);
+        const standard = option('defaultVersion');
+        const letter = option('prefix');
         app.versioned = {
-          fallback: (optionText.match(/\bdefaultVersion\s*:\s*['"`]([^'"`]+)/) || [])[1] || null,
-          prefix: (optionText.match(/\bprefix\s*:\s*(?:['"`]([^'"`]*)|false)/) || [null, 'v'])[1] ?? ''
+          fallback: standard ? versionsAt(file, standard) : null,
+          prefix: !letter ? 'v' : /^\s*false/.test(skel.slice(letter.from, letter.to)) ? '' : names.textOf(file, letter.from, letter.to) ?? 'v'
         };
       }
     }
-    for (const m of skel.matchAll(/\.\s*useGlobalGuards\s*\(/g)) for (const arg of argsOf(skel, m.index + m[0].length - 1)) app.guards.push(guardAt(file, arg, 'for the whole app'));
+    for (const m of skel.matchAll(/\.\s*useGlobalGuards\s*\(/g)) for (const arg of argsOf(skel, m.index + m[0].length - 1)) app.guards.push({ ...guardAt(file, arg, 'for the whole app'), conditional: underCondition(skel, m.index + m[0].indexOf('useGlobalGuards')) });
   };
 
+  // A file that only sets the app up may import nothing but its type, from @nestjs/platform-express
+  for (const file of sources) if (!own.includes(file) && /\.\s*(?:setGlobalPrefix|useGlobalGuards|enableVersioning)\s*\(/.test(getSkeleton(file) || '')) {
+    const app = appOf(file);
+    if (app) readSettings(file, getSkeleton(file), getCode(file), app);
+  }
   for (const file of own) {
     const skel = getSkeleton(file);
     const code = getCode(file);
@@ -404,7 +470,7 @@ export function scanNest(files, ctx) {
         const made = skel.slice(props.get('useFactory').from, props.get('useFactory').to).match(/\bnew\s+(?=[A-Z])/);
         if (made) guard = guardAt(file, [props.get('useFactory').from + made.index, props.get('useFactory').to], 'for the whole app');
       }
-      if (guard) into.forEach(a => a.guards.push({ ...guard, at: m.index, conditional: !app }));
+      if (guard) into.forEach(a => a.guards.push({ ...guard, at: m.index, conditional: !app || underCondition(skel, open) }));
     }
     // consumer.apply(AuthMiddleware).exclude('/health').forRoutes('*')
     for (const m of skel.matchAll(/(?<![\w$])\w+\s*\.\s*apply\s*\((?=[\s\S]{0,2000}?\.\s*forRoutes\s*\()/g)) {
@@ -498,6 +564,56 @@ export function scanNest(files, ctx) {
     });
   });
 
+  /* RouterModule.register([{ path: 'admin', module: AdminModule, children: [...] }]) */
+  const placedModules = new Map(); // class of a module -> path in front of its controllers
+  const placeModules = (file, open, prefix, depth = 0) => {
+    const skel = getSkeleton(file);
+    if (depth > 6) return;
+    for (const [a, b] of argsOf(skel, open)) {
+      if (skel[a] !== '{') {
+        const known = depth ? classOf(file, skel.slice(a, b).trim()) : null;
+        if (known) placedModules.set(known.cls, prefix);
+        continue;
+      }
+      const p = property(skel, getCode(file), a, 'path');
+      const text = p ? names.textOf(file, p.from, p.to) ?? `:${skel.slice(p.from, p.to).trim().split('.').pop().replace(/\W/g, '')}` : '';
+      const here = joinUrl(prefix, text);
+      const module = property(skel, getCode(file), a, 'module');
+      const known = module && classOf(file, skel.slice(module.from, module.to).trim());
+      if (known) placedModules.set(known.cls, here);
+      const children = property(skel, getCode(file), a, 'children');
+      if (children && skel[children.from] === '[') placeModules(file, children.from, here, depth + 1);
+    }
+  };
+  for (const file of own) {
+    const skel = getSkeleton(file);
+    for (const m of skel.matchAll(/\bRouterModule\s*\.\s*(?:register|forRoutes)\s*\(/g)) {
+      const arg = argsOf(skel, m.index + m[0].length - 1)[0];
+      if (!arg) continue;
+      const id = skel.slice(...arg).trim().match(/^[A-Za-z_$][\w$]*(?:\.[\w$]+)?$/);
+      const list = id ? names.valueOf(file, id[0], arg[0]) : { file, from: arg[0] };
+      const at = list ? getSkeleton(list.file).slice(list.from).match(/^\s*\[/) : null;
+      if (at) placeModules(list.file, list.from + at[0].length - 1, '');
+    }
+  }
+  let homes = null; // class of a controller -> path of the module it is listed in
+  const under = (cls, file) => {
+    if (!placedModules.size) return '';
+    if (!homes) {
+      homes = new Map();
+      for (const f of own) for (const c of classes(f)) for (const d of c.decorators) {
+        if (d.name !== 'Module' || !(d.open > 0) || !placedModules.has(c)) continue;
+        const arg = argsOf(getSkeleton(f), d.open)[0];
+        const listed = arg && getSkeleton(f)[arg[0]] === '{' ? property(getSkeleton(f), getCode(f), arg[0], 'controllers') : null;
+        if (listed && getSkeleton(f)[listed.from] === '[') for (const [a, b] of argsOf(getSkeleton(f), listed.from)) {
+          const known = classOf(f, getSkeleton(f).slice(a, b).trim());
+          if (known) homes.set(known.cls, placedModules.get(c));
+        }
+      }
+    }
+    return homes.get(cls) || '';
+  };
+
   /** Members of a class and of the classes it extends; the class's own win. */
   const membersOf = (file, cls, depth = 0) => {
     const found = cls.members.map(m => ({ file, m, owner: cls }));
@@ -529,7 +645,7 @@ export function scanNest(files, ctx) {
           const path = property(skel, code, arg[0], 'path');
           const v = property(skel, code, arg[0], 'version');
           bases = (path && names.textsOf(file, path.from, path.to)) || (path ? [`:${skel.slice(path.from, path.to).split('.').pop()}`] : ['']);
-          version = v ? (code.slice(v.from, v.to).match(/['"`]([^'"`]+)['"`]/) || [])[1] || null : null;
+          version = v ? versionsAt(file, v) : null;
         } else if (arg) bases = names.textsOf(file, ...arg) || [`:${skel.slice(...arg).trim().split('.').pop().slice(0, 30)}`];
       }
       for (const { file: where, m, owner } of membersOf(file, cls)) {
@@ -548,6 +664,10 @@ export function scanNest(files, ctx) {
             // @CurrentUser() user: the caller, in a parameter
             const callers = [...there.slice(m.params[0], m.params[1]).matchAll(/@(\w*(?:User|Session|Auth|Account|Member|Viewer)\w*)\s*\([^()]*\)\s*(?:(?:private|readonly)\s+)*(\w+)/g)].map(x => x[2]);
             verdict = verdict || judgeMethod(where, owner, m, { more: callers });
+            // postEvent(@Headers('stripe-signature') signature) { await this.webhooks.handle(signature); }
+            const credential = [...getCode(where).slice(m.params[0], m.params[1]).matchAll(/@Headers\s*\(\s*['"`]([\w-]*(?:authorization|signature|api-?key|token|secret)[\w-]*)['"`]\s*\)\s*(\w+)/gi)]
+              .find(x => new RegExp(`[(,]\\s*${x[2]}\\s*[,)]`).test(there.slice(...m.body)));
+            if (credential && !verdict.checked && !verdict.doubt && !verdict.late && !verdict.floating) verdict = { ...verdict, doubt: `${credential[2]} (the header ${credential[1]}) is handed on, and whether it is verified could not be read` };
             return verdict;
           };
           if (resolver) {
@@ -564,18 +684,21 @@ export function scanNest(files, ctx) {
           for (const base of bases) for (const p of paths) {
             const local = joinUrl(base, p);
             const own2 = m.decorators.find(x => x.name === 'Version');
-            const v = (own2 && own2.open > 0 && (getCode(where).slice(own2.open, own2.close).match(/['"`]([^'"`]+)['"`]/) || [])[1]) || version || app.versioned?.fallback;
-            const excluded = app.excluded.some(e => pathCovers(e, local) === true);
-            const path = joinUrl(excluded ? '' : app.prefix, app.versioned && v ? `${app.versioned.prefix}${v}` : '', local);
+            const versionArg = own2?.open > 0 ? argsOf(there, own2.open)[0] : null;
+            const versions = !app.versioned ? [null] : versionArg ? versionsAt(where, { from: versionArg[0], to: versionArg[1] }) : version || app.versioned.fallback || [null];
+            const placed = joinUrl(under(cls), local);
+            const excluded = app.excluded.some(e => (!e.method || e.method === method) && pathCovers(e.path, placed) === true);
+            const pathOf = (v) => joinUrl(excluded ? '' : app.prefix, v === null ? '' : `${app.versioned.prefix}${v}`, placed);
+            const path = pathOf(versions[0]);
             const applied = active(app.middleware, metadata).flatMap(mw => {
-              const hits = (t) => t.controller ? t.controller === cls.name : (!t.method || t.method === 'ALL' || t.method === method) ? pathCovers(t.path, local) : false;
+              const hits = (t) => t.controller ? t.controller === cls.name : (!t.method || t.method === 'ALL' || t.method === method) ? pathCovers(t.path, placed) : false;
               if (mw.excluded.some(t => hits(t) === true)) return [];
               const covers = mw.targets.map(hits);
               return covers.includes(true) ? [mw] : covers.includes(null) ? [{ ...mw, conditional: true }] : [];
             });
             const all = [...list, ...applied];
             const state = stateOf(path, method, all, all.some(g => g.state === 'checked' && !g.conditional) ? null : judge(), { file: where });
-            route({ file: where, line, framework: 'NestJS', method, path, ...state, fix: FIX });
+            for (const v of versions) route({ file: where, line, framework: 'NestJS', method, path: pathOf(v), ...state, fix: FIX });
           }
         }
       }

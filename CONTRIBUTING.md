@@ -27,7 +27,7 @@ Adding a new rule is straightforward:
    - `src/engines/expressNesting.js`: Express routers mounted on another router of the same file.
    - `src/engines/djangoScanner.js`: Django / DRF URL confs and views.
    - `src/engines/connexionScanner.js`: Connexion routes from an OpenAPI document.
-   - `src/engines/frameworks/`: One file for each framework that has an engine of its own (Hono and Koa, NestJS, tRPC, GraphQL, SvelteKit, Nitro, React Router, TanStack Start, Django Ninja, Go, Laravel, Rails). See "Adding a framework" below.
+   - `src/engines/frameworks/`: One file for each framework that has an engine of its own (Hono and Koa, NestJS, tRPC, GraphQL, SvelteKit, Nitro, React Router, TanStack Start, Django Ninja, Go, Laravel, Symfony, Rails, Axum / Actix Web / Rocket, Phoenix, Ktor). See "Adding a framework" below.
 
    Read files through `src/utils/fileContext.js` so content is loaded once per scan. Three aligned views are available: raw (`readText`), `getCode` (comments removed) and `getSkeleton` (comments and the contents of string literals removed). Decide whether auth is present on the skeleton only, so a word in a string or comment can never make a route look protected.
 
@@ -52,7 +52,7 @@ Adding a new rule is straightforward:
 
 5. **Add a vulnerable and a safe case to `test/benchmark/corpus.mjs`** and check the result with `npm run bench`.
 
-6. **Check that no result changed by accident:** `npm run shapes`. The files in `test/shapes/` hold about 1,200 small projects with the right answer and today's result, and `npm test` fails when a result changes. Add the shapes your change is about (`name`, `want`, `files`), then record them with `npm run shapes -- --update`. A shape that was right and is wrong now is reported as a regression and is not recorded: fix the scanner instead.
+6. **Check that no result changed by accident:** `npm run shapes`. The files in `test/shapes/` hold about 1,500 small projects with the right answer and today's result, and `npm test` fails when a result changes. Add the shapes your change is about (`name`, `want`, `files`), then record them with `npm run shapes -- --update`. A shape that was right and is wrong now is reported as a regression and is not recorded: fix the scanner instead.
 
 7. **Run the test suite:**
    ```bash

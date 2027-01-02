@@ -1,0 +1,428 @@
+[
+  {
+    "name": "Egg: no middleware",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"egg\": \"^3.0.0\" } }"
+      ],
+      "app/router.js": [
+        "module.exports = app => {",
+        "  const { router, controller, middleware } = app;",
+        "  router.post('/orders', controller.order.create);",
+        "};"
+      ],
+      "app/controller/order.js": [
+        "const { Controller } = require('egg');",
+        "class OrderController extends Controller {",
+        "  async create() {",
+        "    const { ctx } = this;",
+        "    ctx.body = await ctx.model.Order.create(ctx.request.body);",
+        "  }",
+        "}",
+        "module.exports = OrderController;"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Egg: a middleware by the name of its file",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"egg\": \"^3.0.0\" } }"
+      ],
+      "app/router.js": [
+        "module.exports = app => {",
+        "  const { router, controller, middleware } = app;",
+        "  router.post('/orders', middleware.userRequired(), controller.order.create);",
+        "};"
+      ],
+      "app/controller/order.js": [
+        "const { Controller } = require('egg');",
+        "class OrderController extends Controller {",
+        "  async create() {",
+        "    const { ctx } = this;",
+        "    ctx.body = await ctx.model.Order.create(ctx.request.body);",
+        "  }",
+        "}",
+        "module.exports = OrderController;"
+      ],
+      "app/middleware/user_required.js": [
+        "module.exports = () => {",
+        "  return async function userRequired(ctx, next) {",
+        "    if (!ctx.user) {",
+        "      ctx.status = 403;",
+        "      return;",
+        "    }",
+        "    await next();",
+        "  };",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Egg: a middleware that has a name of its own",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"egg\": \"^3.0.0\" } }"
+      ],
+      "app/router.js": [
+        "module.exports = app => {",
+        "  const { router, controller, middleware } = app;",
+        "  const mustSignIn = app.middleware.userRequired();",
+        "  router.post('/orders', mustSignIn, 'order.create');",
+        "};"
+      ],
+      "app/controller/order.js": [
+        "const { Controller } = require('egg');",
+        "class OrderController extends Controller {",
+        "  async create() {",
+        "    const { ctx } = this;",
+        "    ctx.body = await ctx.model.Order.create(ctx.request.body);",
+        "  }",
+        "}",
+        "module.exports = OrderController;"
+      ],
+      "app/middleware/user_required.js": [
+        "module.exports = () => {",
+        "  return async function userRequired(ctx, next) {",
+        "    if (!ctx.user) {",
+        "      ctx.status = 403;",
+        "      return;",
+        "    }",
+        "    await next();",
+        "  };",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Egg: a middleware that only refuses who is blocked",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"egg\": \"^3.0.0\" } }"
+      ],
+      "app/router.js": [
+        "module.exports = app => {",
+        "  const { router, controller, middleware } = app;",
+        "  router.post('/orders', middleware.userRequired(), controller.order.create);",
+        "};"
+      ],
+      "app/controller/order.js": [
+        "const { Controller } = require('egg');",
+        "class OrderController extends Controller {",
+        "  async create() {",
+        "    const { ctx } = this;",
+        "    ctx.body = await ctx.model.Order.create(ctx.request.body);",
+        "  }",
+        "}",
+        "module.exports = OrderController;"
+      ],
+      "app/middleware/user_required.js": [
+        "module.exports = () => {",
+        "  return async function userRequired(ctx, next) {",
+        "    if (ctx.user && ctx.user.blocked) {",
+        "      ctx.status = 403;",
+        "      return;",
+        "    }",
+        "    await next();",
+        "  };",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Egg: a middleware that is not there",
+    "want": "unknown",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"egg\": \"^3.0.0\" } }"
+      ],
+      "app/router.js": [
+        "module.exports = app => {",
+        "  const { router, controller, middleware } = app;",
+        "  router.post('/orders', middleware.userRequired(), controller.order.create);",
+        "};"
+      ],
+      "app/controller/order.js": [
+        "const { Controller } = require('egg');",
+        "class OrderController extends Controller {",
+        "  async create() {",
+        "    const { ctx } = this;",
+        "    ctx.body = await ctx.model.Order.create(ctx.request.body);",
+        "  }",
+        "}",
+        "module.exports = OrderController;"
+      ]
+    },
+    "result": [
+      "POST /orders unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Egg: a name before the path",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"egg\": \"^3.0.0\" } }"
+      ],
+      "app/router.js": [
+        "module.exports = app => {",
+        "  const { router, controller, middleware } = app;",
+        "  router.post('orders', '/orders', middleware.userRequired(), controller.order.create);",
+        "};"
+      ],
+      "app/controller/order.js": [
+        "const { Controller } = require('egg');",
+        "class OrderController extends Controller {",
+        "  async create() {",
+        "    const { ctx } = this;",
+        "    ctx.body = await ctx.model.Order.create(ctx.request.body);",
+        "  }",
+        "}",
+        "module.exports = OrderController;"
+      ],
+      "app/middleware/user_required.js": [
+        "module.exports = () => {",
+        "  return async function userRequired(ctx, next) {",
+        "    if (!ctx.user) {",
+        "      ctx.status = 403;",
+        "      return;",
+        "    }",
+        "    await next();",
+        "  };",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Egg: resources behind a middleware",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"egg\": \"^3.0.0\" } }"
+      ],
+      "app/router.js": [
+        "module.exports = app => {",
+        "  const { router, controller, middleware } = app;",
+        "  app.router.namespace('/admin').resources('orders', '/orders', middleware.userRequired(), controller.order);",
+        "};"
+      ],
+      "app/controller/order.js": [
+        "const { Controller } = require('egg');",
+        "class OrderController extends Controller {",
+        "  async create() {",
+        "    const { ctx } = this;",
+        "    ctx.body = await ctx.model.Order.create(ctx.request.body);",
+        "  }",
+        "}",
+        "module.exports = OrderController;"
+      ],
+      "app/middleware/user_required.js": [
+        "module.exports = () => {",
+        "  return async function userRequired(ctx, next) {",
+        "    if (!ctx.user) {",
+        "      ctx.status = 403;",
+        "      return;",
+        "    }",
+        "    await next();",
+        "  };",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /admin/orders protected"
+    ]
+  },
+  {
+    "name": "Egg: a middleware for every route",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"egg\": \"^3.0.0\" } }"
+      ],
+      "app/router.js": [
+        "module.exports = app => {",
+        "  const { router, controller, middleware } = app;",
+        "  router.post('/orders', controller.order.create);",
+        "};"
+      ],
+      "app/controller/order.js": [
+        "const { Controller } = require('egg');",
+        "class OrderController extends Controller {",
+        "  async create() {",
+        "    const { ctx } = this;",
+        "    ctx.body = await ctx.model.Order.create(ctx.request.body);",
+        "  }",
+        "}",
+        "module.exports = OrderController;"
+      ],
+      "app/middleware/user_required.js": [
+        "module.exports = () => {",
+        "  return async function userRequired(ctx, next) {",
+        "    if (!ctx.user) {",
+        "      ctx.status = 403;",
+        "      return;",
+        "    }",
+        "    await next();",
+        "  };",
+        "};"
+      ],
+      "config/config.default.js": [
+        "module.exports = appInfo => {",
+        "  const config = {};",
+        "  config.middleware = ['userRequired'];",
+        "  return config;",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "Egg: a middleware for every route that leaves this one out",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"egg\": \"^3.0.0\" } }"
+      ],
+      "app/router.js": [
+        "module.exports = app => {",
+        "  const { router, controller, middleware } = app;",
+        "  router.post('/orders', controller.order.create);",
+        "};"
+      ],
+      "app/controller/order.js": [
+        "const { Controller } = require('egg');",
+        "class OrderController extends Controller {",
+        "  async create() {",
+        "    const { ctx } = this;",
+        "    ctx.body = await ctx.model.Order.create(ctx.request.body);",
+        "  }",
+        "}",
+        "module.exports = OrderController;"
+      ],
+      "app/middleware/user_required.js": [
+        "module.exports = () => {",
+        "  return async function userRequired(ctx, next) {",
+        "    if (!ctx.user) {",
+        "      ctx.status = 403;",
+        "      return;",
+        "    }",
+        "    await next();",
+        "  };",
+        "};"
+      ],
+      "config/config.default.js": [
+        "module.exports = appInfo => {",
+        "  const config = {};",
+        "  config.middleware = ['userRequired'];",
+        "  config.userRequired = { ignore: '/orders' };",
+        "  return config;",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Egg: a middleware for other paths",
+    "want": "unprotected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"egg\": \"^3.0.0\" } }"
+      ],
+      "app/router.js": [
+        "module.exports = app => {",
+        "  const { router, controller, middleware } = app;",
+        "  router.post('/orders', controller.order.create);",
+        "};"
+      ],
+      "app/controller/order.js": [
+        "const { Controller } = require('egg');",
+        "class OrderController extends Controller {",
+        "  async create() {",
+        "    const { ctx } = this;",
+        "    ctx.body = await ctx.model.Order.create(ctx.request.body);",
+        "  }",
+        "}",
+        "module.exports = OrderController;"
+      ],
+      "app/middleware/user_required.js": [
+        "module.exports = () => {",
+        "  return async function userRequired(ctx, next) {",
+        "    if (!ctx.user) {",
+        "      ctx.status = 403;",
+        "      return;",
+        "    }",
+        "    await next();",
+        "  };",
+        "};"
+      ],
+      "config/config.default.js": [
+        "module.exports = appInfo => {",
+        "  const config = {};",
+        "  config.middleware = ['userRequired'];",
+        "  config.userRequired = { match: '/admin' };",
+        "  return config;",
+        "};"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Egg: the controller asks for the user",
+    "want": "protected",
+    "files": {
+      "package.json": [
+        "{ \"dependencies\": { \"egg\": \"^3.0.0\" } }"
+      ],
+      "app/router.js": [
+        "module.exports = app => {",
+        "  const { router, controller, middleware } = app;",
+        "  router.post('/orders', controller.order.create);",
+        "};"
+      ],
+      "app/controller/order.js": [
+        "const { Controller } = require('egg');",
+        "class OrderController extends Controller {",
+        "  async create() {",
+        "    const { ctx } = this;",
+        "    if (!ctx.user) ctx.throw(401);",
+        "    ctx.body = await ctx.model.Order.create(ctx.request.body);",
+        "  }",
+        "}",
+        "module.exports = OrderController;"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  }
+]

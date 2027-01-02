@@ -16,8 +16,29 @@ export function trim(skel, from, to) {
   return [from, to];
 }
 
+/**
+ * The same ranges are read again for each route that comes by. What a range holds only depends on the text, so
+ * it is kept; nobody changes the arrays that come out of here.
+ */
+const keptFor = (read) => {
+  let texts = new Map();
+  return (skel, from, to, sep = '') => {
+    let kept = texts.get(skel);
+    if (!kept) {
+      if (texts.size > 500) texts = new Map();
+      texts.set(skel, kept = new Map());
+    }
+    let own = kept.get(sep);
+    if (!own) kept.set(sep, own = new Map());
+    const key = from * 0x4000000 + to;
+    if (!own.has(key)) own.set(key, read(skel, from, to, sep));
+    return own.get(key);
+  };
+};
+
 /** Splits a range at top-level separators: `sep` is a string such as ',' or '&&'. */
-export function split(skel, from, to, sep) {
+export const split = keptFor(splitAt);
+function splitAt(skel, from, to, sep) {
   const out = [];
   let start = from;
   for (let i = from; i < to; i++) {
@@ -52,7 +73,8 @@ function lineEnd(skel, i, to) {
  *   { type: 'switch', init, tag, cases: [{ exprs: [range] | null for default, body }] }
  *   { type: 'for', head, body } | { type: 'block', body } | { type: 'return', value } | { type: 'simple', at }
  */
-export function statements(skel, from, to) {
+export const statements = keptFor(statementsIn);
+function statementsIn(skel, from, to) {
   const out = [];
   let i = from;
   const readIf = (at) => {
@@ -106,7 +128,8 @@ export function statements(skel, from, to) {
     } else {
       const end = lineEnd(skel, i, to);
       if (word === 'return') out.push({ type: 'return', value: trim(skel, i + 6, end) });
-      else if (word !== 'defer' && word !== 'go') out.push({ type: 'simple', at: trim(skel, i, end) });
+      else if (word === 'defer' || word === 'go') out.push({ type: 'later', at: trim(skel, i + word.length, end) });
+      else out.push({ type: 'simple', at: trim(skel, i, end) });
       i = end + 1;
     }
   }
@@ -230,8 +253,9 @@ export function createGo(files) {
     const out = new Map();
     const code = getCode(file) || '';
     const add = (alias, path) => {
-      const last = path.replace(/\/v\d+$/, '').split('/').pop().replace(/\.v\d+$/, '').replace(/^go-/, '');
       const dir = folderOf(path, file);
+      const said = dir === null || alias ? null : /^package[ \t]+(\w+)/m.exec(getCode((byDir.get(dir) || []).find(f => !/_test\.go$/.test(f.relative))) || '');
+      const last = said ? said[1] : path.replace(/\/v\d+$/, '').split('/').pop().replace(/\.v\d+$/, '').replace(/^go-/, '');
       out.set(alias && alias !== '.' ? alias : last, { path, dir });
       // github.com/labstack/echo-jwt is package echojwt
       if (!alias && last.includes('-') && !out.has(last.replace(/-/g, ''))) out.set(last.replace(/-/g, ''), { path, dir });
@@ -269,10 +293,110 @@ export function createGo(files) {
   const declaredType = (dir, name) => {
     for (const file of byDir.get(dir) || []) {
       if (!(readText(file) || '').includes(name)) continue;
-      const m = new RegExp(`^var[ \\t]+${name}[ \\t]+\\*?([\\w.]+)[ \\t]*$`, 'm').exec(getSkeleton(file));
+      const skel = getSkeleton(file);
+      const m = new RegExp(`^var[ \\t]+${name}[ \\t]+\\*?([\\w.]+)[ \\t]*$`, 'm').exec(skel);
+      if (m) return m[1];
+      const inBlock = new RegExp(`^\\t${name}[ \\t]+\\*?([\\w.]+)[ \\t]*$`, 'm').exec(skel);
+      if (inBlock && /^var[ \t]*\($/.test(lastTopLine(skel, inBlock.index))) return inBlock[1];
+    }
+    return null;
+  };
+  /** The fields of a struct in their order: [{ name, type }]; null when it is not one of the project. */
+  const structFields = (dir, name) => {
+    for (const file of byDir.get(dir) || []) {
+      const at = (readText(file) || '').search(new RegExp(`^(?:type[ \\t]+|\\t)${name}[ \\t]+struct[ \\t]*\\{`, 'm'));
+      if (at === -1) continue;
+      const skel = getSkeleton(file);
+      const open = skel.indexOf('{', at);
+      return fieldsIn(skel, open, closeAt(skel, open));
+    }
+    return null;
+  };
+  /** The tag behind g.Meta in a request type of GoFrame, or null. */
+  const metaTag = (dir, name) => {
+    for (const file of byDir.get(dir) || []) {
+      const at = (readText(file) || '').search(new RegExp(`^(?:type[ \\t]+|\\t)${name}[ \\t]+struct[ \\t]*\\{`, 'm'));
+      const m = at === -1 ? null : /^[^}]*?\bg\.Meta[ \t]+`([^`]*)`/.exec(getCode(file).slice(at));
       if (m) return m[1];
     }
     return null;
+  };
+  /** type Routes []Route: the type of the items, or null. */
+  const itemType = (dir, name) => {
+    for (const file of byDir.get(dir) || []) {
+      const m = (readText(file) || '').match(new RegExp(`^(?:type[ \\t]+|\\t)${name}[ \\t]+\\[\\]\\*?((?:\\w+\\.)?\\w+)`, 'm'));
+      if (m) return m[1];
+    }
+    return null;
+  };
+  const appendMemo = new Map();
+  /** list = append(list, a, b) in the functions of a package: [{ file, from, to }], in the order of its files. */
+  const appended = (dir, name) => {
+    const key = `${dir}#${name}`;
+    if (appendMemo.has(key)) return appendMemo.get(key);
+    const out = [];
+    appendMemo.set(key, out);
+    for (const file of byDir.get(dir) || []) {
+      if (!(readText(file) || '').includes(name)) continue;
+      const skel = getSkeleton(file);
+      for (const m of skel.matchAll(new RegExp(`(?<![\\w.])${name}\\s*=\\s*append\\(\\s*${name}\\s*,`, 'g'))) {
+        const open = m.index + m[0].indexOf('(');
+        for (const [from, to] of split(skel, open + 1, closeAt(skel, open), ',').slice(1)) out.push({ file, from, to });
+      }
+    }
+    return out;
+  };
+  const valueMemo = new Map();
+  /** ctx.AdminCheck, where some function makes &ServiceContext{AdminCheck: ...}: what it is, when it is only made once. */
+  const fieldValue = (scope, dotted) => {
+    const parts = dotted.split('.');
+    const name = parts.pop();
+    const type = typeOf(scope, parts, importsOf(scope.file).get(parts[0]));
+    if (!type || type.dir === null) return null;
+    const key = `${type.dir}:${type.name}.${name}`;
+    if (valueMemo.has(key)) return valueMemo.get(key);
+    const found = [];
+    for (const file of byDir.get(type.dir) || []) {
+      if (/_test\.go$/.test(file.relative) || !(readText(file) || '').includes(name)) continue;
+      const skel = getSkeleton(file);
+      for (const m of skel.matchAll(new RegExp(`(?<![\\w.\\]])${type.name}\\{`, 'g'))) {
+        const open = m.index + m[0].length - 1;
+        for (const [a, b] of split(skel, open + 1, closeAt(skel, open), ',')) { const f = new RegExp(`^${name}\\s*:\\s*`).exec(skel.slice(a, b)); if (f) found.push({ file, from: a + f[0].length, to: b }); }
+      }
+    }
+    valueMemo.set(key, found.length === 1 ? found[0] : null);
+    return valueMemo.get(key);
+  };
+  /** The comments right above a function. */
+  const commentsOf = (fn) => { const lines = (readText(fn.file) || '').slice(0, fn.at).split('\n').slice(0, -1); let n = lines.length; while (n && /^\/\//.test(lines[n - 1])) n--; return lines.slice(n); };
+  /** The method of a type, or of one that it embeds. */
+  const methodIn = (dir, type, name, depth = 0) => {
+    const own = (functions.get(name) || []).find(f => f.type === type && f.dir === dir);
+    if (own) return opened(own);
+    if (depth < 5) for (const file of byDir.get(dir) || []) {
+      const skel = getSkeleton(file);
+      const at = new RegExp(`^(?:type[ \\t]+|\\t)${type}[ \\t]+struct[ \\t]*\\{`, 'm').exec(skel);
+      if (!at) continue;
+      const open = at.index + at[0].length - 1;
+      for (const m of skel.slice(open, closeAt(skel, open)).matchAll(/^\s*\*?(?:(\w+)\.)?([A-Z]\w*)[ \t]*$/gm)) {
+        const there = m[1] ? importsOf(file).get(m[1])?.dir : dir;
+        const found = there === null || there === undefined ? null : methodIn(there, m[2], name, depth + 1);
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  const embedMemo = new Map();
+  /** Folders of the structs that structs of a folder embed: type Orders struct { *core.Controller } */
+  const embeds = (dir) => {
+    if (embedMemo.has(dir)) return embedMemo.get(dir);
+    const out = new Set();
+    embedMemo.set(dir, out);
+    for (const file of byDir.get(dir) || []) for (const m of (getSkeleton(file) || '').matchAll(/^\t\*?(\w+)\.([A-Z]\w*)[ \t]*$/gm)) {
+      const there = importsOf(file).get(m[1])?.dir;
+      if (there !== null && there !== undefined && there !== dir && structFields(there, m[2])) out.add(there);
+    }
+    return out;
   };
   const fieldType = (dir, name) => {
     const key = `${dir}#${name}`;
@@ -393,7 +517,17 @@ export function createGo(files) {
   const all = () => [...functions.values()].flat();
   /** The folder that declares the type of a.b, as far as that can be told. */
   const typeFolder = (scope, dotted) => { const parts = dotted.split('.'); return typeOf(scope, parts, importsOf(scope.file).get(parts[0]))?.dir ?? null; };
-  return { files: own, byDir, dirOf, all, opened, importsOf, variable, lookup, functions, typeFolder, fieldType, declaredType, methodOfResult };
+  return { files: own, byDir, dirOf, all, opened, importsOf, variable, lookup, functions, typeFolder, fieldType, declaredType, methodOfResult, structFields, embeds, fieldValue, commentsOf, methodIn, itemType, appended, resultType, metaTag, typeOf: (scope, dotted) => { const parts = dotted.split('.'); return typeOf(scope, parts, importsOf(scope.file).get(parts[0])); } };
+}
+
+/** The fields between the braces of a struct: `a, b string` gives two. */
+export function fieldsIn(skel, open, close) {
+  return split(skel, open + 1, close, '\n').flatMap(([a, b]) => split(skel, a, b, ';')).flatMap(([a, b]) => {
+    const m = /^(\w+(?:\s*,\s*\w+)*)\s+(\S[^`"]*)/.exec(skel.slice(a, b));
+    if (m) return m[1].split(',').map(name => ({ name: name.trim(), type: m[2].trim() }));
+    const alone = /^\*?(?:\w+\.)?(\w+)$/.exec(skel.slice(a, b).trim());
+    return alone ? [{ name: alone[1], type: skel.slice(a, b).trim() }] : [];
+  });
 }
 
 function lastTopLine(skel, index) {
@@ -419,7 +553,10 @@ export function textOf(go, file, from, to, depth = 0) {
   if (quoted) return quoted[1] ?? quoted[2];
   if (depth > 4) return null;
   const name = code.match(/^(?:(\w+)\.)?(\w+)$/);
+  const cased = /^strings\.To(Upper|Lower)\s*\(/.exec(code);
+  if (cased) { const inner = textOf(go, file, a + cased[0].length, b - 1, depth + 1); return inner && (cased[1] === 'Upper' ? inner.toUpperCase() : inner.toLowerCase()); }
   if (!name) return null;
+  if (name[1] === 'http' && /^Method[A-Z][a-z]+$/.test(name[2])) return name[2].slice(6).toUpperCase();
   const dir = name[1] ? go.importsOf(file).get(name[1])?.dir : go.dirOf(file);
   const at = dir === null || dir === undefined ? null : go.variable(dir, name[2]);
   return at ? textOf(go, at.file, at.from, at.to, depth + 1) : null;
@@ -427,14 +564,28 @@ export function textOf(go, file, from, to, depth = 0) {
 
 /**
  * a.b(x).c[i].(T) -> { base: 'a', segs: [{ kind: 'field', name } | { kind: 'call', args: [range], open } | { kind: 'index', at: range }
- *   | { kind: 'assert' } | { kind: 'literal', open }], end }, or null for anything else.
+ *   | { kind: 'assert', at } | { kind: 'literal', open }], end }, or null for anything else.
  */
-export function chainOf(skel, from, to) {
+export const chainOf = keptFor(chainIn);
+function chainIn(skel, from, to) {
   while (from < to && /[&*\s]/.test(skel[from])) from++;
+  // (&Orders{}).Register(g)
+  if (skel[from] === '(') {
+    const close = closeAt(skel, from, to);
+    const inner = chainOf(skel, from + 1, close);
+    if (!inner || inner.end < trim(skel, from + 1, close)[1]) return null;
+    const rest = close + 1 < to ? segmentsOf(skel, close + 1, to) : { segs: [], end: to };
+    return rest && { base: inner.base, segs: [...inner.segs, ...rest.segs], end: rest.end };
+  }
   const base = /^[A-Za-z_]\w*/.exec(skel.slice(from, from + 80));
   if (!base || base[0] === 'func') return null;
+  const rest = segmentsOf(skel, from + base[0].length, to);
+  return rest && { base: base[0], ...rest };
+}
+
+function segmentsOf(skel, from, to) {
   const segs = [];
-  let i = from + base[0].length;
+  let i = from;
   while (i < to) {
     const gap = /^\s*/.exec(skel.slice(i, i + 200))[0].length;
     const ch = skel[i];
@@ -452,13 +603,13 @@ export function chainOf(skel, from, to) {
     } else if (skel[i + gap] === '.' && i + gap < to) {
       i += gap + 1;
       i += /^\s*/.exec(skel.slice(i, i + 200))[0].length;
-      if (skel[i] === '(') { i = closeAt(skel, i, to) + 1; segs.push({ kind: 'assert' }); continue; }
+      if (skel[i] === '(') { const end = closeAt(skel, i, to); segs.push({ kind: 'assert', at: [i + 1, end] }); i = end + 1; continue; }
       const name = /^\w+/.exec(skel.slice(i, i + 80));
       if (!name) return null;
       segs.push({ kind: 'field', name: name[0] });
       i += name[0].length;
     } else if (skel.slice(i, i + 3) === '...') i += 3;
-    else return i + gap >= to ? { base: base[0], segs, end: i } : null;
+    else return i + gap >= to ? { segs, end: i } : null;
   }
-  return { base: base[0], segs, end: i };
+  return { segs, end: i };
 }

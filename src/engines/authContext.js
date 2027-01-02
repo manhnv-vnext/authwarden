@@ -1,5 +1,11 @@
+import { hollowGuards } from './hollowGuards.js';
 import path from 'path';
-import { getCode, getSkeleton, maskSource, balancedRange, isTestPath, isTestSource, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { readText, getCode, getSkeleton, maskSource, balancedRange, isTestPath, isTestSource, braceBlocks, enclosingBlock } from '../utils/fileContext.js';
+import { springSettings, relaxed } from './frameworks/jvmSource.js';
+import { readSpringChains } from './springChains.js';
+import { globalPolicies, policiesOf } from './aspnetPolicies.js';
+import { argsOf, functionAt, skipSpace } from './frameworks/jsSource.js';
+import { wayAround } from './jsFlow.js';
 import { createPyDependencies, pyDependencyList, resolvePyModule } from './fastapiDependencies.js';
 
 /**
@@ -80,12 +86,12 @@ const ENFORCING_CALL = new RegExp([
   '\\.protect\\s*\\(', '\\bredirectToSignIn\\s*\\('
 ].join('|'), 'gi');
 // Calls that throw when the credential is bad: they enforce only if the error is not swallowed by a try/catch
-const VERIFY_CALL = /\bverify_?(?:auth\w*|token|jwt|session|id_?token|access_?token|request)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(/gi;
+const VERIFY_CALL = /\bverify_?(?:auth\w*|token|jwt|session|id_?token|access_?token|request)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(|\bawait\s+(?:\w+\s*\.\s*)?promisify\s*\(\s*(?:jwt|jsonwebtoken)\.verify\s*\)\s*\(|(?<![\w$.])(?:cognito|jwt|token|access_?token|id_?token)_?verifier\.verify\s*\(|(?<![\w$.])verifier\.verify\s*\((?=[^;]*(?:token|authorization|jwt|header))/gi;
 
 // Reads who the caller is
 const AUTH_CALL = new RegExp('(?:' + AUTH_IDENT.source + ')[\\w.]*\\s*\\(', 'i');
 export const IDENTITY_CALL = /\b(?:getServerSession|getToken|getSession|currentUser|getUser|getCurrentUser|getAuth|getClaims|getUserFromToken|getLoginSession|validateSession|validateRequest|verifySession)\s*\(|\bsupabase\.auth\.get(?:User|Session|Claims)\s*\(|\bjwt\.verify\s*\(|\bjwtVerify\s*\(|\bverifyIdToken\s*\(/;
-const IDENTITY_REF = /\b(?:req|request|ctx|context)\.(?:user|auth|isAuthenticated|oidc|session\??\.(?:user\w*|uid|passport|loggedin|loggedIn|isLoggedIn|authenticated|isAuthenticated))\b|\bsession\??\.(?:isLoggedIn|loggedIn|loggedin|isAuthenticated|authenticated|userId|user_id|uid)\b|\bctx\.state\.user\b|\blocals\.(?:user|session|auth)\b|\bevent\.context\.(?:user|session|auth)\b|\breq\.isAuthenticated\s*\(|\bsession\??\.user\b|\bUser\.Identity\b|\bClaimsPrincipal\b|\bHttpContext\.User\b/;
+const IDENTITY_REF = /\bres\.locals\.(?:user|session|auth|userId|account)\b|\b(?:req|request|ctx|context)\.(?:user|auth|isAuthenticated|oidc|session\??\.(?:user\w*|uid|passport|loggedin|loggedIn|isLoggedIn|authenticated|isAuthenticated))\b|\bsession\??\.(?:isLoggedIn|loggedIn|loggedin|isAuthenticated|authenticated|userId|user_id|uid)\b|\bctx\.state\.user\b|\blocals\.(?:user|session|auth)\b|\bevent\.context\.(?:user|session|auth)\b|\breq\.isAuthenticated\s*\(|\bsession\??\.user\b|\bUser\.Identity\b|\bClaimsPrincipal\b|\bHttpContext\.User\b/;
 // A raw credential (header / cookie). Its mere presence proves nothing; comparing it to a secret does.
 const CREDENTIAL_REF = /\b(?:req|request)\.headers\.authorization\b|headers(?:\(\))?\.get\(\s*['"](?:authorization|x-api-key)['"]|headers\[\s*['"](?:authorization|x-api-key)['"]\s*\]|cookies\.get\(\s*['"][^'"]*(?:session|token|auth|jwt|sid)[^'"]*['"]/i;
 const HEADER_CREDENTIAL = CREDENTIAL_REF;
@@ -115,6 +121,10 @@ export function identityVariables(skel) {
     const kept = /^\s*(?:\w*[sS]ession)\s*\??\.\s*get\s*\(/.test(rhs) && /^(?:user|account)(?:_?id)?$|^(?:uid|auth)$/i.test(m[1]);
     if (!isIdentity && !kept) continue;
     for (const id of patternBindings(m[1])) vars.add(id);
+  }
+  // const { user } = req;   const { userId } = req.session;   const { user } = res.locals;
+  for (const m of skel.matchAll(/\b(?:const|let|var)\s+(\{[^=;]*\})\s*=\s*(?:(?:req|request|ctx|context)(\??\.session)?|res\.locals)(?:\s*(?:\|\||\?\?)\s*\{\s*\})?\s*(?=[;\n])/g)) {
+    for (const id of patternBindings(m[1])) if (/^(?:user|user_?id|uid|account|account_?id|current_?user|auth|auth_?user)$/i.test(id)) vars.add(id);
   }
   // let session; ... session = await auth(): empty until the caller is known
   for (const m of skel.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?![=>])\s*await\s+([^;\n]*)/g)) {
@@ -234,7 +244,7 @@ function hasEnforcingCall(skel, options = {}) {
   return false;
 }
 
-const SECRET_ENV = '(?:process\\.)?env\\.\\w*(?:SECRET|TOKEN|PASSWORD|API_?KEY|_KEY)\\w*';
+const SECRET_ENV = '(?:process\\.)?env\\.\\w*(?:SECRET|TOKEN|PASSWORD|(?<!BY|COM)PASS(?![A-Z])|PWD|API_?KEY|_KEY)\\w*';
 /** Matches a request value that differs from a secret of the environment, or from a variable or `Bearer ${...}` holding one. */
 export function secretMismatch(codeText) {
   const names = [...codeText.matchAll(new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*${SECRET_ENV}\\s*(?:;|\\n)`, 'g'))].map(m => m[1].replace(/\$/g, '\\$'));
@@ -257,6 +267,7 @@ const AUTH_CONDITION = /token|api_?key|credential|auth|session|user|secret|signa
 export function surely(skel, codeText = skel) {
   let out = skel;
   for (const m of skel.matchAll(/\bif\s*\(/g)) {
+    if (out[m.index] !== 'i') continue; // inside a branch that is blanked already
     const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
     let k = c + 1;
     while (/\s/.test(skel[k] || '')) k++;
@@ -318,6 +329,39 @@ function loadsChosenUser(skel) {
   }));
 }
 
+/** if (req.user) {, if (session?.user) {, if (await getUser()) is not read: only names that hold the caller or a credential. */
+export const IF_SIGNED_IN = /(?<![\w$.])(?<!\belse\s+)if\s*\(\s*(?:!!\s*)?(?:[\w$]+\s*\??\.\s*)*(?:(?:current|auth|logged_?in|session)?_?(?:user|session|viewer|account|member)(?:_?id)?|(?:access|auth|bearer|session|id)?_?token|auth_?header|authorization|is_?(?:authenticated|logged_?in|signed_?in)(?:\s*\(\s*\))?)(\s*&&(?:[^|{};()]|\((?:[^|{};()]|\([^|{};()]*\))*\))*)?\s*\)\s*/gi;
+
+/**
+ * if (req.user) { if (!req.user.isAdmin) return res.status(403).end(); } goOn();
+ * What is refused in there is refused to people who have signed in; everybody else goes past it. Such a branch is
+ * emptied, same length, up to its last `return`, so that a refusal that follows it still counts.
+ */
+export function withoutSignedIn(skel) {
+  let out = skel;
+  for (const m of skel.matchAll(IF_SIGNED_IN)) {
+    const open = m.index + m[0].length;
+    // if (user && !user.isAdmin) reads if (user): what else is asked is asked of somebody who has signed in
+    if (m[1]) { const at = m.index + m[0].indexOf(m[1]); out = out.slice(0, at) + m[1].replace(/[^\n]/g, ' ') + out.slice(at + m[1].length); }
+    if (skel[open] !== '{') {
+      // if (req.user && req.user.blocked) return res.status(403).end();
+      if (m[1] && /^(?:return|throw)\b/.test(skel.slice(open, open + 7))) { const end = open + skel.slice(open).search(/;|\n|$/); out = out.slice(0, open) + skel.slice(open, end).replace(/[^\n]/g, ' ') + out.slice(end); }
+      continue;
+    }
+    const close = balancedRange(skel, open, skel.length)[1];
+    if (close <= open || !(m[1] || /\bif\s*\(/.test(skel.slice(open, close)))) continue;
+    let depth = 0;
+    let last = 0;
+    for (let i = open + 1; i < close; i++) if ('({['.includes(skel[i])) depth++; else if (')}]'.includes(skel[i])) depth--; else if (!depth && /^\breturn\b/.test(skel.slice(i, i + 7)) && !/[\w$.]/.test(skel[i - 1]) && !/\bif\s*\([^;{}]*\)\s*$/.test(skel.slice(open, i))) last = i;
+    const inner = skel.slice(open + 1, close).replace(/[^\n]/g, ' ');
+    // if (user && user.id !== order.userId) return redirect('/'): this branch is the refusal, not the answer for who may
+    if (m[1] && STRONG_REJECTION.test(skel.slice(open, close))) last = 0;
+    const at = last ? last - open - 1 : 0;
+    out = out.slice(0, open + 1) + (last ? `${inner.slice(0, at)}return${inner.slice(at + 6)}` : inner) + out.slice(close);
+  }
+  return out;
+}
+
 /**
  * True when a function body enforces auth:
  *  - it calls something that rejects on its own (not inside a try/catch that swallows the error), or
@@ -331,9 +375,12 @@ function loadsChosenUser(skel) {
  *   options.swallowed: try ranges whose errors are dropped, when the body given is only a part
  */
 export function bodyEnforces(source, codeText = source, extraAuth = null, options = {}) {
+  // jwt.verify(token, null, { algorithms: ['none'] }) takes a token that anybody has written
+  if (/\balgorithms\s*:\s*\[[^\]]*['"]none['"]/i.test(codeText)) return false;
   if (hasEnforcingCall(source, options) || Boolean(extraAuth && extraAuth.test(source))) return true;
   // req.user = users[req.params.id] is the record that the caller asked for, not the caller
-  const skel = loadsChosenUser(source) ? source.replace(/\b(req|request)\.user\b/g, '$1.____') : source;
+  const asked = withoutSignedIn(source);
+  const skel = loadsChosenUser(asked) ? asked.replace(/\b(req|request)\.user\b/g, '$1.____') : asked;
   const vars = new Set([...identityVariables(skel), ...(options.identities || [])]);
   const names = [...vars].map(v => v.replace(/\$/g, '\\$'));
   const subject = '(?:' + [
@@ -357,6 +404,9 @@ export function bodyEnforces(source, codeText = source, extraAuth = null, option
   const credentialCompared = (condCode) => CREDENTIAL_REF.test(condCode) && /!==?|===?/.test(condCode) && !/===?\s*(?:null|undefined)\b/.test(condCode);
 
   const positive = new RegExp(subject);
+  // const { data, error } = await supabase.auth.getUser(token); if (error) return 401. getSession() has no error for nobody
+  const failed = [...skel.matchAll(/\b(?:const|let)\s*\{([^{}=]*(?:\{[^{}]*\}[^{}=]*)*)\}\s*=\s*await\s+[\w$.]*\bauth\s*\.\s*get(?:User|Claims)\s*\(/g)].map(m => (/(?<![\w$])error(?:\s*:\s*(\w+))?(?![\w$])/.exec(m[1]) || []).filter(Boolean).pop()?.replace(/^error\s*:\s*/, '')).filter(Boolean);
+  const alone = new RegExp(`^\\s*(?:!!\\s*)?${subject}(?:\\s*\\??\\.\\s*[\\w$]+)*\\s*$`);
   const rejects = options.stops || STRONG_REJECTION;
   for (const m of skel.matchAll(/\bif\s*\(/g)) {
     const [o, c] = balancedRange(skel, m.index + m[0].length - 1);
@@ -366,15 +416,18 @@ export function bodyEnforces(source, codeText = source, extraAuth = null, option
     while (/\s/.test(skel[k] || '')) k++;
     const braced = skel[k] === '{';
     const consEnd = braced ? balancedRange(skel, k)[1] + 1 : (() => { const r = skel.slice(k).search(/;|\n/); return r === -1 ? skel.length : k + r + 1; })();
+    const unknownCaller = failed.includes(condSkel.slice(1, -1).trim());
+    if (!unknownCaller && !secretCompared(condCode) && !negative.test(condSkel) && !credentialCompared(condCode) && !positive.test(condSkel)) continue;
     const consequent = surely(skel.slice(k, consEnd), codeText.slice(k, consEnd));
     if (secretCompared(condCode) && !options.stops && TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\bunauthori[sz]ed\b/i.test(codeText.slice(k, consEnd)))) return true;
-    if (negative.test(condSkel) || credentialCompared(condCode)) {
+    if (unknownCaller || negative.test(condSkel) || credentialCompared(condCode)) {
       // if (!session) return 401 — the branch has to stop the handler, not just set a status
       if (options.stops ? options.stops.test(consequent) : TERMINATING.test(consequent) && (STRONG_REJECTION.test(consequent) || /\breturn\b/.test(consequent))) return true;
       continue;
     }
     // Positive form from the docs: if (req.auth) return data; return 401   |   if (session) {...} else { 401 }
-    if (!positive.test(condSkel) || /&&|\|\|/.test(condSkel)) continue;
+    // if (user && user.isAdmin) return data; return 401: a guest is refused by the first part alone
+    if (!positive.test(condSkel) || condSkel.includes('||') || (condSkel.includes('&&') && !alone.test(condSkel.slice(1, -1).split('&&')[0]))) continue;
     let r = consEnd;
     while (/\s/.test(skel[r] || '')) r++;
     if (/^else\b/.test(skel.slice(r, r + 5))) {
@@ -397,7 +450,7 @@ export function bodyEnforces(source, codeText = source, extraAuth = null, option
   return false;
 }
 
-const JS_EXTS = new Set(['.js', '.ts', '.mjs', '.cjs']);
+const JS_EXTS = new Set(['.js', '.ts', '.mjs', '.cjs', '.mts', '.cts']);
 const rel = (file) => file.relative.replace(/\\/g, '/');
 
 /** Directory of the nearest project root above a file ('' when there is none). */
@@ -418,7 +471,8 @@ const dirOf = (relPath) => {
 
 /** True when a prefix (Express style, with optional trailing * wildcard) covers a path. Express paths are case-insensitive. */
 export function prefixCovers(prefix, routePath, { caseInsensitive = false } = {}) {
-  let p = String(prefix).replace(/\/?\*+$/, '').replace(/\/$/, '');
+  let p = String(prefix);
+  if (/[*/]$/.test(p)) p = p.replace(/\/?\*+$/, '').replace(/\/$/, '');
   let r = String(routePath);
   if (caseInsensitive) { p = p.toLowerCase(); r = r.toLowerCase(); }
   if (p === '') return true;
@@ -426,7 +480,7 @@ export function prefixCovers(prefix, routePath, { caseInsensitive = false } = {}
 }
 
 /** app.all(path, guard) matches whole paths, unlike use: '/admin' is only /admin, '/admin/*' what is below it. */
-function allCovers(pattern, routePath) {
+export function allCovers(pattern, routePath) {
   const clean = (p) => ('/' + String(p).toLowerCase()).replace(/\/{2,}/g, '/').replace(/(?!^)\/$/, '');
   const p = clean(pattern);
   const r = clean(routePath);
@@ -443,6 +497,11 @@ function allCovers(pattern, routePath) {
 export function guardCovers(guard, routePath) {
   return !guard.prefixes || guard.prefixes.some(p => (guard.all ? allCovers(p, routePath) : prefixCovers(p, routePath, { caseInsensitive: true })));
 }
+
+// Auth.middleware.applyCSRF: what the object is called says nothing about the function
+const ASKS = /requir|protect|verif|check|guard|middleware|ensure|^(?:is|has|can|with|by)|allow|restrict|only|must|need|bearer|jwt|token|session|user|log(?:ged)?_?in|sign|admin|role|perm|scope|basic|key|valid|auth|enforce|secure|private|gate|handle|^(?:any|all|some|every|or|and|use|default|get|initialize)$|member|owner|access|policy|strict|mandatory|force|deny|block|reject|unless|hook|^pre/i;
+/** The text without the names whose last part has a job of its own: only their object is called auth. */
+export const askingNames = (text) => /[aA]uth/.test(text) ? text.replace(/(?<![\w$.])[A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)+/g, (name) => (ASKS.test(name.match(/[\w$]+$/)[0]) ? name : ' ')) : text;
 
 /**
  * True when one middleware argument (skeleton text + code text) rejects unauthenticated requests.
@@ -474,178 +533,17 @@ export function unlessPaths(codeText) {
   if (at === -1) return null;
   const rest = codeText.slice(at);
   const paths = [...rest.matchAll(/(?:url\s*:\s*)?['"`](\/[^'"`]*)['"`]/g)].map(m => m[1]);
-  // A regex or computed path cannot be evaluated: treat every route as possibly exempt
-  const unresolved = /\/[^/\s'"`][^/\n]*\/[gimsuy]*\s*[,\]]|path\s*:\s*[A-Za-z_$]|\bcustom\s*:|\bext\s*:|\buseOriginalUrl\s*:\s*false/.test(rest);
+  // /^\/public/ says how a path begins. Any other regex, or a computed path, cannot be evaluated: every route may be exempt
+  const regexes = [...rest.matchAll(/(?<=[[,:(]\s*)\/((?:\\.|[^/\\\n])+)\/[a-z]*(?=\s*[,\]})])/g)].map(m => m[1].match(/^\^((?:\\\/|[\w-])+)(?:\.\*|\(\\\/?\.\*\)[?*]?)?$/));
+  const starts = regexes.filter(Boolean).map(m => m[1].replace(/\\/g, '').toLowerCase()); // Express does not mind the case either
+  const unresolved = regexes.includes(null) || /path\s*:\s*[A-Za-z_$]|\bcustom\s*:|\bext\s*:|\buseOriginalUrl\s*:\s*false/.test(rest);
   // .unless({ method: ['GET', 'OPTIONS'] }): those methods skip the guard on every path
   const methodList = (rest.match(/\bmethods?\s*:\s*(\[[^\]]*\]|['"`]\w+['"`])/) || [])[1] || '';
   const methods = [...methodList.matchAll(/['"`](\w+)['"`]/g)].map(x => x[1].toUpperCase());
-  return { paths: paths.filter(p => !methods.includes(p.replace('/', '').toUpperCase())), unresolved, methods };
+  return { paths: paths.filter(p => !methods.includes(p.replace('/', '').toUpperCase()) && !starts.some(s => p.toLowerCase().endsWith(s))), starts, unresolved, methods };
 }
 
 /* ───────────────────────────── Express ───────────────────────────── */
-
-/**
- * Router modules mounted behind auth in another file:
- *   app.use(requireAuth); app.use(adminRouter);
- *   app.use('/admin', requireAuth, adminRouter);
- * A module counts as guarded only when *every* mount of it is guarded.
- * Also records which imported names are router modules (so `app.use(auth)`
- * where `auth` is the login router is not mistaken for a guard) and the mount
- * prefix when every mount uses the same literal one.
- */
-function collectExpressMounts(files, isAuthName) {
-  const mounts = new Map(); // target -> [{ guarded, evidence, prefix }]
-  const routerVars = new Map(); // file -> Set(local names bound to router modules)
-  const byRel = new Map(files.map(f => [rel(f), f]));
-  const resolve = (fromRel, spec) => {
-    const base = path.posix.normalize(path.posix.join(path.posix.dirname(fromRel), spec));
-    return [base, base + '.js', base + '.ts', base + '.mjs', base + '.cjs', base + '/index.js', base + '/index.ts'].find(c => byRel.has(c)) || null;
-  };
-  const isRouterModule = (target, spec) => {
-    if (!target) return /route|router|controller|(?:^|\/)api(?:\/|$)/i.test(spec);
-    const code = getCode(byRel.get(target)) || '';
-    return /\bRouter\s*\(|\b(?:router|app|routes)\.(?:get|post|put|delete|patch|route|use)\s*\(/.test(code);
-  };
-
-  for (const file of files) {
-    if (!JS_EXTS.has(file.ext)) continue;
-    const code = getCode(file);
-    if (!code || !code.includes('.use(')) continue;
-    const skeleton = getSkeleton(file);
-    const fromRel = rel(file);
-
-    const imports = new Map(); // var -> { spec, target, router }
-    const addImport = (v, spec) => {
-      const target = resolve(fromRel, spec);
-      imports.set(v, { spec, target, router: isRouterModule(target, spec) });
-    };
-    for (const m of code.matchAll(/(?<![\w$.])(\w+)\s*=\s*require\(\s*['"](\.[^'"]+)['"]\s*\)/g)) addImport(m[1], m[2]);
-    for (const m of code.matchAll(/\bimport\s+(\w+)\s+from\s+['"](\.[^'"]+)['"]/g)) addImport(m[1], m[2]);
-    const routers = new Set([...imports].filter(([, i]) => i.router).map(([v]) => v));
-    routerVars.set(fromRel, routers);
-    const inlineRequire = /\.use\s*\([^)]*\brequire\(\s*['"]\./.test(code);
-    if (routers.size === 0 && !inlineRequire) continue;
-
-    // receiver.use(auth) guards later mounts on that receiver, inside the same block only
-    let blocks = null;
-    const scopeOf = (index) => enclosingBlock(blocks || (blocks = braceBlocks(skeleton)), index, skeleton.length);
-    const inScope = (g, index) => g.scope[0] < index && index < g.scope[1];
-    const receiverGuards = [];
-    const prefixGuards = [];
-    const localMounts = new Map(); // local router variable -> mount records made on it in this file
-    const joinPrefix = (a, b) => ((a || '').replace(/\/$/, '') + (b || '')) || null;
-    /** Variable a use() call belongs to: its receiver, or the variable a Router().use().use() chain is assigned to. */
-    const ownerOf = (m) => {
-      if (m[1]) return m[1];
-      const stmt = skeleton.slice(Math.max(0, m.index - 600), m.index);
-      const start = Math.max(stmt.lastIndexOf(';'), stmt.lastIndexOf('}\n'));
-      const head = stmt.slice(start + 1);
-      return (head.match(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/) || [])[1] || (/\bexport\s+default\b|\bmodule\.exports\s*=/.test(head) ? '(default)' : ')');
-    };
-    for (const m of skeleton.matchAll(/(?:\b([A-Za-z_$][\w$]*)|\))\s*\.\s*use\s*\(/g)) {
-      const receiver = ownerOf(m);
-      const globalGuard = receiverGuards.some(g => g.receiver === receiver && inScope(g, m.index));
-      const [open, close] = balancedRange(skeleton, m.index + m[0].length - 1);
-      const args = skeleton.slice(open + 1, close);
-      const argsCode = code.slice(open + 1, close);
-      const prefix = (argsCode.match(/^\s*(['"`])([^'"`]*)\1\s*,/) || [])[2] ?? null;
-      const mounted = [...routers].filter(v => new RegExp('(?:^|[^\\w$.])' + v + '(?![\\w$])').test(args)).map(v => imports.get(v).target);
-      // app.use('/v1', require('./routes/admin')) mounts a router without naming it
-      for (const r of argsCode.matchAll(/\brequire\(\s*['"](\.[^'"]+)['"]\s*\)/g)) {
-        const target = resolve(fromRel, r[1]);
-        if (target && isRouterModule(target, r[1])) mounted.push(target);
-      }
-      let rest = args;
-      routers.forEach(v => { rest = rest.replace(new RegExp('(?:^|(?<=[^\\w$.]))' + v + '(?![\\w$])', 'g'), ''); });
-      rest = rest.replace(/\brequire\s*\([^)]*\)/g, '');
-      const inline = isAuthName(rest) && !NON_ENFORCING.test(argsCode) && unlessPaths(argsCode) === null &&
-        !/^\s*(?:async\s*)?(?:function\b|\([^()]*\)\s*=>)/.test(rest);
-      // A router built in this file and mounted again: Router().use('/api', api) adds its prefix
-      // (and any guard) to everything already mounted on `api`.
-      let remounted = false;
-      for (const [v, records] of localMounts) {
-        if (v === receiver || !new RegExp('(?:^|[^\\w$.])' + v.replace(/[$()]/g, '\\$&') + '(?![\\w$])').test(args)) continue;
-        remounted = true;
-        for (const r of records) {
-          r.prefix = joinPrefix(prefix, r.prefix);
-          if ((inline || globalGuard) && !r.guarded) { r.guarded = true; r.evidence = `auth middleware where the router is mounted (${fromRel})`; }
-        }
-        if (!localMounts.has(receiver)) localMounts.set(receiver, []);
-        localMounts.get(receiver).push(...records);
-      }
-      if (remounted) continue;
-      if (mounted.length === 0) {
-        const enforces = guardArgEnforces(args, argsCode, isAuthName) && unlessPaths(argsCode) === null;
-        if (!enforces) continue;
-        if (prefix === null && !/^\s*[[/]/.test(args)) receiverGuards.push({ receiver, scope: scopeOf(m.index) });
-        else if (prefix !== null) prefixGuards.push({ prefix, receiver, scope: scopeOf(m.index) });
-        continue;
-      }
-      for (const target of mounted) {
-        if (!target) continue;
-        const byPrefix = prefix !== null && prefixGuards.some(g => g.receiver === receiver && inScope(g, m.index) && prefixCovers(g.prefix, prefix, { caseInsensitive: true }));
-        if (!mounts.has(target)) mounts.set(target, []);
-        const record = {
-          guarded: inline || globalGuard || byPrefix,
-          prefix,
-          from: fromRel,
-          evidence: inline ? `auth middleware where the router is mounted (${fromRel})`
-            : byPrefix ? `app.use('${prefix}', auth) before the router is mounted (${fromRel})`
-            : `app.use(auth) before the router is mounted (${fromRel})`
-        };
-        mounts.get(target).push(record);
-        if (!localMounts.has(receiver)) localMounts.set(receiver, []);
-        localMounts.get(receiver).push(record);
-      }
-    }
-
-    // [{ path: '/auth', route: authRoute }, ...].forEach((r) => router.use(r.path, r.route))
-    const loopMount = skeleton.match(/\.use\s*\(\s*([A-Za-z_$][\w$]*)\.path\s*,\s*\1\.([A-Za-z_$][\w$]*)\s*\)/);
-    if (loopMount) {
-      const entry = new RegExp(`\\{\\s*path\\s*:\\s*['"]([^'"]*)['"]\\s*,\\s*${loopMount[2]}\\s*:\\s*([A-Za-z_$][\\w$]*)\\s*,?\\s*\\}`, 'g');
-      for (const e of code.matchAll(entry)) {
-        const target = routers.has(e[2]) ? imports.get(e[2]).target : null;
-        if (!target) continue;
-        if (!mounts.has(target)) mounts.set(target, []);
-        mounts.get(target).push({ guarded: false, prefix: e[1], from: fromRel, evidence: '' });
-      }
-    }
-  }
-
-  // A test may mount a router with a guard of its own, or without the real one. What the application
-  // does decides; when no such mount was found, a test still tells the path, but never a guard.
-  for (const [target, list] of mounts) {
-    const app = list.filter(x => !isTestSource(x.from));
-    mounts.set(target, app.length ? app : list.map(x => ({ ...x, guarded: false })));
-  }
-
-  // A router file mounted by another router file inherits that file's own prefix and guard:
-  // app.use('/v1', routes) + router.use('/auth', authRoute) -> /v1/auth
-  const guards = new Map();
-  const prefixes = new Map();
-  const resolved = new Map(); // target -> { prefix, guard }
-  const resolveMount = (target, seen = new Set()) => {
-    if (resolved.has(target)) return resolved.get(target);
-    const out = { prefix: '', guard: null };
-    const list = mounts.get(target);
-    if (!list || list.length === 0 || seen.has(target)) return out;
-    seen.add(target);
-    const sameParent = list.every(x => x.from === list[0].from) && list[0].from !== target;
-    const parent = sameParent ? resolveMount(list[0].from, seen) : { prefix: '', guard: null };
-    const p = list[0].prefix;
-    const own = list.every(x => x.prefix === p) ? (p && p !== '/' ? p.replace(/\/$/, '') : '') : null;
-    out.prefix = own === null ? '' : parent.prefix + own;
-    out.guard = list.every(x => x.guarded) ? list[0].evidence : parent.guard;
-    resolved.set(target, out);
-    return out;
-  };
-  for (const target of mounts.keys()) {
-    const r = resolveMount(target);
-    if (r.guard) guards.set(target, r.guard);
-    if (r.prefix) prefixes.set(target, r.prefix);
-  }
-  return { guards, prefixes, routerVars, rateLimits: collectExpressRateLimits(files) };
-}
 
 /** app.use(limiter) / app.use('/v1/auth', authLimiter) anywhere in the project: { global, prefixes }. */
 function collectExpressRateLimits(files) {
@@ -749,7 +647,36 @@ function analyseNextMiddleware(code, skeleton, extraAuth) {
       else unclassified = true;
     }
   }
-  return { gates, exempts, unclassified };
+  return { gates, exempts, unclassified, aboutPath: [...routeMatchers.keys(), ...arrays.keys(), ...pathVars.keys()] };
+}
+
+/**
+ * The line of a Next.js middleware on which a request goes on although nobody is known, or null. The paths it
+ * looks at are read by analyseNextMiddleware().
+ * Next.js itself asks for no more than a look at the session cookie here, and such routes are marked proxyOnly.
+ *   export default auth((req) => ...), export const middleware = clerkMiddleware(async (auth, req) => ...)
+ */
+function nextWayOn(file, name, aboutPath, project) {
+  const skel = getSkeleton(file);
+  const start = (id) => {
+    const at = new RegExp(`\\b(?:async\\s+)?function\\s+${id}\\s*\\(|\\b(?:const|let|var)\\s+${id}\\s*(?::[^=;]+)?=\\s*`).exec(skel);
+    return !at ? -1 : /\($/.test(at[0]) ? at.index : at.index + at[0].length;
+  };
+  const usual = /\bexport\s+default\s+/.exec(skel);
+  let at = name ? start(name) : [start('middleware'), start('proxy'), usual ? usual.index + usual[0].length : -1].find(i => i !== -1) ?? -1;
+  const named = at !== -1 && /^([A-Za-z_$][\w$]*)\s*(?:;|$)/m.exec(skel.slice(at, at + 200));
+  if (named) at = start(named[1]);
+  if (at === -1) return null;
+  let fn = functionAt(skel, at);
+  const call = !fn && /^[\w$.]+\s*\(/.exec(skel.slice(at));
+  // withAuth() of next-auth has turned everybody unknown away before the function runs
+  if (call && !/^withAuth\b/.test(call[0])) fn = argsOf(skel, at + call[0].length - 1).map(([a]) => functionAt(skel, skipSpace(skel, a))).find(Boolean);
+  if (!fn) return null;
+  const around = wayAround({
+    file, skel: skel.slice(fn.from, fn.to + 1), code: getCode(file).slice(fn.from, fn.to + 1), base: fn.from,
+    goal: 'end', given: aboutPath, answers: false, optimistic: true, project
+  });
+  return around?.why ? getCode(file).slice(0, around.at).split('\n').length : null;
 }
 
 /**
@@ -934,102 +861,6 @@ export function antPatternRegex(pattern) {
   return { test: (route) => antMatches(pattern, route) };
 }
 
-/** String constants declared in a Java / Kotlin file: NAME -> [values]. */
-function stringConstants(code, globalConstants) {
-  const consts = new Map();
-  const re = /\b(\w+)\s*=\s*(?:new\s+String\s*\[\s*\]\s*)?(?:\{|(?:List|Set)\.of\s*\(|Arrays\.asList\s*\(|arrayOf\s*\(|listOf\s*\()([^;}]*)/g;
-  for (const m of code.matchAll(re)) {
-    const values = [...m[2].matchAll(/"([^"]*)"/g)].map(x => x[1]);
-    if (values.length) consts.set(m[1], values);
-  }
-  for (const m of code.matchAll(/\b(\w+)\s*=\s*"([^"]*)"\s*;/g)) consts.set(m[1], [m[2]]);
-  if (globalConstants) {
-    for (const [k, v] of globalConstants) if (!consts.has(k)) consts.set(k, [v]);
-  }
-  return consts;
-}
-
-/** Patterns named by matcher call arguments: string literals and resolvable constants. */
-function matcherArgs(argsCode, consts) {
-  const patterns = [];
-  let unresolved = false;
-  for (const s of argsCode.matchAll(/"([^"]*)"/g)) patterns.push(s[1]);
-  const bare = argsCode.replace(/"[^"]*"/g, ' ');
-  for (const id of bare.matchAll(/(?<![\w])([A-Za-z_][\w.]*)(?![\w(])/g)) {
-    const name = id[1];
-    if (/^(?:HttpMethod\.\w+|GET|POST|PUT|DELETE|PATCH|OPTIONS|HEAD|new|String)$/.test(name)) continue;
-    const short = name.split('.').pop();
-    if (consts.has(name)) patterns.push(...consts.get(name));
-    else if (consts.has(short)) patterns.push(...consts.get(short));
-    else unresolved = true;
-  }
-  if (/\.\w+\s*\(/.test(bare.replace(/HttpMethod\.\w+/g, ''))) unresolved = true; // PathRequest.toStaticResources()...
-  // requestMatchers(HttpMethod.POST, "/api/**") applies to that method only
-  const methods = [...argsCode.matchAll(/\bHttpMethod\.(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\b/g)].map(m => m[1]);
-  return { patterns, unresolved, methods: methods.length ? methods : null };
-}
-
-const SPRING_AUTH_ACTION = /^(?:authenticated|fullyAuthenticated|hasRole|hasAnyRole|hasAuthority|hasAnyAuthority|access|denyAll|rememberMe)$/;
-const SPRING_PERMIT_ACTION = /^(?:permitAll|anonymous)$/;
-
-/**
- * Reads one SecurityFilterChain body into ordered rules, as Spring evaluates them:
- *   { scope, scopeUnknown, rules: [{ patterns, unresolved, action }], anyAction }
- * action / anyAction: 'auth' | 'permit' | null (anyAction null: no anyRequest() rule)
- */
-function parseSpringChain(code, skeleton, consts) {
-  const chain = { scope: null, scopeUnknown: false, rules: [], anyAction: null, hasRules: false };
-  // http.securityMatcher("/api/**") / http.antMatcher(...) — a method call; a static-imported antMatcher("...")
-  // inside requestMatchers(...) builds a request matcher and is not a chain scope
-  for (const m of skeleton.matchAll(/\.\s*(?:securityMatcher|antMatcher|regexMatcher)\s*\(/g)) {
-    const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
-    const { patterns, unresolved } = matcherArgs(code.slice(o + 1, c), consts);
-    chain.scope = (chain.scope || []).concat(patterns);
-    if (unresolved || patterns.length === 0 || /regexMatcher/.test(m[0])) chain.scopeUnknown = true;
-  }
-  // securityMatchers(m -> m.requestMatchers("/api/**", "/oauth/**")) — the plural, lambda form
-  for (const m of skeleton.matchAll(/\bsecurityMatchers\s*\(/g)) {
-    const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
-    const inner = skeleton.slice(o + 1, c);
-    let found = false;
-    for (const r of inner.matchAll(/\b(?:requestMatchers|antMatchers|mvcMatchers)\s*\(/g)) {
-      const ro = o + 1 + r.index + r[0].length - 1;
-      const [, rc] = balancedRange(skeleton, ro);
-      const { patterns, unresolved } = matcherArgs(code.slice(ro + 1, rc), consts);
-      chain.scope = (chain.scope || []).concat(patterns);
-      if (unresolved || patterns.length === 0) chain.scopeUnknown = true;
-      found = true;
-    }
-    if (!found) { chain.scope = chain.scope || []; chain.scopeUnknown = true; }
-  }
-  const events = [];
-  for (const m of skeleton.matchAll(/\b(requestMatchers|antMatchers|mvcMatchers|regexMatchers|anyRequest)\s*\(/g)) {
-    const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
-    const next = skeleton.slice(c + 1, c + 60).match(/^\s*\.\s*(\w+)\s*\(/);
-    if (!next) continue;
-    const action = SPRING_AUTH_ACTION.test(next[1]) ? 'auth' : SPRING_PERMIT_ACTION.test(next[1]) ? 'permit' : null;
-    if (!action) continue;
-    if (m[1] === 'anyRequest') { events.push({ at: m.index, any: true, action }); continue; }
-    const { patterns, unresolved, methods } = matcherArgs(code.slice(o + 1, c), consts);
-    // requestMatchers(HttpMethod.GET) with no path applies to every path for that method
-    const all = patterns.length === 0 && methods && !unresolved;
-    events.push({ at: m.index, patterns: all ? ['/**'] : patterns, methods, unresolved: unresolved || m[1] === 'regexMatchers' || (patterns.length === 0 && !all), action });
-  }
-  // Kotlin DSL: authorize("/public/**", permitAll) / authorize(anyRequest, authenticated)
-  for (const m of code.matchAll(/\bauthorize\s*\(\s*(?:"([^"]+)"|(anyRequest))\s*,\s*(\w+)/g)) {
-    const action = SPRING_AUTH_ACTION.test(m[3]) ? 'auth' : SPRING_PERMIT_ACTION.test(m[3]) ? 'permit' : null;
-    if (!action) continue;
-    events.push(m[2] ? { at: m.index, any: true, action } : { at: m.index, patterns: [m[1]], unresolved: false, action });
-  }
-  events.sort((x, y) => x.at - y.at);
-  for (const ev of events) {
-    chain.hasRules = true;
-    if (ev.any) { if (chain.anyAction === null) chain.anyAction = ev.action; continue; }
-    if (chain.anyAction === null) chain.rules.push({ patterns: ev.patterns, methods: ev.methods || null, unresolved: ev.unresolved, action: ev.action });
-  }
-  return chain;
-}
-
 /* ───────────────────────────── Python ───────────────────────────── */
 
 /**
@@ -1085,8 +916,8 @@ const PY_HOOK_SUBJECT = /\bcurrent_user\b|\bg\.user\b|\bget_jwt_identity\s*\(|\b
 const PY_HOOK_REJECTS = /\babort\s*\(\s*40[13]\b|\bredirect\s*\(|\braise\s+\w*(?:Unauthorized|Forbidden|NotAuthenticated|PermissionDenied)\w*|\breturn\b[^\n]*\b40[13]\b|\blogin_manager\.unauthorized\s*\(/;
 
 /**
- * A Flask @bp.before_request hook that rejects anonymous callers:
- *   { guarded: true, exempts: ['/api/'] } or null.
+ * A Flask view or hook with a line that rejects anonymous callers: { guarded: true, exempts: ['/api/'] } or null.
+ * It looks at single lines, so it is a hint and no proof: see viewGuard() and hookGuard() in fastapiDependencies.js.
  * The hook must test the caller negatively (not current_user.is_authenticated, g.user is None)
  * and reject with 401/403 or a redirect, or call verify_jwt_in_request(). A CSRF check or a
  * 429 rate limit is not authentication. Paths it lets through first (request.path.startswith(...)
@@ -1115,13 +946,13 @@ export function pyHookGuard(body, extraAuth = null) {
 }
 
 /** Hooks declared with @name.before_request / before_app_request in a file: name -> guard. */
-export function pyHookGuards(code, extraAuth = null) {
+export function pyHookGuards(file, pyDependencies) {
   const out = new Map();
-  for (const h of code.matchAll(/@(\w+)\.before_(?:app_)?request\b[^\n]*\n(?:\s*@[^\n]*\n)*\s*def\s+\w+\s*\(/g)) {
-    const decorators = h[0];
-    const body = pyFunctionBody(code, h.index + h[0].search(/def\s/));
-    const g = /@[\w.]*(?:login_required|jwt_required\(\s*\)|auth_required)/.test(decorators) ? { guarded: true, exempts: [] } : pyHookGuard(body, extraAuth);
-    if (g && !out.has(h[1])) out.set(h[1], { ...g, index: h.index });
+  const skeleton = getSkeleton(file);
+  for (const h of skeleton.matchAll(/@(\w+)\.before_(?:app_)?request\b[^\n]*\n((?:\s*@[^\n]*\n)*)\s*(?:async\s+)?def\s+\w+\s*\(/g)) {
+    const at = h.index + h[0].search(/def\s+\w+\s*\($/);
+    const g = h[2] && (pyDependencies.namedGuard(file, h[2])?.checked || pyDependencies.decoratorGuard(file, h[2])?.checked) ? { checked: true, exempts: [] } : pyDependencies.hookGuard(file, at);
+    if (g.checked && !out.has(h[1])) out.set(h[1], { guarded: true, exempts: g.exempts, index: h.index });
   }
   return out;
 }
@@ -1140,7 +971,7 @@ function collectPyRouterDecls(files, pyDependencies) {
       map.set(r.name, { prefix: prefix.replace(/\/$/, ''), flask: r.kind === 'Blueprint', guarded: r.guarded });
     }
     // A guarding before_request hook declared next to the blueprint travels with it
-    for (const [name, g] of pyHookGuards(code)) if (map.has(name)) Object.assign(map.get(name), { guarded: true, exempts: g.exempts, hookFile: rel(file) });
+    for (const [name, g] of pyHookGuards(file, pyDependencies)) if (map.has(name)) Object.assign(map.get(name), { guarded: true, exempts: g.exempts, hookFile: rel(file) });
     if (map.size) decls.set(rel(file), map);
   }
   return decls;
@@ -1180,9 +1011,48 @@ function collectPyIncludes(files, pyDependencies) {
       constants.set(m[1], constants.has(m[1]) && constants.get(m[1]) !== m[2] ? null : m[2]);
     }
   }
+  const byRel = new Map(pyFiles.map(f => [rel(f), f]));
+  const importsMemo = new Map();
+  /** name -> { module, orig } for `from module import (a, b as c)`, also over several lines */
+  const fromImports = (file) => {
+    if (!importsMemo.has(file)) {
+      const out = new Map();
+      for (const m of (getCode(file) || '').matchAll(/^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+(?:\(([^)]*)\)|([^\n]+))/gm)) {
+        for (const part of (m[2] ?? m[3]).split(',')) {
+          const [orig, alias] = part.trim().split(/\s+as\s+/);
+          if (/^\w+$/.test(orig)) out.set((alias || orig).trim(), { module: m[1], orig });
+        }
+      }
+      importsMemo.set(file, out);
+    }
+    return importsMemo.get(file);
+  };
+  const declarationOf = (file, name) => new RegExp(`^[ \\t]*${name}\\s*(?::[^=\\n]+)?=\\s*(?:\\w+\\.)?(?:Blueprint|(?:[A-Z]\\w*)?Router)\\s*\\(`, 'm').exec(getSkeleton(file) || '');
+  /** Where a router that a file imports is declared, also when a package hands it on in its __init__.py. */
+  const declaredAt = (file, name, depth = 0) => {
+    if (declarationOf(file, name)) return { target: rel(file), routerVar: name };
+    const from = depth < 5 ? fromImports(file).get(name) : null;
+    const next = from ? byRel.get(resolvePyModule(pyRels, from.module, rel(file))) : null;
+    return next ? declaredAt(next, from.orig, depth + 1) : null;
+  };
+  /** The prefix in x = APIRouter(prefix="/v1") */
+  const prefixAt = (key) => {
+    const [target, name] = key.split('#');
+    const file = byRel.get(target);
+    const m = file && /^\w+$/.test(name) ? declarationOf(file, name) : null;
+    if (!m) return '';
+    const [o, c] = balancedRange(getSkeleton(file), m.index + m[0].length - 1);
+    return prefixIn(getCode(file).slice(o + 1, c)) || '';
+  };
+  const prefixIn = (args) => {
+    const text = (args.match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] ?? null;
+    if (text !== null) return text;
+    const named = (args.match(/\b(?:url_)?prefix\s*=\s*([\w.]+)/) || [])[1];
+    return (named && constants.get(named.split('.').pop())) || null;
+  };
   for (const file of pyFiles) {
     const code = getCode(file);
-    if (!code || !/include_router|register_blueprint/.test(code)) continue;
+    if (!code || !/include_router|register_blueprint/.test(code) || isTestSource(rel(file))) continue; // a test mounts a router its own way
     const skeleton = getSkeleton(file);
     const modules = new Map(); // local name -> module path (dotted)
     const importedNames = new Map(); // local alias -> router variable name in its module
@@ -1228,13 +1098,13 @@ function collectPyIncludes(files, pyDependencies) {
         target = rel(file);
         routerVar = first;
       }
-      if (!target) continue;
-      let prefix = (argsCode.match(/\b(?:url_)?prefix\s*=\s*['"]([^'"]*)['"]/) || [])[1] ?? null;
-      if (prefix === null) {
-        const named = (argsCode.match(/\b(?:url_)?prefix\s*=\s*([\w.]+)/) || [])[1];
-        const value = named ? constants.get(named.split('.').pop()) : null;
-        if (value) prefix = value;
+      // from app.api.v1 import files_router, which app/api/v1/__init__.py takes from files.py
+      if (!made && (!target || (byRel.has(target) && !declarationOf(byRel.get(target), routerVar)))) {
+        const at = /^\w+$/.test(first) ? declaredAt(file, first) : null;
+        if (at) ({ target, routerVar } = at);
       }
+      if (!target) continue;
+      const prefix = prefixIn(argsCode);
       const key = `${target}#${routerVar}`;
       if (!sites.has(key)) sites.set(key, []);
       const list = pyDependencyList(argsSkel);
@@ -1247,6 +1117,8 @@ function collectPyIncludes(files, pyDependencies) {
         doubt: listed || inherited ? null : pyDependencies.mayNeedUser(file, list, 'list', o) || receiver?.doubt || null,
         prefix,
         parent: m[1] ? `${rel(file)}#${m[1]}` : null,
+        said: list,
+        behind: [{ file, from: o, to: c }, ...(receiver ? [{ file, from: receiver.args[0], to: receiver.args[1] }] : [])],
         evidence: listed || !inherited ? `include_router dependencies (${rel(file)})` : `router dependencies on ${m[1]} (${rel(file)})`
       });
     }
@@ -1269,9 +1141,11 @@ function collectPyIncludes(files, pyDependencies) {
     const parent = sameParent ? resolveInclude(list[0].parent, seen) : null;
     const same = list.every(x => x.prefix === list[0].prefix);
     const own = same ? list[0].prefix : null;
-    const prefix = same ? ((parent?.prefix || '') + (own || '')) || null : null;
+    const prefix = same ? ((parent?.prefix || '') + (sameParent ? prefixAt(list[0].parent) : '') + (own || '')) || null : null;
     const ownGuard = list.every(x => x.guarded);
-    const value = { ownPrefix: own, guarded: ownGuard || Boolean(parent?.guarded), doubt: list.every(x => x.guarded || x.doubt) ? list.find(x => x.doubt)?.doubt || null : parent?.doubt || null, prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
+    // Included in two places: only what both of them ask for
+    const behind = list.every(x => x.said === list[0].said) ? [...list[0].behind, ...(parent?.behind || [])] : [];
+    const value = { behind, ownPrefix: own, guarded: ownGuard || Boolean(parent?.guarded), doubt: list.every(x => x.guarded || x.doubt) ? list.find(x => x.doubt)?.doubt || null : parent?.doubt || null, prefix, evidence: ownGuard ? list[0].evidence : parent?.guarded ? parent.evidence : list[0].evidence };
     out.set(key, value);
     return value;
   };
@@ -1302,22 +1176,28 @@ function collectJavaConstants(files) {
  *   @EnableGlobalMethodSecurity(prePostEnabled = true, securedEnabled = true, jsr250Enabled = true)
  */
 function collectMethodSecurity(files) {
-  const out = { prePost: false, secured: false, jsr250: false, declared: false };
+  const out = [];
   for (const file of files) {
     if ((file.ext !== '.java' && file.ext !== '.kt') || isTestPath(rel(file))) continue;
     const code = getCode(file);
-    if (!code || !/@Enable(?:Global)?MethodSecurity\b/.test(code)) continue;
-    for (const m of code.matchAll(/@Enable(Global)?MethodSecurity\b(\s*\(([^)]*)\))?/g)) {
+    if (!code || !/@Enable(?:Global|Reactive)?MethodSecurity\b/.test(code)) continue;
+    for (const m of code.matchAll(/@Enable(Global|Reactive)?MethodSecurity\b(\s*\(([^)]*)\))?/g)) {
       const args = m[3] || '';
-      out.declared = true;
-      if (m[1]) {
-        if (/prePostEnabled\s*=\s*true/.test(args)) out.prePost = true;
-      } else if (!/prePostEnabled\s*=\s*false/.test(args)) out.prePost = true;
-      if (/securedEnabled\s*=\s*true/.test(args)) out.secured = true;
-      if (/jsr250Enabled\s*=\s*true/.test(args)) out.jsr250 = true;
+      const on = (key) => new RegExp(`${key}\\s*=\\s*true`).test(args);
+      out.push({ file: rel(file), prePost: m[1] === 'Global' ? on('prePostEnabled') : !/prePostEnabled\s*=\s*false/.test(args), secured: on('securedEnabled'), jsr250: on('jsr250Enabled') });
     }
   }
   return out;
+}
+
+/** The switches that are on for a file: those of its own module, and of modules that run together with it. */
+export function methodSecurityFor(project, relPath) {
+  const modules = project.springModuleDirs;
+  const own = projectDirOf(relPath, modules);
+  const together = (m) => m === own || springDependencies(project, own).includes(m) || springDependencies(project, m).includes(own) ||
+    modules.some(h => { const all = springDependencies(project, h); return all.includes(m) && all.includes(own); });
+  const here = project.methodSecurity.filter(x => modules.length < 2 || together(projectDirOf(x.file, modules)));
+  return { prePost: here.some(x => x.prePost), secured: here.some(x => x.secured), jsr250: here.some(x => x.jsr250) };
 }
 
 /* ───────────────────────────── build ───────────────────────────── */
@@ -1334,7 +1214,6 @@ function compileExtraAuth(names) {
 export function buildProjectAuthContext(files = [], options = {}) {
   const extraAuth = compileExtraAuth(options.authIdentifiers);
   const isAuthName = (text) => AUTH_IDENT.test(text) || Boolean(extraAuth && extraAuth.test(text));
-  const express = collectExpressMounts(files, isAuthName);
   const pyDependencies = createPyDependencies(files, extraAuth);
   const ctx = {
     extraAuth,
@@ -1343,15 +1222,12 @@ export function buildProjectAuthContext(files = [], options = {}) {
     aspnetProjectDirs: [],
     csClasses: new Map(), // class name -> { base, authorize, allowAnonymous, file }
     springModuleDirs: [],
-    springChains: new Map(), // module dir -> [{ file, scope, scopeUnknown, permitAll, permitUnknown }]
-    springIgnoring: new Map(), // module dir -> { patterns, unknown }
+    springChains: new Map(), // module dir -> chains of springChains.js, in the order they are asked
+    springIgnoring: new Map(), // module dir -> [{ patterns, methods, unresolved, sometimes }]
     javaConstants: collectJavaConstants(files), // NAME and Class.NAME -> string value
-    methodSecurity: collectMethodSecurity(files), // which method-security annotations Spring will enforce
+    methodSecurity: collectMethodSecurity(files), // where method security is switched on: see methodSecurityFor()
     spring: null, // first chain found, kept for callers written against earlier versions
-    expressMountGuards: express.guards,
-    expressMountPrefixes: express.prefixes,
-    expressRouterVars: express.routerVars,
-    expressRateLimits: express.rateLimits,
+    expressRateLimits: collectExpressRateLimits(files),
     filesByRel: new Map(files.map(f => [rel(f), f])),
     pyDependencies,
     pyIncludes: collectPyIncludes(files, pyDependencies),
@@ -1368,6 +1244,7 @@ export function buildProjectAuthContext(files = [], options = {}) {
 
   ctx.springModuleDirs = [...new Set(files.filter(f => /(?:^|\/)(?:pom\.xml|build\.gradle(?:\.kts)?)$/.test(rel(f))).map(f => dirOf(rel(f))))];
 
+  let csPolicies = null;
   for (const file of files) {
     const relPath = rel(file);
 
@@ -1376,19 +1253,20 @@ export function buildProjectAuthContext(files = [], options = {}) {
       const code = getCode(file);
       let info = skeleton ? analyseNextMiddleware(code, skeleton, extraAuth) : null;
       let source = relPath;
+      let judged = [file, null];
       if (!info && skeleton) {
         // export async function middleware(req) { return await updateSession(req) } — follow the imported helper
         const delegate = nextMiddlewareDelegate(relPath, code, skeleton, files);
         if (delegate) {
           const dInfo = analyseNextMiddleware(getCode(delegate), getSkeleton(delegate), extraAuth);
-          if (dInfo) { info = dInfo; source = `${relPath} → ${rel(delegate)}`; }
+          if (dInfo) { judged = [delegate, skeleton.match(/\breturn\s+(?:await\s+)?([A-Za-z_$][\w$]*)\s*\(\s*(?:req|request)\b/)?.[1]]; info = dInfo; source = `${relPath} → ${rel(delegate)}`; }
         }
       }
       if (info) {
         const dir = dirOf(relPath).replace(/(?:^|\/)src$/, '');
         ctx.nextMiddlewares.push({
           file: source, baseDir: dir, inSrc: /(?:^|\/)src\/[^/]+$/.test(relPath),
-          entries: parseNextMatcherEntries(code, skeleton), ...info
+          entries: parseNextMatcherEntries(code, skeleton), ...info, wayOn: nextWayOn(...judged, info.aboutPath, ctx)
         });
       }
     }
@@ -1397,8 +1275,12 @@ export function buildProjectAuthContext(files = [], options = {}) {
       const skeleton = getSkeleton(file);
       if (!skeleton) continue;
       const info = aspnetFor(relPath);
-      if (/\bFallbackPolicy\s*=[^;]*?RequireAuthenticatedUser|\bSetFallbackPolicy\s*\([^;]*?RequireAuthenticatedUser/.test(skeleton)) info.fallback = relPath;
-      if (/MapControllers\s*\(\s*\)\s*\.RequireAuthorization\s*\(|new\s+AuthorizeFilter\s*\(/.test(skeleton)) info.controllers = relPath;
+      const everywhere = /FallbackPolicy|AuthorizeFilter|AuthorizeAttribute|MapControllers/.test(skeleton) ? globalPolicies(file, () => (csPolicies ||= policiesOf(files.filter(f => !isTestPath(rel(f)))))) : {};
+      if (everywhere.fallback === true) info.fallback = relPath;
+      else if (everywhere.fallback) info.maybe = relPath;
+      if (everywhere.controllers === true) info.controllers = relPath;
+      else if (everywhere.controllers) info.maybeControllers = relPath;
+      else if (/\bnew\s+AuthorizeFilter\s*\(/.test(skeleton)) info.partly = relPath;
       // orders.MapOrdersApiV1().RequireAuthorization(): every endpoint that method maps is protected,
       // but only when *every* call site is chained that way
       for (const m of skeleton.matchAll(/\.(Map\w+)\s*\(\s*\)/g)) {
@@ -1424,43 +1306,14 @@ export function buildProjectAuthContext(files = [], options = {}) {
         });
       }
     }
-
-    if ((file.ext === '.java' || file.ext === '.kt') && !isTestPath(relPath)) {
-      const skeleton = getSkeleton(file);
-      if (!skeleton || !/SecurityFilterChain|anyRequest|WebSecurityCustomizer|ignoring\s*\(/.test(skeleton)) continue;
-      const code = getCode(file);
-      const consts = stringConstants(code, ctx.javaConstants);
-      const module = projectDirOf(relPath, ctx.springModuleDirs.length ? ctx.springModuleDirs : [relPath.includes('/src/') ? relPath.slice(0, relPath.indexOf('/src/')) : '']);
-      const chains = [];
-      const bodies = [];
-      for (const m of skeleton.matchAll(/\bSecurityFilterChain\s+\w+\s*\([^)]*\)\s*(?:throws\s+[\w.,\s]+)?\{|\bfun\s+\w+\s*\([^)]*\)\s*:\s*SecurityFilterChain\s*\{/g)) {
-        const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
-        // @Order(1) on the @Bean method; beans without it come last (Ordered.LOWEST_PRECEDENCE)
-        const header = code.slice(Math.max(0, m.index - 300), m.index);
-        const ord = header.match(/@Order\s*\(\s*(-?\d+|Ordered\.HIGHEST_PRECEDENCE|Ordered\.LOWEST_PRECEDENCE)[^)]*\)\s*(?:@\w+(?:\([^)]*\))?\s*)*(?:public\s+|protected\s+|private\s+)?$/);
-        const order = !ord ? Number.MAX_SAFE_INTEGER : /HIGHEST/.test(ord[1]) ? Number.MIN_SAFE_INTEGER : /LOWEST/.test(ord[1]) ? Number.MAX_SAFE_INTEGER : Number(ord[1]);
-        bodies.push([o, c + 1, order]);
-      }
-      if (bodies.length === 0 && /anyRequest\s*\(/.test(skeleton)) bodies.push([0, skeleton.length, Number.MAX_SAFE_INTEGER]);
-      bodies.forEach(([s0, e0, order], idx) => {
-        const chain = parseSpringChain(code.slice(s0, e0), skeleton.slice(s0, e0), consts);
-        chains.push({ file: relPath, order, seq: idx, ...chain });
-      });
-      if (chains.length) {
-        if (!ctx.springChains.has(module)) ctx.springChains.set(module, []);
-        ctx.springChains.get(module).push(...chains);
-        if (!ctx.spring) ctx.spring = { file: relPath, permitAll: chains[0].rules.filter(r => r.action === 'permit').flatMap(r => r.patterns) };
-      }
-      for (const m of skeleton.matchAll(/\bignoring\s*\(\s*\)\s*\.\s*(?:requestMatchers|antMatchers|mvcMatchers)\s*\(/g)) {
-        const [o, c] = balancedRange(skeleton, m.index + m[0].length - 1);
-        const { patterns, unresolved } = matcherArgs(code.slice(o + 1, c), consts);
-        if (!ctx.springIgnoring.has(module)) ctx.springIgnoring.set(module, { patterns: [], unknown: false });
-        const ig = ctx.springIgnoring.get(module);
-        ig.patterns.push(...patterns);
-        if (unresolved) ig.unknown = true;
-      }
-    }
   }
+
+  const springModuleOf = (relPath) => projectDirOf(relPath, ctx.springModuleDirs.length ? ctx.springModuleDirs : [relPath.includes('/src/') ? relPath.slice(0, relPath.indexOf('/src/')) : '']);
+  const spring = readSpringChains(files, rel, ctx.javaConstants);
+  for (const [found, into] of [[spring.chains, ctx.springChains], [spring.ignoring, ctx.springIgnoring]]) {
+    for (const x of found) { const module = springModuleOf(x.file); if (!into.has(module)) into.set(module, []); into.get(module).push(x); }
+  }
+  if (spring.chains.length) ctx.spring = { file: spring.chains[0].file, permitAll: spring.chains[0].rules.filter(r => r.action === 'permit').flatMap(r => r.patterns) };
 
   for (const info of ctx.aspnet.values()) {
     for (const [name, sites] of info.extensionSites) if (sites.length && sites.every(Boolean)) info.authorizedExtensions.add(name);
@@ -1520,32 +1373,102 @@ export function springGuardFor(project, route, relPath = '', method = null) {
   const module = modules ? projectDirOf(relPath, modules) : (relPath.includes('/src/') ? relPath.slice(0, relPath.indexOf('/src/')) : '');
   let chains = project.springChains?.get(module);
   if (!chains && !relPath && project.springChains?.size) chains = [...project.springChains.values()][0];
+  // An application without a chain of its own runs with the one of a module it depends on
+  let ignoredIn = module;
+  if (!chains?.length && modules) {
+    const from = springDependencies(project, module).find(m => project.springChains?.get(m)?.length);
+    if (from !== undefined) { chains = project.springChains.get(from); ignoredIn = from; }
+  }
   if (!chains || chains.length === 0) return null;
 
-  const ignoring = project.springIgnoring?.get(module);
-  if (ignoring?.patterns.some(p => antMatches(p, route))) return null;
   const unknown = (chain, why) => ({ state: 'unknown', evidence: `SecurityFilterChain ${why} (${chain.file})` });
-  for (const chain of chains) {
-    if (chain.scope && !chain.scope.some(p => antMatches(p, route))) {
-      if (chain.scopeUnknown) return unknown(chain, 'with a security matcher that could not be read');
-      continue;
-    }
-    if (ignoring?.unknown) return unknown(chain, 'ignoring() uses values that could not be resolved');
+  const forMethod = (x) => !x.methods || method === null || method === 'ANY' || x.methods.includes(method);
+  const ignoring = project.springIgnoring?.get(ignoredIn) || [];
+  const ignored = ignoring.find(x => forMethod(x) && x.patterns.some(p => antMatches(p, route)));
+  if (ignored) return ignored.sometimes ? unknown(ignored, 'is not asked for this path under some condition: ignoring()') : null;
+  /** { state } of the rules of a chain: 'protected', 'open' or 'unknown', with evidence. */
+  const decided = (chain) => {
+    const maybe = []; // what rules said that are only there under a condition
+    const settle = (action, evidence) => (action === 'unsure' ? unknown(chain, 'has a rule for this path that is not only about who is calling')
+      : maybe.some(x => x !== action) ? unknown(chain, 'has rules for this path that depend on a condition')
+      : action === 'auth' ? { state: 'protected', evidence } : { state: 'open' });
+    const byRule = `SecurityFilterChain requires auth for this path (${chain.file})`;
     for (const rule of chain.rules) {
       if (rule.methods && method !== null) {
         if (method === 'ANY') return unknown(chain, 'has rules for specific HTTP methods and this mapping accepts any method');
         if (!rule.methods.includes(method)) continue;
       }
-      if (rule.patterns.some(p => antMatches(p, route))) {
-        return rule.action === 'auth' ? { state: 'protected', evidence: `SecurityFilterChain requires auth for this path (${chain.file})` } : null;
-      }
-      if (rule.unresolved) return unknown(chain, 'rule uses values that could not be resolved');
+      const listed = rule.setting ? listFromSettings(project, module, rule.setting) : null;
+      if ((listed || rule.patterns).some(p => antMatches(p, route))) {
+        if (!rule.sometimes) return settle(rule.action, byRule);
+        maybe.push(rule.action);
+      } else if (rule.unresolved && !listed) return unknown(chain, 'rule uses values that could not be resolved');
     }
-    if (chain.anyAction === 'auth') return { state: 'protected', evidence: `SecurityFilterChain anyRequest().authenticated() (${chain.file})` };
-    if (chain.anyAction === 'permit' || !chain.hasRules) return null;
-    return unknown(chain, 'has no rule for this path');
+    if (chain.anyAction) return settle(chain.anyAction, `SecurityFilterChain anyRequest().authenticated() (${chain.file})`);
+    if (maybe.length > 1) return settle(maybe[0], byRule);
+    return chain.hasRules ? unknown(chain, 'has no rule for this path') : { state: 'open' };
+  };
+  let first = null; // the answer of a chain that is not always there, or whose place among the others is not known
+  for (const chain of chains) {
+    const fits = chain.scope && chain.scope.filter(s => forMethod(s) && (s.methods && !s.patterns.length || s.patterns.some(p => antMatches(p, route))));
+    if (fits && !fits.length) {
+      if (chain.scopeUnknown) return unknown(chain, 'with a security matcher that could not be read');
+      continue;
+    }
+    if (method === 'ANY' && fits?.every(s => s.methods)) return unknown(chain, 'is for specific HTTP methods and this mapping accepts any method');
+    if (ignoring.some(x => x.unresolved)) return unknown(chain, 'ignoring() uses values that could not be resolved');
+    const answer = decided(chain);
+    if (first && first.state !== answer.state) return unknown(chain, 'is one of several for this path, and which one applies depends on a condition');
+    first ||= answer;
+    if (!chain.sometimes && chain.orderKnown) break;
   }
-  return null;
+  return !first || first.state === 'open' ? null : first;
+}
+
+const springMemo = new WeakMap();
+const springFacts = (project) => {
+  if (!springMemo.has(project)) springMemo.set(project, { deps: new Map(), settings: new Map(), prefixes: null });
+  return springMemo.get(project);
+};
+
+/** The modules of the project a module depends on, by its pom.xml or build.gradle, nearest first. */
+function springDependencies(project, module) {
+  const { deps } = springFacts(project);
+  if (deps.has(module)) return deps.get(module);
+  const direct = (m) => {
+    const build = ['pom.xml', 'build.gradle', 'build.gradle.kts'].map(n => project.filesByRel.get(m ? `${m}/${n}` : n)).find(Boolean);
+    const text = build ? String(readText(build) || '').replace(/<!--[\s\S]*?-->/g, '') : '';
+    const names = new Set([...text.replace(/<parent>[\s\S]*?<\/parent>/, '').matchAll(/<dependency>[\s\S]*?<artifactId>\s*([\w.-]+)\s*<\/artifactId>/g)].map(x => x[1]));
+    for (const x of text.matchAll(/\bproject\s*\(\s*(?:path\s*[:=]\s*)?['"]:?([\w:.-]+)['"]/g)) names.add(x[1].split(':').pop());
+    return project.springModuleDirs.filter(d => d !== m && d && names.has(d.split('/').pop()));
+  };
+  const out = [];
+  for (let next = [module]; next.length && out.length < 50;) {
+    next = next.flatMap(direct).filter(d => d !== module && !out.includes(d));
+    out.push(...new Set(next));
+  }
+  deps.set(module, out);
+  return out;
+}
+
+/** The list a @ConfigurationProperties class takes from application.yml of a module, or null. */
+function listFromSettings(project, module, { type, field }) {
+  const facts = springFacts(project);
+  if (!facts.prefixes) {
+    facts.prefixes = new Map();
+    for (const f of project.filesByRel.values()) {
+      if (f.ext !== '.java' && f.ext !== '.kt') continue;
+      const code = getCode(f) || '';
+      for (const m of code.matchAll(/@ConfigurationProperties\s*\(\s*(?:(?:prefix|value)\s*=\s*)?"([^"]+)"\s*\)[^{;]*?\bclass\s+(\w+)/g)) facts.prefixes.set(m[2], m[1]);
+    }
+  }
+  const prefix = facts.prefixes.get(type);
+  if (!prefix) return null;
+  if (!facts.settings.has(module)) {
+    facts.settings.set(module, springSettings([...project.filesByRel.values()].filter(f => /^(?:application|bootstrap)\.(?:ya?ml|properties)$/.test(rel(f).split('/').pop()) && projectDirOf(rel(f), project.springModuleDirs || []) === module && !isTestPath(rel(f)))));
+  }
+  const value = facts.settings.get(module).get(relaxed(`${prefix}.${field}`));
+  return value === undefined ? null : Array.isArray(value) ? value : String(value).split(/\s*,\s*/);
 }
 
 /** URL a Next.js route answers on: route groups such as (shop) are not part of it. */
@@ -1585,6 +1508,10 @@ export function findNextMiddlewareGuard(project, relPath, routeUrl) {
     }
     if (mw.unclassified && !(mw.gates || []).some(coversTest)) {
       unknown = unknown || { file: mw.file, state: 'unknown', reason: 'middleware has path conditions that could not be read' };
+      continue;
+    }
+    if (mw.wayOn) {
+      unknown = unknown || { file: mw.file, state: 'unknown', reason: `line ${mw.wayOn} lets a request go on without a caller being known` };
       continue;
     }
     return { file: mw.file, state: 'protected' };

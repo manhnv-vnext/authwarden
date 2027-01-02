@@ -109,7 +109,7 @@ test('Express routes on a custom-named express.Router() variable are inventoried
       'api.use(requireAuth);',
       "api.delete('/admin/items/:id', (req, res) => res.end());"
     ),
-    'routes/auth.js': L('exports.requireAuth = (req, res, next) => next();'),
+    'routes/auth.js': L('exports.requireAuth = (req, res, next) => { if (!req.user) return res.status(401).end(); next(); };'),
     'server.js': L(
       "const fastify = require('fastify');",
       'const server = fastify();',
@@ -135,7 +135,7 @@ test('router.route(p).all(auth) protects the verbs chained after it', async () =
       "router.route('/admin/open').get((req, res) => res.end()).all(requireAuth).post((req, res) => res.end());",
       'module.exports = router;'
     ),
-    'routes/auth.js': L('exports.requireAuth = (req, res, next) => next();')
+    'routes/auth.js': L('exports.requireAuth = (req, res, next) => (req.user ? next() : res.status(401).end());')
   });
   assert.equal(route(r, 'GET', '/admin/users/:id')?.auth, 'protected');
   assert.equal(route(r, 'DELETE', '/admin/users/:id')?.auth, 'protected');

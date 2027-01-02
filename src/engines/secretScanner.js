@@ -91,7 +91,7 @@ export const SECRET_RULES = [
   }
 ];
 
-const APP_SECRET_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.py']);
+const APP_SECRET_EXTS = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts', '.py']);
 const APP_SECRET_PATTERNS = [
   // process.env.JWT_SECRET || 'superSecret'
   { fallback: true, regex: /\bprocess\.env\.\w*(?:SECRET|PASSWORD|PASSWD|TOKEN|API_?KEY|PRIVATE_?KEY)\w*\s*(?:\|\||\?\?)\s*(['"`])([^'"`\n]{4,})\1/gi },
@@ -258,7 +258,9 @@ export function scanSecrets(file, options = {}) {
 
   for (const rule of SECRET_RULES) {
     let match;
-    const regex = new RegExp(rule.regex);
+    // The same object for every file: thousands of new ones a second make V8 throw compiled expressions away
+    const regex = rule.regex;
+    regex.lastIndex = 0;
     while ((match = regex.exec(content)) !== null) {
       let secretValue = match[0];
       
@@ -337,7 +339,8 @@ export function scanSecrets(file, options = {}) {
   // an environment lookup. Short and low-entropy by nature, so the generic rule cannot see it.
   if (APP_SECRET_EXTS.has(file.ext) && !isTestSource(file.relative) && !/(?:^|\/)test_[^/]*\.py$|_test\.py$/i.test(file.relative.replace(/\\/g, '/'))) {
     for (const { regex: source, fallback } of APP_SECRET_PATTERNS) {
-      const regex = new RegExp(source);
+      const regex = source;
+      regex.lastIndex = 0;
       let match;
       while ((match = regex.exec(content)) !== null) {
         const value = match[2];

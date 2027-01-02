@@ -1,0 +1,618 @@
+[
+  {
+    "name": "Convex: a mutation that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "convex/orders.ts": [
+        "import { v } from 'convex/values'",
+        "import { mutation, internalMutation } from './_generated/server'",
+        "",
+        "export const add = mutation({",
+        "  args: { title: v.string() },",
+        "  handler: async (ctx, args) => {",
+        "    return await ctx.db.insert('orders', { title: args.title })",
+        "  },",
+        "})"
+      ]
+    },
+    "result": [
+      "MUTATION orders.add unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Convex: the identity is asked for",
+    "want": "protected",
+    "files": {
+      "convex/orders.ts": [
+        "import { v } from 'convex/values'",
+        "import { mutation, internalMutation } from './_generated/server'",
+        "",
+        "export const add = mutation({",
+        "  args: { title: v.string() },",
+        "  handler: async (ctx, args) => {",
+        "    const identity = await ctx.auth.getUserIdentity()",
+        "    if (identity === null) throw new Error('Not signed in')",
+        "    return await ctx.db.insert('orders', { title: args.title })",
+        "  },",
+        "})"
+      ]
+    },
+    "result": [
+      "MUTATION orders.add protected"
+    ]
+  },
+  {
+    "name": "Convex: the identity is read and not asked for",
+    "want": "unprotected",
+    "files": {
+      "convex/orders.ts": [
+        "import { v } from 'convex/values'",
+        "import { mutation, internalMutation } from './_generated/server'",
+        "",
+        "export const add = mutation({",
+        "  args: { title: v.string() },",
+        "  handler: async (ctx, args) => {",
+        "    const identity = await ctx.auth.getUserIdentity()",
+        "    console.log(identity?.subject)",
+        "    return await ctx.db.insert('orders', { title: args.title })",
+        "  },",
+        "})"
+      ]
+    },
+    "result": [
+      "MUTATION orders.add unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Convex: getAuthUserId of Convex Auth",
+    "want": "protected",
+    "files": {
+      "convex/orders.ts": [
+        "import { v } from 'convex/values'",
+        "import { getAuthUserId } from '@convex-dev/auth/server'",
+        "import { mutation, internalMutation } from './_generated/server'",
+        "",
+        "export const add = mutation({",
+        "  args: { title: v.string() },",
+        "  handler: async (ctx, args) => {",
+        "    const userId = await getAuthUserId(ctx)",
+        "    if (!userId) throw new Error('Not signed in')",
+        "    return await ctx.db.insert('orders', { title: args.title })",
+        "  },",
+        "})"
+      ]
+    },
+    "result": [
+      "MUTATION orders.add protected"
+    ]
+  },
+  {
+    "name": "Convex: a helper that throws",
+    "want": "protected",
+    "files": {
+      "convex/orders.ts": [
+        "import { v } from 'convex/values'",
+        "import { requireUser } from './users'",
+        "import { mutation, internalMutation } from './_generated/server'",
+        "",
+        "export const add = mutation({",
+        "  args: { title: v.string() },",
+        "  handler: async (ctx, args) => {",
+        "    const user = await requireUser(ctx)",
+        "    return await ctx.db.insert('orders', { title: args.title })",
+        "  },",
+        "})"
+      ],
+      "convex/users.ts": [
+        "export async function requireUser(ctx) {",
+        "  const identity = await ctx.auth.getUserIdentity()",
+        "  if (!identity) throw new Error('Not signed in')",
+        "  return identity",
+        "}"
+      ]
+    },
+    "result": [
+      "MUTATION orders.add protected"
+    ]
+  },
+  {
+    "name": "Convex: the caller says who they are",
+    "want": "unprotected",
+    "files": {
+      "convex/orders.ts": [
+        "import { v } from 'convex/values'",
+        "import { mutation, internalMutation } from './_generated/server'",
+        "",
+        "export const add = mutation({",
+        "  args: { title: v.string() },",
+        "  handler: async (ctx, args) => {",
+        "    const user = await ctx.db.query('users').withIndex('by_ext', (q) => q.eq('ext', args.userId)).first()",
+        "    if (!user) return null",
+        "    return await ctx.db.insert('orders', { title: args.title })",
+        "  },",
+        "})"
+      ]
+    },
+    "result": [
+      "MUTATION orders.add unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Convex: a mutation that only functions can call",
+    "want": "protected",
+    "files": {
+      "convex/orders.ts": [
+        "import { v } from 'convex/values'",
+        "import { query, internalMutation } from './_generated/server'",
+        "",
+        "export const add = internalMutation({",
+        "  args: { title: v.string() },",
+        "  handler: async (ctx, args) => {",
+        "    return await ctx.db.insert('orders', { title: args.title })",
+        "  },",
+        "})",
+        "",
+        "export const mine = query({",
+        "  args: {},",
+        "  handler: async (ctx) => {",
+        "    const identity = await ctx.auth.getUserIdentity()",
+        "    if (!identity) return []",
+        "    return await ctx.db.query('orders').withIndex('by_user', (q) => q.eq('user', identity.subject)).collect()",
+        "  },",
+        "})"
+      ]
+    },
+    "result": [
+      "QUERY orders.mine protected"
+    ]
+  },
+  {
+    "name": "Convex: a mutation built on one that asks for the identity",
+    "want": "protected",
+    "files": {
+      "convex/functions.ts": [
+        "import { customMutation, customCtx } from 'convex-helpers/server/customFunctions'",
+        "import { mutation } from './_generated/server'",
+        "",
+        "export const authedMutation = customMutation(mutation, customCtx(async (ctx) => {",
+        "  const identity = await ctx.auth.getUserIdentity()",
+        "  if (!identity) throw new Error('Not signed in')",
+        "  return { identity }",
+        "}))"
+      ],
+      "convex/orders.ts": [
+        "import { v } from 'convex/values'",
+        "import { authedMutation } from './functions'",
+        "",
+        "export const add = authedMutation({",
+        "  args: { title: v.string() },",
+        "  handler: async (ctx, args) => {",
+        "    return await ctx.db.insert('orders', { title: args.title })",
+        "  },",
+        "})"
+      ]
+    },
+    "result": [
+      "MUTATION orders.add protected"
+    ]
+  },
+  {
+    "name": "Convex: a mutation built on one that only logs",
+    "want": "unprotected",
+    "files": {
+      "convex/functions.ts": [
+        "import { customMutation } from 'convex-helpers/server/customFunctions'",
+        "import { mutation } from './_generated/server'",
+        "",
+        "export const loggedMutation = customMutation(mutation, {",
+        "  args: {},",
+        "  input: async (ctx, args) => {",
+        "    console.log('mutation')",
+        "    return { ctx: {}, args: {} }",
+        "  },",
+        "})"
+      ],
+      "convex/orders.ts": [
+        "import { v } from 'convex/values'",
+        "import { loggedMutation } from './functions'",
+        "",
+        "export const add = loggedMutation({",
+        "  args: { title: v.string() },",
+        "  handler: async (ctx, args) => {",
+        "    return await ctx.db.insert('orders', { title: args.title })",
+        "  },",
+        "})"
+      ]
+    },
+    "result": [
+      "MUTATION orders.add unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Convex: an HTTP action",
+    "want": "unprotected",
+    "files": {
+      "convex/http.ts": [
+        "import { httpRouter } from 'convex/server'",
+        "import { httpAction } from './_generated/server'",
+        "import { api } from './_generated/api'",
+        "",
+        "const http = httpRouter()",
+        "http.route({",
+        "  path: '/orders',",
+        "  method: 'POST',",
+        "  handler: httpAction(async (ctx, request) => {",
+        "    await ctx.runMutation(api.orders.add, await request.json())",
+        "    return new Response(null, { status: 200 })",
+        "  }),",
+        "})",
+        "",
+        "export default http"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Firebase Functions: a callable that checks nobody",
+    "want": "unprotected",
+    "files": {
+      "functions/src/index.ts": [
+        "import { getFirestore } from 'firebase-admin/firestore'",
+        "import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https'",
+        "",
+        "export const addOrder = onCall(async (request) => {",
+        "  return getFirestore().collection('orders').add({ title: request.data.title })",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /addOrder unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Firebase Functions: a callable that asks for request.auth",
+    "want": "protected",
+    "files": {
+      "functions/src/index.ts": [
+        "import { getFirestore } from 'firebase-admin/firestore'",
+        "import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https'",
+        "",
+        "export const addOrder = onCall({ region: 'asia-northeast1' }, async (request) => {",
+        "  if (!request.auth) {",
+        "    throw new HttpsError('unauthenticated', 'Sign in first')",
+        "  }",
+        "  return getFirestore().collection('orders').add({ title: request.data.title })",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /addOrder protected"
+    ]
+  },
+  {
+    "name": "Firebase Functions: a callable that asks for the uid",
+    "want": "protected",
+    "files": {
+      "functions/src/index.ts": [
+        "import { getFirestore } from 'firebase-admin/firestore'",
+        "import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https'",
+        "",
+        "export const addOrder = onCall(async (request) => {",
+        "  const uid = request.auth?.uid",
+        "  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first')",
+        "  return getFirestore().collection('orders').add({ title: request.data.title })",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /addOrder protected"
+    ]
+  },
+  {
+    "name": "Firebase Functions: a callable that only reads the uid",
+    "want": "unprotected",
+    "files": {
+      "functions/src/index.ts": [
+        "import { getFirestore } from 'firebase-admin/firestore'",
+        "import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https'",
+        "",
+        "export const addOrder = onCall(async (request) => {",
+        "  const uid = request.auth?.uid",
+        "  console.log(uid)",
+        "  return getFirestore().collection('orders').add({ title: request.data.title })",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /addOrder unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Firebase Functions: a callable of the first generation",
+    "want": "protected",
+    "files": {
+      "functions/src/index.ts": [
+        "const functions = require('firebase-functions')",
+        "const admin = require('firebase-admin')",
+        "",
+        "exports.addOrder = functions.region('us-east1').https.onCall(async (data, context) => {",
+        "  if (!(context.auth && context.auth.uid)) {",
+        "    throw new functions.https.HttpsError('permission-denied', 'Sign in first')",
+        "  }",
+        "  return admin.firestore().collection('orders').add({ title: data.title })",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /addOrder protected"
+    ]
+  },
+  {
+    "name": "Firebase Functions: a request without a check",
+    "want": "unprotected",
+    "files": {
+      "functions/src/index.ts": [
+        "const functions = require('firebase-functions')",
+        "const admin = require('firebase-admin')",
+        "",
+        "exports.addOrder = functions.https.onRequest(async (req, res) => {",
+        "  if (req.method !== 'POST') return res.status(405).end()",
+        "  await admin.firestore().collection('orders').add({ title: req.body.title })",
+        "  res.json({ ok: true })",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /addOrder unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Firebase Functions: a request whose ID token is verified",
+    "want": "protected",
+    "files": {
+      "functions/src/index.ts": [
+        "const functions = require('firebase-functions')",
+        "const admin = require('firebase-admin')",
+        "",
+        "exports.addOrder = functions.https.onRequest(async (req, res) => {",
+        "  if (req.method !== 'POST') return res.status(405).end()",
+        "  const token = (req.headers.authorization || '').replace('Bearer ', '')",
+        "  let user",
+        "  try {",
+        "    user = await admin.auth().verifyIdToken(token)",
+        "  } catch (err) {",
+        "    return res.status(401).json({ error: 'Unauthorized' })",
+        "  }",
+        "  await admin.firestore().collection('orders').add({ title: req.body.title, uid: user.uid })",
+        "  res.json({ ok: true })",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /addOrder protected"
+    ]
+  },
+  {
+    "name": "Firebase Functions: a request that only Google Cloud accounts can make",
+    "want": "protected",
+    "files": {
+      "functions/src/index.ts": [
+        "import { getFirestore } from 'firebase-admin/firestore'",
+        "import { HttpsError, onCall, onRequest } from 'firebase-functions/v2/https'",
+        "",
+        "export const addOrder = onRequest({ invoker: 'private' }, async (req, res) => {",
+        "  await getFirestore().collection('orders').add({ title: req.body.title })",
+        "  res.json({ ok: true })",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /addOrder protected"
+    ]
+  },
+  {
+    "name": "Supabase Edge Functions: no check, and the gateway asks for nothing",
+    "want": "unprotected",
+    "files": {
+      "supabase/functions/add-order/index.ts": [
+        "import { createClient } from 'npm:@supabase/supabase-js@2'",
+        "",
+        "const cors = { 'Access-Control-Allow-Origin': '*' }",
+        "",
+        "Deno.serve(async (req) => {",
+        "  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })",
+        "  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)",
+        "  const { title } = await req.json()",
+        "  await admin.from('orders').insert({ title })",
+        "  return new Response(JSON.stringify({ ok: true }), { headers: cors })",
+        "})"
+      ],
+      "supabase/config.toml": [
+        "project_id = \"shop\"",
+        "",
+        "[functions.add-order]",
+        "verify_jwt = false"
+      ]
+    },
+    "result": [
+      "POST /functions/v1/add-order unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Supabase Edge Functions: no check, the gateway takes the public key",
+    "want": "unknown",
+    "files": {
+      "supabase/functions/add-order/index.ts": [
+        "import { createClient } from 'npm:@supabase/supabase-js@2'",
+        "",
+        "const cors = { 'Access-Control-Allow-Origin': '*' }",
+        "",
+        "Deno.serve(async (req) => {",
+        "  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })",
+        "  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)",
+        "  const { title } = await req.json()",
+        "  await admin.from('orders').insert({ title })",
+        "  return new Response(JSON.stringify({ ok: true }), { headers: cors })",
+        "})"
+      ]
+    },
+    "result": [
+      "POST /functions/v1/add-order unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Supabase Edge Functions: the user is asked for",
+    "want": "protected",
+    "files": {
+      "supabase/functions/add-order/index.ts": [
+        "import { createClient } from 'npm:@supabase/supabase-js@2'",
+        "",
+        "const cors = { 'Access-Control-Allow-Origin': '*' }",
+        "",
+        "Deno.serve(async (req) => {",
+        "  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })",
+        "  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)",
+        "  const token = req.headers.get('Authorization')?.replace('Bearer ', '')",
+        "  const { data: { user }, error } = await admin.auth.getUser(token)",
+        "  if (error || !user) return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: cors })",
+        "  const { title } = await req.json()",
+        "  await admin.from('orders').insert({ title })",
+        "  return new Response(JSON.stringify({ ok: true }), { headers: cors })",
+        "})"
+      ],
+      "supabase/config.toml": [
+        "project_id = \"shop\"",
+        "",
+        "[functions.add-order]",
+        "verify_jwt = false"
+      ]
+    },
+    "result": [
+      "POST /functions/v1/add-order protected"
+    ]
+  },
+  {
+    "name": "Supabase Edge Functions: the user is asked for only when a token was sent",
+    "want": "not protected",
+    "files": {
+      "supabase/functions/add-order/index.ts": [
+        "import { createClient } from 'npm:@supabase/supabase-js@2'",
+        "",
+        "const cors = { 'Access-Control-Allow-Origin': '*' }",
+        "",
+        "Deno.serve(async (req) => {",
+        "  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })",
+        "  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)",
+        "  if (req.headers.has('Authorization')) {",
+        "    const token = req.headers.get('Authorization')?.replace('Bearer ', '')",
+        "    const { data: { user }, error } = await admin.auth.getUser(token)",
+        "    if (error || !user) return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: cors })",
+        "  }",
+        "  const { title } = await req.json()",
+        "  await admin.from('orders').insert({ title })",
+        "  return new Response(JSON.stringify({ ok: true }), { headers: cors })",
+        "})"
+      ],
+      "supabase/config.toml": [
+        "project_id = \"shop\"",
+        "",
+        "[functions.add-order]",
+        "verify_jwt = false"
+      ]
+    },
+    "result": [
+      "POST /functions/v1/add-order unknown",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Supabase Edge Functions: serve() of the standard library",
+    "want": "unprotected",
+    "files": {
+      "supabase/functions/add-order/index.ts": [
+        "import { createClient } from 'npm:@supabase/supabase-js@2'",
+        "",
+        "const cors = { 'Access-Control-Allow-Origin': '*' }",
+        "",
+        "import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'",
+        "",
+        "serve(async (req) => {",
+        "  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)",
+        "  const { title } = await req.json()",
+        "  await admin.from('orders').insert({ title })",
+        "  return new Response(JSON.stringify({ ok: true }), { headers: cors })",
+        "})"
+      ],
+      "supabase/config.toml": [
+        "project_id = \"shop\"",
+        "",
+        "[functions.add-order]",
+        "verify_jwt = false"
+      ]
+    },
+    "result": [
+      "POST /functions/v1/add-order unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Supabase Edge Functions: a wrapper that gives the handler the user",
+    "want": "protected",
+    "files": {
+      "supabase/functions/add-order/index.ts": [
+        "import { createClient } from 'npm:@supabase/supabase-js@2'",
+        "",
+        "const cors = { 'Access-Control-Allow-Origin': '*' }",
+        "",
+        "import { userHandler } from '../_shared/auth.ts'",
+        "",
+        "Deno.serve(userHandler(async (req, { user }) => {",
+        "  const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)",
+        "  const { title } = await req.json()",
+        "  await admin.from('orders').insert({ title })",
+        "  return new Response(JSON.stringify({ ok: true }), { headers: cors })",
+        "}))"
+      ],
+      "supabase/functions/_shared/auth.ts": [
+        "export async function requireUser(req: Request) {",
+        "  const client = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!)",
+        "  const { data: { user }, error } = await client.auth.getUser(req.headers.get('authorization')?.slice(7))",
+        "  if (error || !user) throw new HttpError(401, 'Invalid session')",
+        "  return { user }",
+        "}",
+        "",
+        "export function postHandler(handler: (req: Request) => Promise<Response>) {",
+        "  return async (req: Request): Promise<Response> => {",
+        "    if (req.method !== 'POST') return new Response(null, { status: 405 })",
+        "    try { return await handler(req) } catch (error) { return new Response(null, { status: error.status ?? 500 }) }",
+        "  }",
+        "}",
+        "",
+        "type SignedIn = Awaited<ReturnType<typeof requireUser>>",
+        "export const userHandler = (handler: (req: Request, session: SignedIn) => Promise<Response>) => postHandler(async req =>",
+        "  handler(req, await requireUser(req)))"
+      ],
+      "supabase/config.toml": [
+        "project_id = \"shop\"",
+        "",
+        "[functions.add-order]",
+        "verify_jwt = false"
+      ]
+    },
+    "result": [
+      "POST /functions/v1/add-order protected"
+    ]
+  }
+]

@@ -47,7 +47,14 @@ export function tokenize(src, locals = localsOf(src), from = 0, nested = false) 
     let level = 0;
     while (i < src.length) {
       const c = src[i];
-      if (c === '\\') { const n = src[i + 1]; s += n === 'n' ? '\n' : n === 't' ? '\t' : interpolated || n === close || n === '\\' ? n ?? '' : `\\${n}`; i += 2; continue; }
+      if (c === '\\') {
+        const n = src[i + 1];
+        const code = interpolated && /^(?:x([\da-f]{1,2})|u([\da-f]{4})|u\{([\da-f]+)\})/i.exec(src.slice(i + 1, i + 12));
+        if (code) { s += String.fromCodePoint(Math.min(parseInt(code[1] || code[2] || code[3], 16), 0x10ffff)); i += 1 + code[0].length; continue; }
+        s += n === 'n' ? '\n' : n === 't' ? '\t' : interpolated || n === close || n === '\\' ? n ?? '' : `\\${n}`;
+        i += 2;
+        continue;
+      }
       if (interpolated && c === '#' && src[i + 1] === '{') {
         const inner = tokenize(src, locals, i + 2, true);
         if (s) parts.push(s);
@@ -695,7 +702,7 @@ const keyOf = (name) => name.replace(/::/g, '/').replace(/_/g, '').toLowerCase()
  * class body in order, { e, conds }: before_action, include, ...
  */
 export function rubyProject(files) {
-  const rb = files.filter(f => f.ext === '.rb' && !isTestSource(relOf(f)) && !/(?:^|\/)(?:spec|test|db\/(?:migrate|post_migrate|fixtures))\//.test(relOf(f)));
+  const rb = files.filter(f => /^\.r[bu]$/.test(f.ext) && !isTestSource(relOf(f)) && !/(?:^|\/)(?:spec|test|db\/(?:migrate|post_migrate|fixtures))\//.test(relOf(f)));
   const byBase = new Map();
   for (const f of rb) {
     const key = keyOf(relOf(f).replace(/\.rb$/, ''));

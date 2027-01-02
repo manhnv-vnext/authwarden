@@ -60,10 +60,25 @@ export function scanRails(files, ctx) {
   };
   for (const f of drawers) seek(ruby.open(f).body, f);
 
+  /** config.api_path = '/api' in config/application.rb, or what config/environments/production.rb says instead */
+  const settings = new Map();
+  for (const file of ['config/application.rb', 'config/environments/production.rb']) {
+    const f = everything.filter(x => relOf(x) === file || relOf(x).endsWith(`/${file}`)).sort((a, b) => relOf(a).length - relOf(b).length)[0];
+    for (const m of f ? readText(f).matchAll(/^\s*config\.((?:x\.)?\w+(?:\.\w+)*)\s*=\s*(?:(["'])([^"'#]*)\2\s*(?:#.*)?$)?/gm) : []) settings.set(m[1], m[2] ? m[3] : undefined);
+  }
+  /** Rails.configuration.x.y or Rails.application.config.x.y: 'x.y', or null */
+  const settingAt = (e) => {
+    const path = [];
+    for (let x = e; x?.k === 'call'; x = x.obj) { path.unshift(x.name); if (x.obj?.k === 'const') { path.unshift(x.obj.v); break; } }
+    return (path.join('.').match(/^Rails\.(?:configuration|application\.config)\.(.+)$/) || [])[1] || null;
+  };
+  /** The name to put into a path for a part that only a running application knows: ENV['BASE'] -> :base */
+  const nameless = (e) => `:${((e?.k === 'idx' ? e.args?.[0]?.e?.v : e?.k === 'const' ? e.v : e?.args?.[0]?.e?.k === 'str' ? e.args[0].e.v : e?.name) || 'value').toString().replace(/\W+/g, '_').toLowerCase()}`;
+
   /** The plain value of an expression in a routes file: a string, a list, a Map, or undefined */
   const lit = (e, c) => {
     switch (e?.k) {
-      case 'str': case 'sym': return e.parts ? e.parts.map(p => (typeof p === 'string' ? p : lit(p, c) ?? '')).join('') : e.v;
+      case 'str': case 'sym': return e.parts ? e.parts.map(p => { const v = typeof p === 'string' ? p : lit(p, c); return v === undefined ? nameless(p) : v ?? ''; }).join('') : e.v;
       case 'num': return e.v;
       case 'nil': return null;
       case 'true': return true;
@@ -72,11 +87,21 @@ export function scanRails(files, ctx) {
       case 'hash': return new Map(e.items.map(a => [a.key ?? lit(a.keyE, c), lit(a.e, c)]));
       case 'call': {
         if (!e.obj && c.vars.has(e.name)) return c.vars.get(e.name);
-        if (e.obj && /^(?:to_s|to_sym|freeze)$/.test(e.name)) return lit(e.obj, c);
+        if (e.obj && /^(?:to_s|to_sym|freeze|to_a|dup|html_safe|strip|uniq|sort|compact)$/.test(e.name)) return lit(e.obj, c);
+        if (e.obj?.k === 'const' && e.obj.v === 'ENV' && e.name === 'fetch') return e.args[1] ? lit(e.args[1].e, c) : undefined;
+        if (e.obj && !e.args.length && /^(?:upcase|downcase|capitalize|pluralize|singularize|dasherize|underscore|keys|values)$/.test(e.name)) {
+          const v = lit(e.obj, c);
+          if (v instanceof Map) return /^(?:keys|values)$/.test(e.name) ? [...v[e.name]()] : undefined;
+          const change = { upcase: (s) => s.toUpperCase(), downcase: (s) => s.toLowerCase(), capitalize: (s) => s[0].toUpperCase() + s.slice(1).toLowerCase(), pluralize: plural, singularize: singular, dasherize: (s) => s.replace(/_/g, '-'), underscore: under }[e.name];
+          return typeof v === 'string' && v && change ? change(v) : undefined;
+        }
+        const setting = e.obj && settingAt(e);
+        if (setting) return settings.get(setting);
         const own = !e.obj && defs.get(e.name);
         return own && own.node.body.length === 1 ? lit(own.node.body[0], c) : undefined;
       }
       case 'const': {
+        if (c.vars.has(`::${e.v}`)) return c.vars.get(`::${e.v}`);
         const cls = c.file && ruby.open(c.file).body.find(n => n.k === 'assign' && n.l.k === 'const' && n.l.v === e.v);
         if (cls) return lit(cls.r, c);
         const parts = e.v.split('::');
@@ -84,7 +109,12 @@ export function scanRails(files, ctx) {
         const at = parts.length && ruby.classAt(parts.join('::'), c.file)?.consts.get(last);
         return at ? lit(at, c) : undefined;
       }
-      case 'bin': { if (e.op !== '+') return undefined; const [l, r] = [lit(e.l, c), lit(e.r, c)]; return Array.isArray(l) && Array.isArray(r) ? [...l, ...r] : typeof l === 'string' && typeof r === 'string' ? l + r : undefined; }
+      case 'range': { const [a, b] = [lit(e.l, c), lit(e.r, c)]; return Number.isInteger(a) && Number.isInteger(b) && b - a < 50 ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : undefined; }
+      case 'bin': {
+        // ENV['BASE'] || '/base'
+        if (e.op === '||' || e.op === 'or') { const v = lit(e.l, c); return v === undefined || v === null || v === false ? lit(e.r, c) : v; }
+        if (e.op !== '+') return undefined; const [l, r] = [lit(e.l, c), lit(e.r, c)]; return Array.isArray(l) && Array.isArray(r) ? [...l, ...r] : typeof l === 'string' && typeof r === 'string' ? l + r : typeof r === 'string' && l === undefined ? nameless(e.l) + r : typeof l === 'string' && r === undefined ? l + nameless(e.r) : undefined;
+      }
       default: return undefined;
     }
   };
@@ -146,9 +176,17 @@ export function scanRails(files, ctx) {
       if (target) { add({ app: target.k === 'const' ? target.v : 'the target' }); continue; }
       const action = names(lit(o.get('action'), c))[0];
       const plain = path.replace(/^\//, '');
+      // delete :destroy in a collection or member block: the path of the resource itself
+      if (!action && c.resource && !o.has('path') && /^(?:index|create|new|show|update|destroy)$/.test(path) && (on || c.level || c.resource.single)) {
+        const spot = on || c.level || 'member';
+        for (const m of methods) emit({ ...c, base: spot === 'new' ? `${c.resource.collection}/new` : c.resource[spot] }, n, m, '', { controller, action: path });
+        continue;
+      }
       if (action) add({ controller, action });
       else if (controller && !(plain.includes('/') && !c.resource && !c.controller)) add({ controller, action: plain.replace(/[-/]/g, '_') });
       else if (plain.includes('/')) add(to(c, plain.replace(/\/([^/]*)$/, '#$1')));
+      // get 'dashboard' in namespace :admin: AdminController
+      else if (c.module) add({ controller: c.module, action: plain.replace(/-/g, '_') });
     }
   };
 
@@ -172,7 +210,7 @@ export function scanRails(files, ctx) {
           if ((single && action === 'index') || (only && !only.includes(action)) || except.includes(action)) continue;
           emit({ ...c, base: collection }, n, method, single ? tail.replace('/:id', '') : tail.replace(':id', `:${param}`), { controller, action, implied: !only, other: single && !o.has('controller') ? to(c, `${name}#`).controller : null });
         }
-        const inner = { ...c, base: nested, controller, with: null, resource: { collection, member, nested } };
+        const inner = { ...c, base: nested, controller, with: null, resource: { collection, member, nested, single }, level: null };
         for (const x of names(lit(o.get('concerns'), c))) if (concerns.has(x)) walk(concerns.get(x).body, inner);
         if (n.block) walk(n.block.body, inner);
       }
@@ -192,8 +230,12 @@ export function scanRails(files, ctx) {
     c = constrained(c, o);
     const inner = { ...c, base: joinUrl(c.base, at), module: '', controller: null, resource: null, with: null };
     const engine = [...drawCalls].flatMap(([f, calls]) => calls.map(x => [f, x])).filter(([, x]) => x.obj.obj?.k === 'const' && (x.obj.obj.v === name || x.obj.obj.v.endsWith(`::${name}`)));
-    if (engine.length) { for (const [f, x] of engine) if (!drawn.has(x)) { drawn.add(x); walk(x.block.body, { ...inner, file: f, module: moduleOf(name, f) }); } return; }
+    // The same engine can be mounted at several places
+    if (engine.length) { for (const [f, x] of engine) if (!(c.engines || []).includes(x)) { drawn.add(x); walk(x.block.body, { ...inner, file: f, module: moduleOf(name, f), engines: [...(c.engines || []), x] }); } return; }
+    (ctx.rackMounts ||= []).push({ name, base: joinUrl(c.base, at), file: c.file, guards: c.guards });
     if (DASHBOARD.test(name) || DASHBOARD.test(base?.v || '')) emit({ ...c, base: '' }, n, 'ANY', joinUrl(c.base, at), { dashboard: name });
+    // mount LetterOpenerWeb::Engine, mount ActionCable.server: it answers there, and its code is in a gem
+    else if (!ruby.classAt(name, c.file)) emit({ ...c, base: '' }, n, 'ANY', joinUrl(c.base, at), { app: name });
   };
   /** isolate_namespace Shop: the controllers of the engine are in Shop:: */
   const moduleOf = (name, f) => {
@@ -210,6 +252,8 @@ export function scanRails(files, ctx) {
     const mine = lit(o.get('controllers'), c);
     const path = joinUrl(c.base, lit(o.get('path'), c) ?? lit(o.get('at'), c) ?? scope.toLowerCase());
     const table = { sessions: [['POST', '/sign_in', 'create'], ['DELETE', '/sign_out', 'destroy']], registrations: [['POST', '', 'create'], ['PATCH', '', 'update'], ['DELETE', '', 'destroy']], passwords: [['POST', '/password', 'create'], ['PATCH', '/password', 'update']], confirmations: [['POST', '/confirmation', 'create']], unlocks: [['POST', '/unlock', 'create']] };
+    const called = o.has('path_names') ? lit(o.get('path_names'), c) : null;
+    const renamed = (tail) => tail.replace(/^\/(\w+)/, (all, x) => { const v = called instanceof Map ? called.get(x) : undefined; return typeof v === 'string' ? `/${v}` : all; });
     const skip = names(lit(o.get('skip'), c));
     const only = o.has('only') ? names(lit(o.get('only'), c)) : null;
     for (const [part, list] of Object.entries(table)) {
@@ -217,7 +261,7 @@ export function scanRails(files, ctx) {
       const own = mine instanceof Map ? mine.get(part) : undefined;
       if (part !== 'sessions' && !own) continue;
       const controller = typeof own === 'string' ? to(c, own).controller : c.module ? `${c.module}/${part}` : `devise/${part}`;
-      for (const [method, tail, action] of list) emit({ ...c, base: '' }, n, method, `${path}${tail}`, { controller: ruby.classAtPath(`${controller}_controller`, c.file) ? controller : `devise/${part}`, action });
+      for (const [method, tail, action] of list) emit({ ...c, base: '' }, n, method, `${path}${renamed(tail)}`, { controller: ruby.classAtPath(`${controller}_controller`, c.file) ? controller : `devise/${part}`, action });
     }
   };
 
@@ -226,7 +270,13 @@ export function scanRails(files, ctx) {
     if (n.k === 'if') { const v = inProduction(n.cond); if (v !== false) walk(n.then, c); if (v !== true) walk(n.other, c); return; }
     if (n.k === 'begin' || n.k === 'seq') return walk(n.body, c);
     if (n.k === 'def') { defs.set(n.name, { node: n, file: c.file }); return; }
-    if (n.k === 'assign') { if (n.l.k === 'call' && !n.l.obj) c.vars.set(n.l.name, lit(n.r, c)); return; }
+    if (n.k === 'assign') { if ((n.l.k === 'call' && !n.l.obj) || n.l.k === 'const') c.vars.set(n.l.k === 'const' ? `::${n.l.v}` : n.l.name, lit(n.r, c)); return; }
+    // names << 'x'
+    if (n.k === 'bin' && n.op === '<<' && n.l.k === 'call' && !n.l.obj && c.vars.has(n.l.name)) {
+      const [l, r] = [c.vars.get(n.l.name), lit(n.r, c)];
+      c.vars.set(n.l.name, Array.isArray(l) && r !== undefined ? [...l, r] : typeof l === 'string' && typeof r === 'string' ? l + r : undefined);
+      return;
+    }
     if (n.k !== 'call') return;
     const inside = (more = {}) => walk(n.block?.body, { ...c, with: null, ...more });
     const first = () => lit(n.args.find(a => a.key === undefined && !a.splat)?.e, c);
@@ -270,22 +320,33 @@ export function scanRails(files, ctx) {
       case 'constraints': { const a = n.args[0]; return walk(n.block?.body, a && a.key === undefined ? guarded(c, guard(a.e, c, 'constraints')) : c); }
       case 'authenticate': return inside({ guards: [...c.guards, { state: 'checked', label: 'authenticate' }] });
       case 'authenticated': return inside({ guards: [...c.guards, { state: 'checked', label: 'authenticated' }] });
-      case 'member': return c.resource ? inside({ base: c.resource.member }) : inside();
-      case 'collection': return c.resource ? inside({ base: c.resource.collection }) : inside();
-      case 'new': return c.resource ? inside({ base: `${c.resource.collection}/new` }) : inside();
+      case 'member': return c.resource ? inside({ base: c.resource.member, level: 'member' }) : inside();
+      case 'collection': return c.resource ? inside({ base: c.resource.collection, level: 'collection' }) : inside();
+      case 'new': return c.resource ? inside({ base: `${c.resource.collection}/new`, level: 'new' }) : inside();
       case 'concern': { const name = names(first())[0]; if (name && n.block) concerns.set(name, n.block); return undefined; }
       case 'concerns': for (const a of n.args) if (a.key === undefined) for (const x of names(lit(a.e, c))) if (concerns.has(x)) walk(concerns.get(x).body, c); return undefined;
       case 'with_options': return walk(n.block?.body, { ...c, with: optionsOf(n, c) });
       case 'draw': {
-        const name = names(first())[0];
+        // draw :admin, draw 'admin/users', draw [:admin, :users]: under config/routes of the application, also from a drawn file
+        const list = first();
+        const name = names(list).join('/');
         const dir = relOf(c.file).replace(/[^/]*$/, '');
-        const f = name && files.find(x => relOf(x) === `${dir}routes/${name}.rb` || relOf(x) === `${dir}${name}.rb`);
-        return f ? walk(ruby.open(f).body, { ...c, file: f }) : undefined;
+        const root = dir.replace(/(^|\/)config\/routes\/.*$/, '$1config/');
+        const f = name && [`${root}routes/${name}.rb`, `${dir}routes/${name}.rb`, `${dir}${name}.rb`].map(p => files.find(x => relOf(x) === p)).find(Boolean);
+        const chain = c.chain || [];
+        return f && !chain.includes(f) ? walk(ruby.open(f).body, { ...c, file: f, chain: [...chain, f], vars: new Map() }) : undefined;
       }
       case 'root': { const o = optionsOf(n, c); const text = o.has('to') ? lit(o.get('to'), c) : first(); if (typeof text === 'string' && text.includes('#')) emit(c, n, 'GET', '', to(c, text)); return undefined; }
       case 'mount': return mount(n, c);
       case 'devise_for': case 'mount_devise_token_auth_for': return devise(n, c);
-      case 'direct': case 'resolve': case 'use_doorkeeper': case 'use_doorkeeper_openid_connect': return undefined;
+      case 'use_doorkeeper': {
+        const o = optionsOf(n, c);
+        const at = joinUrl(c.base, names(lit(o.get('scope'), c))[0] ?? 'oauth');
+        for (const [method, tail, action] of [['POST', 'token', 'create'], ['POST', 'revoke', 'revoke'], ['POST', 'introspect', 'introspect']]) emit({ ...c, base: at }, n, method, tail, { controller: 'doorkeeper/tokens', action });
+        for (const method of ['GET', 'POST', 'DELETE']) emit({ ...c, base: at }, n, method, 'authorize', { app: 'Doorkeeper' });
+        return undefined;
+      }
+      case 'direct': case 'resolve': case 'use_doorkeeper_openid_connect': return undefined;
       default: return n.block ? inside() : undefined;
     }
   };
@@ -385,7 +446,7 @@ export function scanRails(files, ctx) {
   const callbacks = new Map();
   const callbacksOf = (cls) => {
     if (!callbacks.has(cls)) {
-      const parent = caller.ancestors(cls).list.slice(1).find(c => c.kind === 'class');
+      const parent = caller.parentOf(cls);
       const above = parent ? callbacksOf(parent) : [];
       const list = above.slice();
       list.limits = above.limits;
@@ -437,6 +498,7 @@ export function scanRails(files, ctx) {
       else if (run.state === 'maybe') v = { auth: 'unknown', evidence: `${by ? `${by}:` : run.why.startsWith('the action') ? '' : 'the action asks about the caller, but'} ${run.why}`.trim() };
       else if (!m && parents.some(x => /^Devise|DeviseTokenAuth/.test(x))) v = /registrations?$/.test(r.controller) && /^(?:edit|update|destroy)$/.test(r.action) ? { auth: 'protected', evidence: 'authenticate_scope! of Devise' } : { auth: 'unprotected', evidence: 'comes with Devise', open: true };
       else if (!m && parents.length) v = { auth: 'unknown', evidence: `the code of ${parents[0]} is not in this project` };
+      else if (parents.length && !parents.some(x => /^Devise|DeviseTokenAuth/.test(x)) && run.state === 'open') v = { auth: 'unknown', evidence: `it inherits from ${parents[0]}, which is not in this project and may check the caller` };
       else v = { auth: 'unprotected', evidence: 'no auth check found', harmless: !m || (run.away && r.method === 'GET') };
       const limits = callbacksOf(cls).limits || [];
       v.limited = limits.some(o => covers(o, r.action) !== false);
@@ -451,7 +513,11 @@ export function scanRails(files, ctx) {
   const samePage = (r) => r.method === 'GET' && (pages.get(`${r.controller}#${r.action}`) || []).some(p => p !== '/' && r.path.startsWith(`${p}/`));
 
   /** config.mission_control.jobs.base_controller_class = "AdminController": the callbacks of that controller run before a dashboard */
-  const baseOf = (short) => {
+  const bases = new Map();
+  const told = new Map();
+  const mentioned = (name, look) => { if (!told.has(name)) told.set(name, look()); return told.get(name); };
+  const baseOf = (short) => { if (!bases.has(short)) bases.set(short, findBase(short)); return bases.get(short); };
+  const findBase = (short) => {
     const snake = under(short);
     for (const f of everything) {
       const m = new RegExp(`\\b(?:${short}\\b[\\w:.]*|${snake}(?:\\.\\w+)*)\\.(?:base|parent)_controller(?:_class)?(?:_name)?\\s*=\\s*["']:{0,2}([\\w:]+)["']`).exec(readText(f));
@@ -470,8 +536,8 @@ export function scanRails(files, ctx) {
       const short = r.dashboard.split('::')[0];
       const base = baseOf(short);
       const run = base && caller.request(base, before(base, 'index'), null, { method: 'GET', path: r.path, action: 'index', controller: null });
-      const told = everything.some(f => new RegExp(`\\b${r.dashboard.replace(/::Engine$/, '')}\\b[\\s\\S]{0,40}?(?:\\.use|\\.config|\\.register|\\.setup|_controller|authenticat)|\\b${short}[\\w:]*(?:\\.configure|\\.base_controller_class|\\.set\\s)`).test(readText(f)));
-      v = run?.state === 'stop' ? { auth: 'protected', evidence: `${run.by?.label || 'a callback'} of ${base.full}` } : told ? { auth: 'unknown', evidence: `${r.dashboard} is configured elsewhere in the project, and may ask for a password there` } : { auth: 'unprotected', evidence: `${r.dashboard} is mounted without a check` };
+      const known = mentioned(r.dashboard, () => everything.some(f => new RegExp(`\\b${r.dashboard.replace(/::Engine$/, '')}\\b[\\s\\S]{0,40}?(?:\\.use|\\.config|\\.register|\\.setup|_controller|authenticat)|\\b${short}[\\w:]*(?:\\.configure|\\.base_controller_class|\\.set\\s)`).test(readText(f))));
+      v = run?.state === 'stop' ? { auth: 'protected', evidence: `${run.by?.label || 'a callback'} of ${base.full}` } : known ? { auth: 'unknown', evidence: `${r.dashboard} is configured elsewhere in the project, and may ask for a password there` } : { auth: 'unprotected', evidence: `${r.dashboard} is mounted without a check` };
     } else if (r.away || r.page) v = { auth: 'unprotected', evidence: r.away ? 'redirect' : 'answered in the routes file', harmless: true };
     else if (r.app || !r.controller || !r.action) v = r.app ? { auth: 'unknown', evidence: `${r.app} is a Rack application of its own` } : null;
     else v = judge(r);

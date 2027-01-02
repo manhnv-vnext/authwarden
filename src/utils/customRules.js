@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { Worker } from 'worker_threads';
+import { isInside, jsonError } from './config.js';
 
 /**
  * Custom organisation rules (rules/*.json): validated here, executed in a
@@ -13,13 +14,18 @@ const SEVERITIES = new Set(['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']);
 const DEFAULT_TIMEOUT_MS = 5000;
 const text = (v, fallback, max = 500) => (typeof v === 'string' && v.trim() ? v.slice(0, max) : fallback);
 
-export function loadCustomRules(rulesDir) {
+/** With `within`, a directory or rule file that leads out of that directory is not read. */
+export function loadCustomRules(rulesDir, within = null) {
   const rules = [];
   const warnings = [];
   if (!fs.existsSync(rulesDir)) return { rules, warnings };
 
   let ruleFiles = [];
   try {
+    if (within && !isInside(rulesDir, within)) {
+      warnings.push('The directory of custom rules is outside the project and was not read. Name it in a file given with --config.');
+      return { rules, warnings };
+    }
     ruleFiles = fs.readdirSync(rulesDir).filter(f => f.endsWith('.json'));
   } catch {
     return { rules, warnings };
@@ -28,9 +34,10 @@ export function loadCustomRules(rulesDir) {
   for (const rf of ruleFiles) {
     let parsed;
     try {
+      if (within && !isInside(path.join(rulesDir, rf), within)) throw new Error('a link that leads out of the project');
       parsed = JSON.parse(fs.readFileSync(path.join(rulesDir, rf), 'utf8'));
     } catch (err) {
-      warnings.push(`Custom rule file ${rf} is not valid JSON and was skipped (${err.message}).`);
+      warnings.push(`Custom rule file ${rf} was skipped (${jsonError(err)}).`);
       continue;
     }
     if (!Array.isArray(parsed)) continue;

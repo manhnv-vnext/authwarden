@@ -60,6 +60,9 @@ export function scanDjangoNinja(files, ctx) {
     return !returned.every(t => simple(t) && !new RegExp(`\\b${t}[ \\t]*=[^=\\n]*\\(`).test(skel)) || /\b(?:decode|verify|check|validate|authenticate)\w*[ \t]*\(/.test(skel);
   };
 
+  /** if len(key) == 32: return key, or except: return {"anon": True}: it can say no, but not to everybody it should */
+  const verdictOf = (file, at) => (!canRefuse(file, at) ? 'open' : ctx.project?.pyDependencies?.isLoose(file, at) ? 'other' : 'checked');
+
   /** What `auth=` stands for: { state: 'checked' | 'open' | 'other', label }. */
   const authOf = (file, a, depth = 0) => {
     // [*API_AUTH, django_auth]
@@ -83,14 +86,14 @@ export function scanDjangoNinja(files, ctx) {
     const hit = names.lookup(file, head[1]);
     if (!hit || !hit.file) return { state: BUILT_IN.test(last) ? 'checked' : 'other', label };
     if (hit.kind === 'value') return { ...authOf(hit.file, hit, depth + 1), label };
-    if (hit.kind === 'def') return { state: head[2] ? 'other' : canRefuse(hit.file, hit.at) ? 'checked' : 'open', label };
+    if (hit.kind === 'def') return { state: head[2] ? 'other' : verdictOf(hit.file, hit.at), label };
     // An instance of a class of the project: its authenticate(), or that of the class it is made from
     let at = hit;
     for (let i = 0; i < 5 && at?.kind === 'class'; i++) {
       const skel = getSkeleton(at.file);
       const method = methodsOf(skel, at.at);
       const def = method.get('authenticate') ?? (method.has('__call__') ? method.get('__call__') : undefined);
-      if (def !== undefined) return { state: canRefuse(at.file, def) ? 'checked' : 'open', label };
+      if (def !== undefined) return { state: verdictOf(at.file, def), label };
       const from = at.file;
       const bases = basesOf(skel, at.at);
       if (bases.some(b => BUILT_IN.test(b.split('.').pop()) && !names.lookup(from, b)?.file)) return { state: 'checked', label };

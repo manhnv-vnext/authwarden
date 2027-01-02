@@ -1,0 +1,1727 @@
+[
+  {
+    "name": "controller: no attribute",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "controller: [Authorize] on the class, [AllowAnonymous] on the action",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "[Authorize]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [AllowAnonymous]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "controller: [AllowAnonymous] on the class, [Authorize] on the action",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "[AllowAnonymous]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [Authorize]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "controller: attribute derived from [Authorize]",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [StaffOnly]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/A.cs": [
+        "public class StaffOnlyAttribute : AuthorizeAttribute",
+        "{",
+        "    public StaffOnlyAttribute() { Roles = \"Staff\"; }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "controller: attribute of a package that names authorization",
+    "want": "unknown",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [HasPermission(\"orders\")]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "controller: attribute of the project that only documents",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [PermissionNote]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/A.cs": [
+        "public class PermissionNoteAttribute : Attribute",
+        "{",
+        "    public string Text { get; set; }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "controller: filter, refuses",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [SignedIn]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/F.cs": [
+        "public class SignedInAttribute : Attribute, IAuthorizationFilter",
+        "{",
+        "    public void OnAuthorization(AuthorizationFilterContext context)",
+        "    {",
+        "        if (!context.HttpContext.User.Identity.IsAuthenticated)",
+        "            context.Result = new UnauthorizedResult();",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "controller: filter, refuses with a block and a return",
+    "want": "unknown",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [SignedIn]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/F.cs": [
+        "public class SignedInAttribute : Attribute, IAuthorizationFilter",
+        "{",
+        "    public void OnAuthorization(AuthorizationFilterContext context)",
+        "    {",
+        "        var token = context.HttpContext.Request.Headers[\"X-Token\"];",
+        "        if (string.IsNullOrEmpty(token))",
+        "        {",
+        "            context.Result = new UnauthorizedResult();",
+        "            return;",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "controller: filter, a wrong token is refused, none is not",
+    "want": "not protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [SignedIn]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/F.cs": [
+        "public class SignedInAttribute : Attribute, IAuthorizationFilter",
+        "{",
+        "    public void OnAuthorization(AuthorizationFilterContext context)",
+        "    {",
+        "        var token = context.HttpContext.Request.Headers[\"X-Token\"];",
+        "        if (token != null && !tokens.Verify(token))",
+        "            context.Result = new UnauthorizedResult();",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "controller: filter, refuses in some environments only",
+    "want": "not protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [SignedIn]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/F.cs": [
+        "public class SignedInAttribute : Attribute, IAuthorizationFilter",
+        "{",
+        "    public void OnAuthorization(AuthorizationFilterContext context)",
+        "    {",
+        "        if (env.IsProduction())",
+        "        {",
+        "            if (!context.HttpContext.User.Identity.IsAuthenticated)",
+        "                context.Result = new UnauthorizedResult();",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "controller: filter, lets a header through first",
+    "want": "not protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [SignedIn]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/F.cs": [
+        "public class SignedInAttribute : Attribute, IAuthorizationFilter",
+        "{",
+        "    public void OnAuthorization(AuthorizationFilterContext context)",
+        "    {",
+        "        if (context.HttpContext.Request.Headers.ContainsKey(\"X-Internal\"))",
+        "            return;",
+        "        if (!context.HttpContext.User.Identity.IsAuthenticated)",
+        "            context.Result = new UnauthorizedResult();",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "controller: filter, signed in and also something else",
+    "want": "not protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [SignedIn]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/F.cs": [
+        "public class SignedInAttribute : Attribute, IAuthorizationFilter",
+        "{",
+        "    public void OnAuthorization(AuthorizationFilterContext context)",
+        "    {",
+        "        if (!context.HttpContext.User.Identity.IsAuthenticated && settings.Strict)",
+        "            context.Result = new UnauthorizedResult();",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "controller: filter, a permission that guests have",
+    "want": "not protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [SignedIn]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/F.cs": [
+        "public class SignedInAttribute : Attribute, IAuthorizationFilter",
+        "{",
+        "    public void OnAuthorization(AuthorizationFilterContext context)",
+        "    {",
+        "        if (!permissions.Authorize(Permissions.PublicStoreBrowse))",
+        "            context.Result = new ChallengeResult();",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "controller: filter, only writes a log",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [SignedIn]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/F.cs": [
+        "public class SignedInAttribute : Attribute, IAuthorizationFilter",
+        "{",
+        "    public void OnAuthorization(AuthorizationFilterContext context)",
+        "    {",
+        "        logger.LogInformation(context.HttpContext.User.Identity.Name);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "controller: type filter of the class",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "[RequireAdmin]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/F.cs": [
+        "public sealed class RequireAdminAttribute : TypeFilterAttribute",
+        "{",
+        "    public RequireAdminAttribute(bool ignore = false) : base(typeof(RequireAdminFilter))",
+        "    {",
+        "        Arguments = [ignore];",
+        "    }",
+        "    private class RequireAdminFilter : IAsyncAuthorizationFilter",
+        "    {",
+        "        private readonly bool _ignore;",
+        "        public RequireAdminFilter(bool ignore, IPermissionService permissions) { _ignore = ignore; }",
+        "        public async Task OnAuthorizationAsync(AuthorizationFilterContext context)",
+        "        {",
+        "            if (_ignore)",
+        "                return;",
+        "            if (!await _permissions.AuthorizeAsync(\"AccessAdminPanel\"))",
+        "                context.Result = new ChallengeResult();",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "controller: type filter of the class, switched off on the action",
+    "want": "not protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "[RequireAdmin]",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    [RequireAdmin(ignore: true)]",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/F.cs": [
+        "public sealed class RequireAdminAttribute : TypeFilterAttribute",
+        "{",
+        "    public RequireAdminAttribute(bool ignore = false) : base(typeof(RequireAdminFilter))",
+        "    {",
+        "        Arguments = [ignore];",
+        "    }",
+        "    private class RequireAdminFilter : IAsyncAuthorizationFilter",
+        "    {",
+        "        private readonly bool _ignore;",
+        "        public RequireAdminFilter(bool ignore, IPermissionService permissions) { _ignore = ignore; }",
+        "        public async Task OnAuthorizationAsync(AuthorizationFilterContext context)",
+        "        {",
+        "            if (_ignore)",
+        "                return;",
+        "            if (!await _permissions.AuthorizeAsync(\"AccessAdminPanel\"))",
+        "                context.Result = new ChallengeResult();",
+        "        }",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "controller: [Authorize] inherited from the base class",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : SecureBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/B.cs": [
+        "[Authorize]",
+        "public abstract class SecureBase : ControllerBase { }"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "controller: two base classes of one name, only one has [Authorize]",
+    "want": "not protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : SecureBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/B.cs": [
+        "namespace App.Admin;",
+        "[Authorize]",
+        "public abstract class SecureBase : ControllerBase { }"
+      ],
+      "Api/B2.cs": [
+        "namespace App.Public;",
+        "public abstract class SecureBase : ControllerBase { }"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "controller: fallback policy",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "builder.Services.AddAuthorization(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "controller: MapControllers().RequireAuthorization()",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers().RequireAuthorization();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "controller: global AuthorizeFilter",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews(o => o.Filters.Add(new AuthorizeFilter()));",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "controller: AuthorizeFilter added by a convention, to some",
+    "want": "not protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/C.cs": [
+        "public class AdminConvention : IControllerModelConvention",
+        "{",
+        "    public void Apply(ControllerModel c)",
+        "    {",
+        "        if (c.ControllerName.StartsWith(\"Admin\")) c.Filters2(new AuthorizeFilter(\"admin\"));",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "controller: the action refuses callers who are not signed in",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    {",
+        "        if (!User.Identity.IsAuthenticated) return Unauthorized();",
+        "        db.Add(o);",
+        "        return Ok();",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "controller: the action writes before it refuses",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    {",
+        "        db.Add(o);",
+        "        if (!User.Identity.IsAuthenticated) return Unauthorized();",
+        "        return Ok();",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "controller: conventional route",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllerRoute(name: \"default\", pattern: \"{controller=Home}/{action=Index}/{id?}\");",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "public class OrdersController : Controller",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /Orders/Create unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "controller: conventional route with .RequireAuthorization()",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllerRoute(name: \"default\", pattern: \"{controller=Home}/{action=Index}/{id?}\").RequireAuthorization();",
+        "app.Run();"
+      ],
+      "Api/OrdersController.cs": [
+        "public class OrdersController : Controller",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /Orders/Create protected"
+    ]
+  },
+  {
+    "name": "controller: in a library, the host has a fallback policy",
+    "want": "protected",
+    "files": {
+      "Lib/Lib.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>"
+      ],
+      "Lib/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><ItemGroup><ProjectReference Include=\"..\\Lib\\Lib.csproj\" /></ItemGroup></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "builder.Services.AddAuthorization(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "controller: in a library, one of two hosts has a fallback policy",
+    "want": "not protected",
+    "files": {
+      "Lib/Lib.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>"
+      ],
+      "Lib/OrdersController.cs": [
+        "[ApiController]",
+        "[Route(\"api/orders\")]",
+        "",
+        "public class OrdersController : ControllerBase",
+        "{",
+        "    [HttpPost]",
+        "    ",
+        "    public IActionResult Create([FromBody] OrderDto o)",
+        "    { db.Add(o); return Ok(); }",
+        "}"
+      ],
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><ItemGroup><ProjectReference Include=\"..\\Lib\\Lib.csproj\" /></ItemGroup></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "builder.Services.AddAuthorization(o => o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ],
+      "Open/Open.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><ItemGroup><ProjectReference Include=\"..\\Lib\\Lib.csproj\" /></ItemGroup></Project>"
+      ],
+      "Open/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapControllers();",
+        "app.Run();"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "mvc 5: AuthorizeCore replaced, always true",
+    "want": "not protected",
+    "files": {
+      "Web/RouteConfig.cs": [
+        "using System.Web.Mvc;",
+        "public class RouteConfig",
+        "{",
+        "    public static void RegisterRoutes(RouteCollection routes)",
+        "    {",
+        "        routes.MapRoute(\"Default\", \"{controller}/{action}/{id}\", new { controller = \"Home\", action = \"Index\", id = UrlParameter.Optional });",
+        "    }",
+        "}"
+      ],
+      "Web/A.cs": [
+        "using System.Web.Mvc;",
+        "public class StaffAttribute : AuthorizeAttribute",
+        "{",
+        "    protected override bool AuthorizeCore(HttpContextBase http)",
+        "    {",
+        "        return true;",
+        "    }",
+        "}"
+      ],
+      "Web/OrdersController.cs": [
+        "using System.Web.Mvc;",
+        "public class OrdersController : Controller",
+        "{",
+        "    [HttpPost]",
+        "    [Staff]",
+        "    public ActionResult Create(OrderDto o)",
+        "    {",
+        "        db.Add(o);",
+        "        return View();",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /Orders/Create unknown"
+    ]
+  },
+  {
+    "name": "mvc 5: AuthorizeCore replaced, looks at a cookie",
+    "want": "not protected",
+    "files": {
+      "Web/RouteConfig.cs": [
+        "using System.Web.Mvc;",
+        "public class RouteConfig",
+        "{",
+        "    public static void RegisterRoutes(RouteCollection routes)",
+        "    {",
+        "        routes.MapRoute(\"Default\", \"{controller}/{action}/{id}\", new { controller = \"Home\", action = \"Index\", id = UrlParameter.Optional });",
+        "    }",
+        "}"
+      ],
+      "Web/A.cs": [
+        "using System.Web.Mvc;",
+        "public class StaffAttribute : AuthorizeAttribute",
+        "{",
+        "    protected override bool AuthorizeCore(HttpContextBase http)",
+        "    {",
+        "        return http.Request.Cookies[\"staff\"] != null || http.User.IsInRole(\"Staff\");",
+        "    }",
+        "}"
+      ],
+      "Web/OrdersController.cs": [
+        "using System.Web.Mvc;",
+        "public class OrdersController : Controller",
+        "{",
+        "    [HttpPost]",
+        "    [Staff]",
+        "    public ActionResult Create(OrderDto o)",
+        "    {",
+        "        db.Add(o);",
+        "        return View();",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /Orders/Create unknown"
+    ]
+  },
+  {
+    "name": "minimal: nothing",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); });",
+        "app.Run();"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "minimal: on the endpoint",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); }).RequireAuthorization();",
+        "app.Run();"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "minimal: on the group",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "var api = app.MapGroup(\"/api\").RequireAuthorization();",
+        "api.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); });",
+        "app.Run();"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "minimal: on the group, after the endpoint was mapped",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "var api = app.MapGroup(\"/api\");",
+        "api.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); });",
+        "api.RequireAuthorization();",
+        "app.Run();"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "minimal: on the group, in production only",
+    "want": "not protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "var api = app.MapGroup(\"/api\");",
+        "if (app.Environment.IsProduction())",
+        "{",
+        "    api.RequireAuthorization();",
+        "}",
+        "api.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); });",
+        "app.Run();"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "minimal: the group is anonymous, the endpoint is not",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "var api = app.MapGroup(\"/api\").AllowAnonymous();",
+        "api.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); }).RequireAuthorization();",
+        "app.Run();"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "minimal: on another group",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "var admin = app.MapGroup(\"/admin\").RequireAuthorization();",
+        "var api = app.MapGroup(\"/api\");",
+        "api.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); });",
+        "app.Run();"
+      ]
+    },
+    "result": [
+      "POST /api/orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "minimal: extension method, on the group before the call",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapGroup(\"/api\").RequireAuthorization().MapOrders();",
+        "app.Run();"
+      ],
+      "Api/Orders.cs": [
+        "public static class Orders",
+        "{",
+        "    public static RouteGroupBuilder MapOrders(this RouteGroupBuilder group)",
+        "    {",
+        "        group.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); });",
+        "        return group;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "minimal: extension method, behind the call",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapGroup(\"/api\").MapOrders().RequireAuthorization();",
+        "app.Run();"
+      ],
+      "Api/Orders.cs": [
+        "public static class Orders",
+        "{",
+        "    public static RouteGroupBuilder MapOrders(this RouteGroupBuilder group)",
+        "    {",
+        "        group.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); });",
+        "        return group;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "minimal: extension method, one of two callers",
+    "want": "mixed",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapGroup(\"/v1\").MapOrders();",
+        "app.MapGroup(\"/v2\").MapOrders().RequireAuthorization();",
+        "app.Run();"
+      ],
+      "Api/Orders.cs": [
+        "public static class Orders",
+        "{",
+        "    public static RouteGroupBuilder MapOrders(this RouteGroupBuilder group)",
+        "    {",
+        "        group.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); });",
+        "        return group;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /v1/orders unprotected",
+      "POST /v2/orders protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "minimal: extension method that returns another group",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapOrders();",
+        "app.Run();"
+      ],
+      "Api/Orders.cs": [
+        "public static class Orders",
+        "{",
+        "    public static IEndpointRouteBuilder MapOrders(this IEndpointRouteBuilder app)",
+        "    {",
+        "        app.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); });",
+        "        var admin = app.MapGroup(\"/admin\").RequireAuthorization();",
+        "        return admin;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "minimal: extension around RequireAuthorization",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "var api = app.MapGroup(\"/api\").WithDefaults();",
+        "api.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); });",
+        "app.Run();"
+      ],
+      "Api/E.cs": [
+        "public static class Extensions",
+        "{",
+        "    public static RouteGroupBuilder WithDefaults(this RouteGroupBuilder group)",
+        "    {",
+        "        group.RequireAuthorization(\"Member\");",
+        "        return group;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders protected"
+    ]
+  },
+  {
+    "name": "minimal: extension around RequireAuthorization, when asked",
+    "want": "not protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "var api = app.MapGroup(\"/api\").WithDefaults(false);",
+        "api.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); });",
+        "app.Run();"
+      ],
+      "Api/E.cs": [
+        "public static class Extensions",
+        "{",
+        "    public static RouteGroupBuilder WithDefaults(this RouteGroupBuilder group, bool secure)",
+        "    {",
+        "        if (secure) group.RequireAuthorization(\"Member\");",
+        "        return group;",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /api/orders unknown"
+    ]
+  },
+  {
+    "name": "minimal: [Authorize] on the handler method",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", OrderHandlers.Create);",
+        "app.Run();"
+      ],
+      "Api/H.cs": [
+        "public static class OrderHandlers",
+        "{",
+        "    [Authorize]",
+        "    public static IResult Create(OrderDto o, Db db)",
+        "    {",
+        "        db.Add(o);",
+        "        return Results.Ok();",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "minimal: handler method without it",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", OrderHandlers.Create);",
+        "app.Run();"
+      ],
+      "Api/H.cs": [
+        "public static class OrderHandlers",
+        "{",
+        "    ",
+        "    public static IResult Create(OrderDto o, Db db)",
+        "    {",
+        "        db.Add(o);",
+        "        return Results.Ok();",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "minimal: endpoint filter that refuses",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); }).AddEndpointFilter<KeyFilter>();",
+        "app.Run();"
+      ],
+      "Api/K.cs": [
+        "public class KeyFilter : IEndpointFilter",
+        "{",
+        "    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)",
+        "    {",
+        "        var key = context.HttpContext.Request.Headers[\"X-Api-Key\"].FirstOrDefault();",
+        "        if (string.IsNullOrEmpty(key) || key != options.Key)",
+        "            return Results.Unauthorized();",
+        "        return await next(context);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders protected"
+    ]
+  },
+  {
+    "name": "minimal: endpoint filter that refuses wrong keys only",
+    "want": "not protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); }).AddEndpointFilter<KeyFilter>();",
+        "app.Run();"
+      ],
+      "Api/K.cs": [
+        "public class KeyFilter : IEndpointFilter",
+        "{",
+        "    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)",
+        "    {",
+        "        var key = context.HttpContext.Request.Headers[\"X-Api-Key\"].FirstOrDefault();",
+        "        if (key != null && key != options.Key)",
+        "            return Results.Unauthorized();",
+        "        return await next(context);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unknown"
+    ]
+  },
+  {
+    "name": "minimal: endpoint filter that only measures",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapPost(\"/orders\", (OrderDto o, Db db) => { db.Add(o); return Results.Ok(); }).AddEndpointFilter<KeyFilter>();",
+        "app.Run();"
+      ],
+      "Api/K.cs": [
+        "public class KeyFilter : IEndpointFilter",
+        "{",
+        "    public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)",
+        "    {",
+        "        var key = context.HttpContext.Request.Headers[\"X-Api-Key\"].FirstOrDefault();",
+        "        metrics.Count(key);",
+        "        return await next(context);",
+        "    }",
+        "}"
+      ]
+    },
+    "result": [
+      "POST /orders unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "minimal: hub with [Authorize]",
+    "want": "protected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapHub<ChatHub>(\"/chat\");",
+        "app.Run();"
+      ],
+      "Api/Hub.cs": [
+        "[Authorize]",
+        "public class ChatHub : Hub",
+        "{",
+        "    public Task Send(string text) => Clients.All.SendAsync(\"message\", text);",
+        "}"
+      ]
+    },
+    "result": [
+      "WS /chat protected"
+    ]
+  },
+  {
+    "name": "minimal: hub without",
+    "want": "unprotected",
+    "files": {
+      "Api/Api.csproj": [
+        "<Project Sdk=\"Microsoft.NET.Sdk.Web\"></Project>"
+      ],
+      "Api/Program.cs": [
+        "var builder = WebApplication.CreateBuilder(args);",
+        "builder.Services.AddControllersWithViews();",
+        "",
+        "var app = builder.Build();",
+        "app.MapHub<ChatHub>(\"/chat\");",
+        "app.Run();"
+      ],
+      "Api/Hub.cs": [
+        "public class ChatHub : Hub",
+        "{",
+        "    public Task Send(string text) => Clients.All.SendAsync(\"message\", text);",
+        "}"
+      ]
+    },
+    "result": [
+      "WS /chat unprotected"
+    ]
+  }
+]

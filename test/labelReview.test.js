@@ -70,7 +70,9 @@ for (const c of CASES) {
         fs.writeFileSync(full, content);
       }
       const r = await runScan(dir, {});
-      const route = r.routes.find(x => x.method === method && x.path.endsWith(suffix));
+      // A router that is mounted twice gives two entries: the least protected one counts
+      const found = r.routes.filter(x => x.method === method && String(x.path).endsWith(suffix));
+      const route = found.find(x => x.auth !== 'protected') || found[0];
       assert.ok(route, `route ${method} ${suffix} not inventoried; got ${r.routes.map(x => x.method + ' ' + x.path).join(', ')}`);
       if (want === 'protected') assert.equal(route.auth, 'protected', `${route.evidence}`);
       else assert.notEqual(route.auth, 'protected', `wrongly protected by: ${route.evidence}`);

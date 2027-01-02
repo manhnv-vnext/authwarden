@@ -818,10 +818,8 @@
       ]
     },
     "result": [
-      "ACTION addPost() unprotected",
-      "AUTH-004 HIGH MEDIUM"
-    ],
-    "known": true
+      "ACTION addPost() protected"
+    ]
   },
   {
     "name": "null, non-null assert u!.id",
@@ -886,10 +884,8 @@
       ]
     },
     "result": [
-      "ACTION addPost() unprotected",
-      "AUTH-004 HIGH MEDIUM"
-    ],
-    "known": true
+      "ACTION addPost() protected"
+    ]
   },
   {
     "name": "inline if(!(await h()))",
@@ -1082,10 +1078,8 @@
       ]
     },
     "result": [
-      "ACTION addPost() unprotected",
-      "AUTH-004 HIGH MEDIUM"
-    ],
-    "known": true
+      "ACTION addPost() protected"
+    ]
   },
   {
     "name": "env bypass in helper",
@@ -1178,10 +1172,8 @@
       ]
     },
     "result": [
-      "ACTION addPost() unprotected",
-      "AUTH-004 HIGH MEDIUM"
-    ],
-    "known": true
+      "ACTION addPost() protected"
+    ]
   },
   {
     "name": "default import",
@@ -1270,13 +1262,14 @@
       ],
       "package.json": [
         "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ],
+      "tsconfig.json": [
+        "{\"compilerOptions\":{\"baseUrl\":\".\",\"paths\":{\"#lib/*\":[\"./lib/*\"]}}}"
       ]
     },
     "result": [
-      "ACTION addPost() unprotected",
-      "AUTH-004 HIGH MEDIUM"
-    ],
-    "known": true
+      "ACTION addPost() protected"
+    ]
   },
   {
     "name": "type import clash",
@@ -2317,9 +2310,9 @@
       ]
     },
     "result": [
-      "ACTION addPost() protected"
-    ],
-    "known": true
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
   },
   {
     "name": "shadow const (ns)",
@@ -2384,9 +2377,9 @@
       ]
     },
     "result": [
-      "ACTION addPost() protected"
-    ],
-    "known": true
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
   },
   {
     "name": "commented import",
@@ -3068,6 +3061,295 @@
         "  return { client, accessToken, tokens };",
         "}",
         ""
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "mutation in if(u) and one after it",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  const u = await h();",
+        "  if (u) {",
+        "    await db.post.create({ data: { t: 1 } });",
+        "  }",
+        "    await db.post.create({ data: { t: 1 } });",
+        "}"
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}"
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "mutation in the else of if(u)",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  const u = await h();",
+        "  if (u) {",
+        "    return;",
+        "  } else {",
+        "    await db.post.create({ data: { t: 1 } });",
+        "  }",
+        "}"
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}"
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "try, catch logs, mutation after it",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  try {",
+        "    await h();",
+        "  } catch (e) {",
+        "    console.error(e);",
+        "  }",
+        "    await db.post.create({ data: { t: 1 } });",
+        "}"
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}"
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "try, the catch does the mutation",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  try {",
+        "    await h();",
+        "    await db.post.create({ data: { t: 1 } });",
+        "  } catch (e) {",
+        "    await db.post.create({ data: { t: 1 } });",
+        "  }",
+        "}"
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) throw new Error('no');",
+        "  return session.user;",
+        "}"
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "let then assign, never looked at",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { h } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  let u;",
+        "  u = await h();",
+        "    await db.post.create({ data: { t: 1 } });",
+        "}"
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export async function h() {",
+        "  const session = await auth();",
+        "  if (!session) return null;",
+        "  return session.user;",
+        "}"
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "static method of a class",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { svc } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  await svc.h();",
+        "  await db.post.create({ data: { t: 1 } });",
+        "}"
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export class svc {",
+        "  static async h() {",
+        "    const session = await auth();",
+        "    if (!session) throw new Error('x');",
+        "    return session.user;",
+        "  }",
+        "}"
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "object of arrow functions",
+    "want": "protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { svc } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  await svc.h();",
+        "  await db.post.create({ data: { t: 1 } });",
+        "}"
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export const svc = {",
+        "  other: () => ({ h: 1 }),",
+        "  h: async () => {",
+        "    const session = await auth();",
+        "    if (!session) throw new Error('x');",
+        "    return session.user;",
+        "  },",
+        "};"
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() protected"
+    ]
+  },
+  {
+    "name": "object whose method does not refuse",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { svc } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  await svc.h();",
+        "  await db.post.create({ data: { t: 1 } });",
+        "}"
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export const svc = {",
+        "  async g() { const s = await auth(); if (!s) throw new Error('x'); },",
+        "  async h() {",
+        "    return 1;",
+        "  },",
+        "};"
+      ],
+      "package.json": [
+        "{\"dependencies\":{\"next\":\"16.5.2\"}}"
+      ]
+    },
+    "result": [
+      "ACTION addPost() unprotected",
+      "AUTH-004 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "object with a nested method of that name",
+    "want": "not protected",
+    "files": {
+      "app/actions.ts": [
+        "'use server';",
+        "import { svc } from '../lib/u';",
+        "import { db } from '../lib/db';",
+        "export async function addPost(f) {",
+        "  await svc.h();",
+        "  await db.post.create({ data: { t: 1 } });",
+        "}"
+      ],
+      "lib/u.ts": [
+        "import { auth } from './auth';",
+        "export const svc = {",
+        "  strict: { async h() { const s = await auth(); if (!s) throw new Error('x'); } },",
+        "  h: later,",
+        "};"
       ],
       "package.json": [
         "{\"dependencies\":{\"next\":\"16.5.2\"}}"

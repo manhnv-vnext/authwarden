@@ -1,0 +1,531 @@
+[
+  {
+    "name": "Feathers: no hooks that check",
+    "want": "unprotected",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { authenticate } = require('@feathersjs/authentication');",
+        "const { iff, isProvider, disallow } = require('feathers-hooks-common');",
+        "const { Orders } = require('./orders.class');",
+        "",
+        "module.exports = (app) => {",
+        "  app.use('orders', new Orders(app.get('paginate')));",
+        "  app.service('orders').hooks({",
+        "    before: { all: [], create: [] }",
+        "  });",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "GET /orders unprotected",
+      "GET /orders/:id unprotected",
+      "PATCH /orders/:id unprotected",
+      "POST /orders unprotected",
+      "PUT /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Feathers: authenticate() for all methods",
+    "want": "protected",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { authenticate } = require('@feathersjs/authentication');",
+        "const { iff, isProvider, disallow } = require('feathers-hooks-common');",
+        "const { Orders } = require('./orders.class');",
+        "",
+        "module.exports = (app) => {",
+        "  app.use('orders', new Orders(app.get('paginate')));",
+        "  app.service('orders').hooks({",
+        "    before: { all: [authenticate('jwt')] }",
+        "  });",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected",
+      "GET /orders protected",
+      "GET /orders/:id protected",
+      "PATCH /orders/:id protected",
+      "POST /orders protected",
+      "PUT /orders/:id protected"
+    ]
+  },
+  {
+    "name": "Feathers: authenticate() for find only",
+    "want": "mixed",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { authenticate } = require('@feathersjs/authentication');",
+        "const { iff, isProvider, disallow } = require('feathers-hooks-common');",
+        "const { Orders } = require('./orders.class');",
+        "",
+        "module.exports = (app) => {",
+        "  app.use('orders', new Orders(app.get('paginate')));",
+        "  app.service('orders').hooks({",
+        "    before: { find: [authenticate('jwt')] }",
+        "  });",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "GET /orders protected",
+      "GET /orders/:id unprotected",
+      "PATCH /orders/:id unprotected",
+      "POST /orders unprotected",
+      "PUT /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Feathers: authenticate() around create",
+    "want": "protected",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { authenticate } = require('@feathersjs/authentication');",
+        "const { iff, isProvider, disallow } = require('feathers-hooks-common');",
+        "const { Orders } = require('./orders.class');",
+        "",
+        "module.exports = (app) => {",
+        "  app.use('orders', new Orders(app.get('paginate')));",
+        "  app.service('orders').hooks({",
+        "    around: { create: [authenticate('jwt')] }",
+        "  });",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "GET /orders unprotected",
+      "GET /orders/:id unprotected",
+      "PATCH /orders/:id unprotected",
+      "POST /orders protected",
+      "PUT /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Feathers: authenticate() that also takes guests",
+    "want": "unprotected",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { authenticate } = require('@feathersjs/authentication');",
+        "const { iff, isProvider, disallow } = require('feathers-hooks-common');",
+        "const { Orders } = require('./orders.class');",
+        "",
+        "module.exports = (app) => {",
+        "  app.use('orders', new Orders(app.get('paginate')));",
+        "  app.service('orders').hooks({",
+        "    before: { all: [authenticate('jwt', 'anonymous')] }",
+        "  });",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "GET /orders unprotected",
+      "GET /orders/:id unprotected",
+      "PATCH /orders/:id unprotected",
+      "POST /orders unprotected",
+      "PUT /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Feathers: authenticate() for calls from outside",
+    "want": "protected",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { authenticate } = require('@feathersjs/authentication');",
+        "const { iff, isProvider, disallow } = require('feathers-hooks-common');",
+        "const { Orders } = require('./orders.class');",
+        "",
+        "module.exports = (app) => {",
+        "  app.use('orders', new Orders(app.get('paginate')));",
+        "  app.service('orders').hooks({",
+        "    before: { all: [iff(isProvider('external'), authenticate('jwt'))] }",
+        "  });",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected",
+      "GET /orders protected",
+      "GET /orders/:id protected",
+      "PATCH /orders/:id protected",
+      "POST /orders protected",
+      "PUT /orders/:id protected"
+    ]
+  },
+  {
+    "name": "Feathers: authenticate() under another condition",
+    "want": "unknown",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { authenticate } = require('@feathersjs/authentication');",
+        "const { iff, isProvider, disallow } = require('feathers-hooks-common');",
+        "const { Orders } = require('./orders.class');",
+        "",
+        "module.exports = (app) => {",
+        "  app.use('orders', new Orders(app.get('paginate')));",
+        "  app.service('orders').hooks({",
+        "    before: { all: [iff(context => context.data.internal, authenticate('jwt'))] }",
+        "  });",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unknown",
+      "GET /orders unknown",
+      "GET /orders/:id unknown",
+      "PATCH /orders/:id unknown",
+      "POST /orders unknown",
+      "PUT /orders/:id unknown",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-002 MEDIUM LOW",
+      "AUTH-002 MEDIUM LOW"
+    ]
+  },
+  {
+    "name": "Feathers: disallow()",
+    "want": "protected",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { authenticate } = require('@feathersjs/authentication');",
+        "const { iff, isProvider, disallow } = require('feathers-hooks-common');",
+        "const { Orders } = require('./orders.class');",
+        "",
+        "module.exports = (app) => {",
+        "  app.use('orders', new Orders(app.get('paginate')));",
+        "  app.service('orders').hooks({",
+        "    before: { create: [disallow('external')] }",
+        "  });",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "GET /orders unprotected",
+      "GET /orders/:id unprotected",
+      "PATCH /orders/:id unprotected",
+      "POST /orders protected",
+      "PUT /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Feathers: after hooks do not guard",
+    "want": "unprotected",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { authenticate } = require('@feathersjs/authentication');",
+        "const { iff, isProvider, disallow } = require('feathers-hooks-common');",
+        "const { Orders } = require('./orders.class');",
+        "",
+        "module.exports = (app) => {",
+        "  app.use('orders', new Orders(app.get('paginate')));",
+        "  app.service('orders').hooks({",
+        "    after: { all: [authenticate('jwt')] }",
+        "  });",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "GET /orders unprotected",
+      "GET /orders/:id unprotected",
+      "PATCH /orders/:id unprotected",
+      "POST /orders unprotected",
+      "PUT /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Feathers: a hook of the project that throws",
+    "want": "protected",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { authenticate } = require('@feathersjs/authentication');",
+        "const { iff, isProvider, disallow } = require('feathers-hooks-common');",
+        "const { Orders } = require('./orders.class');",
+        "const mustSignIn = async (context) => {",
+        "  if (!context.params.user) throw new Error('Not signed in');",
+        "  return context;",
+        "};",
+        "",
+        "module.exports = (app) => {",
+        "  app.use('orders', new Orders(app.get('paginate')));",
+        "  app.service('orders').hooks({",
+        "    before: { all: [mustSignIn] }",
+        "  });",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected",
+      "GET /orders protected",
+      "GET /orders/:id protected",
+      "PATCH /orders/:id protected",
+      "POST /orders protected",
+      "PUT /orders/:id protected"
+    ]
+  },
+  {
+    "name": "Feathers: a hook of the project that only writes a log",
+    "want": "unprotected",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { authenticate } = require('@feathersjs/authentication');",
+        "const { iff, isProvider, disallow } = require('feathers-hooks-common');",
+        "const { Orders } = require('./orders.class');",
+        "const logCall = async (context) => {",
+        "  console.log(context.path, context.method);",
+        "  return context;",
+        "};",
+        "",
+        "module.exports = (app) => {",
+        "  app.use('orders', new Orders(app.get('paginate')));",
+        "  app.service('orders').hooks({",
+        "    before: { all: [logCall] }",
+        "  });",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id unprotected",
+      "GET /orders unprotected",
+      "GET /orders/:id unprotected",
+      "PATCH /orders/:id unprotected",
+      "POST /orders unprotected",
+      "PUT /orders/:id unprotected",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "Feathers: hooks in a file of their own",
+    "want": "protected",
+    "files": {
+      "src/app.js": [
+        "const { feathers } = require('@feathersjs/feathers');",
+        "const express = require('@feathersjs/express');",
+        "const orders = require('./services/orders/orders.service');",
+        "const app = express(feathers());",
+        "app.configure(orders);"
+      ],
+      "src/services/orders/orders.service.js": [
+        "const { Orders } = require('./orders.class');",
+        "const hooks = require('./orders.hooks');",
+        "module.exports = (app) => {",
+        "  app.use('/orders', new Orders());",
+        "  const service = app.service('orders');",
+        "  service.hooks(hooks);",
+        "};"
+      ],
+      "src/services/orders/orders.class.js": [
+        "const { Service } = require('feathers-mongoose');",
+        "class Orders extends Service {}",
+        "exports.Orders = Orders;"
+      ],
+      "src/services/orders/orders.hooks.js": [
+        "const { authenticate } = require('@feathersjs/authentication').hooks;",
+        "module.exports = {",
+        "  before: { all: [authenticate('jwt')], create: [] },",
+        "};"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected",
+      "GET /orders protected",
+      "GET /orders/:id protected",
+      "PATCH /orders/:id protected",
+      "POST /orders protected",
+      "PUT /orders/:id protected"
+    ]
+  },
+  {
+    "name": "Feathers: the hooks of another application in the repository",
+    "want": "mixed",
+    "files": {
+      "one/src/app.js": [
+        "import { feathers } from '@feathersjs/feathers';",
+        "import { authenticate } from '@feathersjs/authentication';",
+        "import { OrderService } from './orders.js';",
+        "const app = feathers();",
+        "app.use('orders', new OrderService());",
+        "app.service('orders').hooks({ before: { all: [authenticate('jwt')] } });"
+      ],
+      "two/src/app.js": [
+        "import { feathers } from '@feathersjs/feathers';",
+        "class OrderService {",
+        "  async create(data) { return db.orders.insert(data); }",
+        "}",
+        "const app = feathers();",
+        "app.use('orders', new OrderService());"
+      ]
+    },
+    "result": [
+      "DELETE /orders/:id protected",
+      "GET /orders protected",
+      "GET /orders/:id protected",
+      "PATCH /orders/:id protected",
+      "POST /orders protected",
+      "POST /orders unprotected",
+      "PUT /orders/:id protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  }
+]

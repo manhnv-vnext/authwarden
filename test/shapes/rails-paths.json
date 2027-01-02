@@ -1,0 +1,239 @@
+[
+  {
+    "name": "rails path from the configuration of the application",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem 'rails'"
+      ],
+      "config/application.rb": [
+        "class App < Rails::Application",
+        "  config.api_path = '/api/v1'",
+        "end"
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  api_path = Rails.configuration.api_path",
+        "  match api_path + '/tickets', to: 'tickets#create', via: :post",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  before_action :require_login",
+        "  def require_login",
+        "    redirect_to '/login' unless session[:user_id]",
+        "  end",
+        "end"
+      ],
+      "app/controllers/tickets_controller.rb": [
+        "class TicketsController < ApplicationController",
+        "  def index; render json: Ticket.all; end",
+        "  def create; Ticket.create!(params.permit!); end",
+        "  def destroy; Ticket.delete_all; end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /api/v1/tickets protected"
+    ]
+  },
+  {
+    "name": "rails delete :destroy on a collection has no path of its own",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem 'rails'"
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  resources :tickets, only: [] do",
+        "    collection do",
+        "      delete :destroy",
+        "    end",
+        "  end",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "end"
+      ],
+      "app/controllers/tickets_controller.rb": [
+        "class TicketsController < ApplicationController",
+        "  def index; render json: Ticket.all; end",
+        "  def create; Ticket.create!(params.permit!); end",
+        "  def destroy; Ticket.delete_all; end",
+        "end"
+      ]
+    },
+    "result": [
+      "DELETE /tickets unprotected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails draw with a list, from a file that was drawn itself",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem 'rails'"
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  draw :admin",
+        "end"
+      ],
+      "config/routes/admin.rb": [
+        "scope :admin do",
+        "  draw [:admin, :tickets]",
+        "  draw :admin",
+        "end"
+      ],
+      "config/routes/admin/tickets.rb": [
+        "resources :tickets, only: [:create]"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  before_action :require_login",
+        "  def require_login",
+        "    redirect_to '/login' unless session[:user_id]",
+        "  end",
+        "end"
+      ],
+      "app/controllers/tickets_controller.rb": [
+        "class TicketsController < ApplicationController",
+        "  def index; render json: Ticket.all; end",
+        "  def create; Ticket.create!(params.permit!); end",
+        "  def destroy; Ticket.delete_all; end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /admin/tickets protected"
+    ]
+  },
+  {
+    "name": "rails an engine mounted twice, once behind a constraint",
+    "want": "mixed",
+    "files": {
+      "Gemfile": [
+        "gem 'rails'"
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  mount Shop::Engine, at: '/open'",
+        "  authenticate :user do",
+        "    mount Shop::Engine, at: '/staff'",
+        "  end",
+        "end"
+      ],
+      "lib/shop/engine.rb": [
+        "module Shop",
+        "  class Engine < ::Rails::Engine",
+        "    isolate_namespace Shop",
+        "  end",
+        "end"
+      ],
+      "lib/shop/config/routes.rb": [
+        "Shop::Engine.routes.draw do",
+        "  resources :tickets, only: [:create]",
+        "end"
+      ],
+      "lib/shop/app/controllers/shop/tickets_controller.rb": [
+        "module Shop",
+        "  class TicketsController < ActionController::Base",
+        "    def create; Ticket.create!(params.permit!); end",
+        "  end",
+        "end"
+      ]
+    },
+    "result": [
+      "POST /open/tickets unprotected",
+      "POST /staff/tickets protected",
+      "AUTH-002 HIGH MEDIUM"
+    ]
+  },
+  {
+    "name": "rails an engine of a gem",
+    "want": "unknown",
+    "files": {
+      "Gemfile": [
+        "gem 'rails'"
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  mount LetterOpenerWeb::Engine, at: '/letters'",
+        "end"
+      ]
+    },
+    "result": [
+      "ANY /letters unknown"
+    ]
+  },
+  {
+    "name": "rails routes made over a constant and a range",
+    "want": "unprotected",
+    "files": {
+      "Gemfile": [
+        "gem 'rails'"
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  KINDS = %w[photo video]",
+        "  KINDS.each do |kind|",
+        "    get \"#{kind.pluralize}/recent\", to: 'tickets#index'",
+        "  end",
+        "  (1..2).each { |i| get \"v#{i}/all\", to: 'tickets#index' }",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "end"
+      ],
+      "app/controllers/tickets_controller.rb": [
+        "class TicketsController < ApplicationController",
+        "  def index; render json: Ticket.all; end",
+        "  def create; Ticket.create!(params.permit!); end",
+        "  def destroy; Ticket.delete_all; end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /photos/recent unprotected",
+      "GET /v1/all unprotected",
+      "GET /v2/all unprotected",
+      "GET /videos/recent unprotected"
+    ]
+  },
+  {
+    "name": "rails get 'dashboard' in a namespace",
+    "want": "protected",
+    "files": {
+      "Gemfile": [
+        "gem 'rails'"
+      ],
+      "config/routes.rb": [
+        "Rails.application.routes.draw do",
+        "  namespace :admin do",
+        "    get 'dashboard'",
+        "  end",
+        "end"
+      ],
+      "app/controllers/application_controller.rb": [
+        "class ApplicationController < ActionController::Base",
+        "  before_action :require_login",
+        "  def require_login",
+        "    redirect_to '/login' unless session[:user_id]",
+        "  end",
+        "end"
+      ],
+      "app/controllers/admin_controller.rb": [
+        "class AdminController < ApplicationController",
+        "  def dashboard; render json: Stats.all; end",
+        "end"
+      ]
+    },
+    "result": [
+      "GET /admin/dashboard protected"
+    ]
+  }
+]
